@@ -44,9 +44,11 @@ export function DemoPreview() {
                 <Image
                   src="/favicon.png"
                   alt="Replore"
-                  width={22}
-                  height={22}
-                  className="rounded-md"
+                  width={44}
+                  height={44}
+                  style={{ width: "22px", height: "22px" }}
+                  className="rounded-md object-contain"
+                  unoptimized
                 />
                 <span className="text-sm font-semibold tracking-tight" style={{ color: "var(--color-text-primary)" }}>
                   Replore

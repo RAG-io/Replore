@@ -375,9 +375,10 @@ function ChatMessageBubble({
             <Image
               src="/favicon.png"
               alt="Replore"
-              width={32}
-              height={32}
+              width={64}
+              height={64}
               className="w-full h-full object-cover"
+              unoptimized
             />
           </div>
         </div>
@@ -862,7 +863,7 @@ export default function ChatPage() {
           {isTyping && (
             <div className="flex items-center gap-3 mb-6 animate-pulse">
               <div className="w-8 h-8 rounded-lg overflow-hidden border border-[var(--color-border-accent)] flex items-center justify-center">
-                <Image src="/favicon.png" alt="Replore" width={32} height={32} />
+                <Image src="/favicon.png" alt="Replore" width={64} height={64} className="w-full h-full object-cover" unoptimized />
               </div>
               <div
                 className="px-4 py-3 rounded-2xl text-xs flex items-center gap-2"

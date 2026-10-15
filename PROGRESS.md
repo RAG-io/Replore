@@ -3,7 +3,7 @@
 ## Overview
 - **Project:** Replore — Code Intelligence for Builders
 - **Tagline:** Understand any repository. Find meaningful contributions.
-- **Reference UI:** `docs/design/ui-reference.png` (`ui.png`)
+- **Reference UI:** `ui.png` (repository root)
 - **Icon / Brand Asset:** `public/favicon.png` (`favicon.png`)
 
 ---

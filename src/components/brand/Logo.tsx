@@ -20,10 +20,12 @@ export function Logo({ size = "md", showText = true, className = "" }: LogoProps
       <Image
         src="/favicon.png"
         alt="Replore"
-        width={dims.icon}
-        height={dims.icon}
-        className="rounded-lg"
+        width={dims.icon * 2}
+        height={dims.icon * 2}
+        style={{ width: `${dims.icon}px`, height: `${dims.icon}px` }}
+        className="rounded-lg object-contain shadow-sm"
         priority
+        unoptimized
       />
       {showText && (
         <span
