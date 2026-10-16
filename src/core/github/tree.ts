@@ -1,0 +1,67 @@
+import { createOctokit } from "./client";
+
+export interface TreeFileEntry {
+  path: string;
+  blobSha: string;
+  size: number;
+}
+
+export async function getRepoTree(
+  owner: string,
+  repo: string,
+  commitSha: string,
+  token?: string
+): Promise<{ entries: TreeFileEntry[]; truncated: boolean }> {
+  const octokit = createOctokit(token);
+
+  try {
+    const { data } = await octokit.rest.git.getTree({
+      owner,
+      repo,
+      tree_sha: commitSha,
+      recursive: "1",
+    });
+
+    if (data.truncated) {
+      return { entries: [], truncated: true };
+    }
+
+    const files: TreeFileEntry[] = [];
+    for (const item of data.tree) {
+      if (item.type === "blob" && item.path && item.sha) {
+        files.push({
+          path: item.path,
+          blobSha: item.sha,
+          size: item.size || 0,
+        });
+      }
+    }
+
+    return { entries: files, truncated: false };
+  } catch (err: unknown) {
+    const status = (err as { status?: number }).status;
+    if (status === 404) {
+      throw new Error(`REPO_NOT_FOUND: Tree not found for ${owner}/${repo}@${commitSha}`);
+    }
+    throw err;
+  }
+}
+
+export async function getBlobContent(
+  owner: string,
+  repo: string,
+  blobSha: string,
+  token?: string
+): Promise<string> {
+  const octokit = createOctokit(token);
+  const { data } = await octokit.rest.git.getBlob({
+    owner,
+    repo,
+    file_sha: blobSha,
+  });
+
+  if (data.encoding === "base64") {
+    return Buffer.from(data.content, "base64").toString("utf-8");
+  }
+  return data.content;
+}

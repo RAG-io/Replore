@@ -1,136 +1,145 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { useActiveRepo } from "@/lib/repo-context";
+import { FolderGit2, ExternalLink, GitBranch, Search } from "lucide-react";
 
-interface AppTopBarProps {
-  repoOwner?: string;
-  repoName?: string;
-  branch?: string;
-}
+export function AppTopBar() {
+  const { owner, repo, defaultBranch, setActiveRepo } = useActiveRepo();
+  const [showSwitchModal, setShowSwitchModal] = useState(false);
+  const [customInput, setCustomInput] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [loading, setLoading] = useState(false);
 
-export function AppTopBar({
-  repoOwner = "facebook",
-  repoName = "react",
-  branch = "main",
-}: AppTopBarProps) {
+  const handleSwitch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customInput.trim()) return;
+
+    setLoading(true);
+    setErrorMsg("");
+
+    try {
+      const res = await fetch(`/api/repos/resolve?input=${encodeURIComponent(customInput.trim())}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || "Failed to resolve repository");
+      }
+      setActiveRepo(data.owner, data.repo, data.metadata?.defaultBranch || "main");
+      setShowSwitchModal(false);
+      setCustomInput("");
+    } catch (err: unknown) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <header
-      className="flex items-center justify-between px-5 h-14 flex-shrink-0"
-      style={{
-        background: "var(--color-bg-surface)",
-        borderBottom: "1px solid var(--color-border-default)",
-      }}
-    >
-      {/* Left: repo info + branch selector */}
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-1.5">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ color: "var(--color-text-tertiary)" }}
-          >
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-          </svg>
-          <span
-            className="text-sm font-medium"
-            style={{ color: "var(--color-text-secondary)" }}
-          >
-            {repoOwner}
-          </span>
-          <span style={{ color: "var(--color-text-muted)" }}>/</span>
-          <span
-            className="text-sm font-semibold"
-            style={{ color: "var(--color-text-primary)" }}
-          >
-            {repoName}
-          </span>
-          <Link
-            href={`https://github.com/${repoOwner}/${repoName}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ml-1 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
-            aria-label="Open on GitHub"
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <polyline points="15,3 21,3 21,9" />
-              <line x1="10" y1="14" x2="21" y2="3" />
-            </svg>
-          </Link>
-        </div>
-
-        {/* Branch selector */}
-        <button
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer"
-          style={{
-            background: "var(--color-bg-overlay)",
-            border: "1px solid var(--color-border-default)",
-            color: "var(--color-text-secondary)",
-            fontFamily: "var(--font-jetbrains-mono), monospace",
-          }}
-        >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="6" y1="3" x2="6" y2="15" />
-            <circle cx="18" cy="6" r="3" />
-            <circle cx="6" cy="18" r="3" />
-            <path d="M18 9a9 9 0 0 1-9 9" />
-          </svg>
-          {branch}
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="opacity-60"
-          >
-            <polyline points="6,9 12,15 18,9" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Right: GitHub link */}
+    <header className="flex items-center justify-between px-5 h-14 flex-shrink-0 bg-[var(--bg-elevated)] border-b border-[var(--border)] relative z-20">
+      {/* Left: repo info + switch button */}
       <div className="flex items-center gap-3">
+        <button
+          onClick={() => setShowSwitchModal(true)}
+          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--primary)] text-sm transition-all text-left group"
+        >
+          <FolderGit2 className="w-4 h-4 text-[var(--primary)]" />
+          <span className="text-[var(--text-muted)] group-hover:text-white font-medium">{owner}</span>
+          <span className="text-[var(--text-subtle)]">/</span>
+          <span className="text-white font-semibold">{repo}</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-active)] text-cyan-400 font-mono ml-1">
+            Change ▾
+          </span>
+        </button>
+
         <Link
-          href={`https://github.com/${repoOwner}/${repoName}`}
+          href={`https://github.com/${owner}/${repo}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="btn-outline text-xs"
-          style={{ padding: "6px 14px", gap: "6px" }}
+          className="text-[var(--text-muted)] hover:text-white transition-colors"
+          title="Open repository on GitHub"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+        </Link>
+
+        {/* Branch pill */}
+        <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-input)] border border-[var(--border)]">
+          <GitBranch className="w-3 h-3 text-[var(--primary)]" />
+          <span>{defaultBranch}</span>
+        </div>
+      </div>
+
+      {/* Right side: GitHub button */}
+      <div className="flex items-center gap-3">
+        <Link
+          href={`https://github.com/${owner}/${repo}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--text)] bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-all"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
           </svg>
-          GitHub
+          <span className="hidden sm:inline">GitHub</span>
         </Link>
       </div>
+
+      {/* Switch Repo Modal */}
+      {showSwitchModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[var(--bg-elevated)] border border-[var(--border)] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">Open Any Public Repository</h3>
+              <button
+                onClick={() => setShowSwitchModal(false)}
+                className="text-[var(--text-muted)] hover:text-white text-sm"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Enter any public GitHub repository name (e.g. <code className="text-cyan-400">expressjs/express</code>, <code className="text-cyan-400">colinhacks/zod</code>) or full GitHub URL.
+            </p>
+
+            <form onSubmit={handleSwitch} className="space-y-3">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={customInput}
+                  onChange={(e) => setCustomInput(e.target.value)}
+                  placeholder="e.g. colinhacks/zod"
+                  className="w-full bg-[var(--bg-input)] border border-[var(--border)] rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder-[var(--text-subtle)] focus:outline-none focus:border-[var(--primary)]"
+                  autoFocus
+                />
+              </div>
+
+              {errorMsg && (
+                <div className="text-xs text-red-400 bg-red-950/40 border border-red-800/40 rounded-lg p-2.5">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSwitchModal(false)}
+                  className="px-4 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading || !customInput.trim()}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white disabled:opacity-50"
+                >
+                  {loading ? "Resolving..." : "Open Repository"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

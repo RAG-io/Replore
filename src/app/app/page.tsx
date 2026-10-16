@@ -3,179 +3,156 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useActiveRepo } from "@/lib/repo-context";
+import {
+  FolderGit2,
+  ArrowRight,
+  MessageSquare,
+  CircleAlert,
+  FileText,
+  RefreshCw,
+  AlertTriangle,
+} from "lucide-react";
+
+const POPULAR_SUGGESTIONS = [
+  "facebook/react",
+  "colinhacks/zod",
+  "expressjs/express",
+  "tailwindlabs/tailwindcss",
+];
 
 export default function AppHomePage() {
   const router = useRouter();
+  const { setActiveRepo } = useActiveRepo();
   const [repoInput, setRepoInput] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
-  const handleSubmit = () => {
-    if (!repoInput.trim()) return;
-    setIsSubmitting(true);
-    setTimeout(() => {
+  const handleOpen = async (inputStr: string) => {
+    if (!inputStr.trim()) return;
+    setLoading(true);
+    setErrorMsg("");
+
+    try {
+      const res = await fetch(`/api/repos/resolve?input=${encodeURIComponent(inputStr.trim())}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || "Failed to resolve repository");
+      }
+      setActiveRepo(data.owner, data.repo, data.metadata?.defaultBranch || "main");
       router.push("/app/chat");
-    }, 400);
+    } catch (err: unknown) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="flex flex-col items-center justify-center h-full p-8 bg-[var(--color-bg-base)]">
-      <div className="max-w-2xl w-full text-center space-y-8">
-        {/* Welcome heading */}
-        <div className="space-y-3 animate-fade-in-up">
-          <h1
-            className="text-3xl font-bold"
-            style={{ color: "var(--color-text-primary)" }}
-          >
-            Welcome to Replore
-          </h1>
-          <p
-            className="text-base sm:text-lg"
-            style={{ color: "var(--color-text-secondary)" }}
-          >
-            Start by entering a public GitHub repository URL to analyze
-          </p>
+    <div className="max-w-4xl mx-auto px-6 py-12 flex flex-col items-center justify-center min-h-[80vh] text-center space-y-10">
+      {/* Hero Header */}
+      <div className="space-y-3">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono tracking-wider text-[var(--primary)] bg-[var(--primary)]/10 border border-[var(--primary)]/20 uppercase">
+          Code Intelligence for Builders
         </div>
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+          Understand any repository. <span className="text-[var(--accent-text)]">Find meaningful contributions.</span>
+        </h1>
+        <p className="text-sm text-[var(--text-muted)] max-w-lg mx-auto leading-relaxed">
+          Chat with any public GitHub codebase with verifiable citations, inspect real issues with AI explanations, and follow guided contribution plans.
+        </p>
+      </div>
 
-        {/* Repo input */}
-        <div
-          className="flex items-center gap-3 p-2 rounded-2xl animate-fade-in-up stagger-2 border border-[var(--color-border-default)] shadow-lg"
-          style={{
-            background: "var(--color-bg-input)",
+      {/* Large Input Box */}
+      <div className="w-full max-w-xl space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleOpen(repoInput);
           }}
+          className="flex items-center gap-2 p-2 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] focus-within:border-[var(--primary)] shadow-xl transition-all"
         >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="ml-3 flex-shrink-0"
-            style={{ color: "var(--color-text-tertiary)" }}
-          >
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-          </svg>
+          <FolderGit2 className="w-5 h-5 ml-2.5 text-[var(--text-muted)] flex-shrink-0" />
           <input
             type="text"
             value={repoInput}
             onChange={(e) => setRepoInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleSubmit();
-            }}
             placeholder="github.com/owner/repo or owner/repo"
-            className="flex-1 bg-transparent border-none outline-none text-sm py-3"
-            style={{
-              color: "var(--color-text-primary)",
-              fontFamily: "var(--font-jetbrains-mono), monospace",
-            }}
+            className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-white placeholder-[var(--text-subtle)] font-mono py-2"
           />
           <button
-            onClick={handleSubmit}
-            disabled={!repoInput.trim() || isSubmitting}
-            className="btn-brand text-sm cursor-pointer disabled:opacity-50"
-            style={{ padding: "10px 24px" }}
+            type="submit"
+            disabled={!repoInput.trim() || loading}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-xs font-semibold disabled:opacity-50 transition-all shadow-md flex-shrink-0"
           >
-            {isSubmitting ? "Opening..." : "Analyze"}
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M5 12h14M12 5l7 7-7 7" />
-            </svg>
+            {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
+            <span>Open</span>
           </button>
-        </div>
+        </form>
 
-        {/* Quick suggestions */}
-        <div className="space-y-3 animate-fade-in-up stagger-3">
-          <p
-            className="text-xs font-medium"
-            style={{ color: "var(--color-text-tertiary)" }}
-          >
-            Try these popular repositories
-          </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            {[
-              "facebook/react",
-              "vercel/next.js",
-              "microsoft/vscode",
-              "denoland/deno",
-              "tailwindlabs/tailwindcss",
-            ].map((repo) => (
-              <Link
-                key={repo}
-                href="/app/chat"
-                className="chip cursor-pointer hover:border-[var(--color-brand-primary)] hover:text-[var(--color-text-primary)] transition-colors"
-                style={{ fontFamily: "var(--font-jetbrains-mono), monospace" }}
-              >
-                {repo}
-              </Link>
-            ))}
+        {errorMsg && (
+          <div className="text-xs text-red-400 bg-red-950/40 border border-red-800/40 rounded-xl p-2.5 flex items-center justify-center gap-2">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>{errorMsg}</span>
           </div>
-        </div>
+        )}
 
-        {/* Feature cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8 animate-fade-in-up stagger-4">
-          {[
-            {
-              icon: (
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
-              ),
-              title: "Chat with code",
-              desc: "Ask questions about any repo",
-            },
-            {
-              icon: (
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="12" y1="8" x2="12" y2="12" />
-                  <line x1="12" y1="16" x2="12.01" y2="16" />
-                </svg>
-              ),
-              title: "Explore issues",
-              desc: "Find good first issues",
-            },
-            {
-              icon: (
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-                </svg>
-              ),
-              title: "Get guided",
-              desc: "Step-by-step contribution plans",
-            },
-          ].map((feature) => (
-            <div key={feature.title} className="card text-left">
-              <div
-                className="mb-3"
-                style={{ color: "var(--color-brand-primary)" }}
-              >
-                {feature.icon}
-              </div>
-              <h3
-                className="text-sm font-semibold mb-1"
-                style={{ color: "var(--color-text-primary)" }}
-              >
-                {feature.title}
-              </h3>
-              <p
-                className="text-xs"
-                style={{ color: "var(--color-text-tertiary)" }}
-              >
-                {feature.desc}
-              </p>
-            </div>
+        {/* Quick Suggestion Chips */}
+        <div className="flex items-center justify-center gap-2 flex-wrap text-xs text-[var(--text-muted)] pt-1">
+          <span>Popular:</span>
+          {POPULAR_SUGGESTIONS.map((sug) => (
+            <button
+              key={sug}
+              onClick={() => handleOpen(sug)}
+              disabled={loading}
+              className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--primary)] text-cyan-300 font-mono text-xs transition-colors"
+            >
+              {sug}
+            </button>
           ))}
         </div>
+      </div>
+
+      {/* Core Feature Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full pt-4">
+        <Link
+          href="/app/chat"
+          className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--primary)] text-left space-y-2.5 group transition-all"
+        >
+          <div className="w-9 h-9 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary)] group-hover:scale-105 transition-transform">
+            <MessageSquare className="w-4 h-4" />
+          </div>
+          <div className="text-sm font-semibold text-white">F1 — Chat with Repo</div>
+          <div className="text-xs text-[var(--text-muted)] leading-relaxed">
+            Answer questions about architecture, algorithms, and logic with strictly verified code citations.
+          </div>
+        </Link>
+
+        <Link
+          href="/app/issues"
+          className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--primary)] text-left space-y-2.5 group transition-all"
+        >
+          <div className="w-9 h-9 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary)] group-hover:scale-105 transition-transform">
+            <CircleAlert className="w-4 h-4" />
+          </div>
+          <div className="text-sm font-semibold text-white">F2 — Explore Issues</div>
+          <div className="text-xs text-[var(--text-muted)] leading-relaxed">
+            Filter real GitHub issues (PRs excluded), detect claim signals, and view beginner-friendly AI explanations.
+          </div>
+        </Link>
+
+        <Link
+          href="/app/playbook"
+          className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--primary)] text-left space-y-2.5 group transition-all"
+        >
+          <div className="w-9 h-9 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary)] group-hover:scale-105 transition-transform">
+            <FileText className="w-4 h-4" />
+          </div>
+          <div className="text-sm font-semibold text-white">F3 — Contribution Guide</div>
+          <div className="text-xs text-[var(--text-muted)] leading-relaxed">
+            Per-repo Playbooks with verbatim verified commands and step-by-step contribution plans.
+          </div>
+        </Link>
       </div>
     </div>
   );

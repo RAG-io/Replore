@@ -1,9 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  serverExternalPackages: ["web-tree-sitter", "tree-sitter-wasms"],
   turbopack: {
     rules: {
       "*.css": {

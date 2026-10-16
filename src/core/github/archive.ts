@@ -1,0 +1,175 @@
+import zlib from "node:zlib";
+import tar from "tar-stream";
+import { env } from "../config/env";
+import { shouldIgnorePath } from "../indexer/filters";
+import { isMetaFile } from "../indexer/meta-files";
+
+export interface StreamedFileEntry {
+  path: string;
+  size: number;
+  content: string;
+  isMeta: boolean;
+}
+
+export async function streamRepoTarball(
+  owner: string,
+  repo: string,
+  commitSha: string,
+  token?: string,
+  onFile?: (file: StreamedFileEntry) => Promise<void> | void
+): Promise<{ totalFiles: number; totalBytes: number }> {
+  const authToken = token || env.GITHUB_TOKEN || process.env["GITHUB_TOKEN"];
+
+  // 1. Fetch tarball endpoint with manual redirect
+  const apiUrl = `https://api.github.com/repos/${owner}/${repo}/tarball/${commitSha}`;
+  const initHeaders: Record<string, string> = {
+    "User-Agent": "Replore/1.0",
+    Accept: "application/vnd.github.v3+json",
+  };
+  if (authToken) {
+    initHeaders["Authorization"] = `Bearer ${authToken}`;
+  }
+
+  const res = await fetch(apiUrl, {
+    method: "GET",
+    headers: initHeaders,
+    redirect: "manual",
+  });
+
+  if (res.status === 403) {
+    throw new Error(
+      "GITHUB_RATE_LIMITED: GitHub API rate limit reached (unauthenticated limit is 60 req/hr). Add a GITHUB_TOKEN in your .env.local for 5,000 req/hr."
+    );
+  }
+
+  let downloadUrl = apiUrl;
+  if (res.status === 302 || res.status === 301) {
+    const loc = res.headers.get("location");
+    if (!loc) {
+      throw new Error("ARCHIVE_FAILED: Missing redirect Location header from GitHub API");
+    }
+
+    const parsedLoc = new URL(loc);
+    // Security check: validate Location host is codeload.github.com (SSRF prevention)
+    if (parsedLoc.hostname !== "codeload.github.com") {
+      throw new Error(`SECURITY_ERROR: Untrusted redirect host: ${parsedLoc.hostname}`);
+    }
+    downloadUrl = loc;
+  }
+
+  // Fetch from codeload WITHOUT Authorization header as per GitHub specification
+  const codeloadRes = await fetch(downloadUrl);
+  if (!codeloadRes.ok || !codeloadRes.body) {
+    throw new Error(`ARCHIVE_FAILED: Failed to download archive from GitHub (HTTP ${codeloadRes.status})`);
+  }
+
+  return new Promise((resolve, reject) => {
+    const extract = tar.extract();
+    const gunzip = zlib.createGunzip();
+
+    let totalEntries = 0;
+    let totalBytes = 0;
+    const maxEntries = env.MAX_TAR_ENTRIES;
+    const maxBytes = env.MAX_UNCOMPRESSED_MB * 1024 * 1024;
+    const maxFileBytes = env.MAX_FILE_KB * 1024;
+
+    extract.on("entry", async (header, stream, next) => {
+      totalEntries++;
+      if (totalEntries > maxEntries) {
+        stream.resume();
+        extract.destroy(new Error(`ARCHIVE_TOO_LARGE: Exceeded max tar entries (${maxEntries})`));
+        return;
+      }
+
+      // Strip top-level directory (e.g. "facebook-react-abc123/")
+      const rawPath = header.name;
+      const slashIdx = rawPath.indexOf("/");
+      if (slashIdx === -1 || header.type !== "file") {
+        stream.resume();
+        next();
+        return;
+      }
+
+      const filePath = rawPath.slice(slashIdx + 1);
+
+      // Check filters
+      if (shouldIgnorePath(filePath) || header.size > maxFileBytes) {
+        stream.resume();
+        next();
+        return;
+      }
+
+      const isMeta = isMetaFile(filePath);
+      const chunks: Buffer[] = [];
+
+      stream.on("data", (chunk: unknown) => {
+        const buf = Buffer.from(chunk as Uint8Array);
+        totalBytes += buf.length;
+        if (totalBytes > maxBytes) {
+          extract.destroy(new Error(`ARCHIVE_TOO_LARGE: Exceeded max uncompressed bytes (${maxBytes})`));
+          return;
+        }
+        chunks.push(buf);
+      });
+
+      stream.on("end", async () => {
+        const buffer = Buffer.concat(chunks);
+        // UTF-8 check (skip binary with NUL bytes)
+        if (!buffer.includes(0)) {
+          const content = buffer.toString("utf-8");
+          if (onFile) {
+            try {
+              await onFile({
+                path: filePath,
+                size: header.size,
+                content,
+                isMeta,
+              });
+            } catch {
+              // ignore single file callback error
+            }
+          }
+        }
+        next();
+      });
+
+      stream.on("error", (err) => {
+        next(err);
+      });
+    });
+
+    extract.on("finish", () => {
+      resolve({ totalFiles: totalEntries, totalBytes });
+    });
+
+    extract.on("error", (err) => {
+      reject(err);
+    });
+
+    gunzip.on("error", (err) => {
+      reject(err);
+    });
+
+    // Stream Web ReadableStream to Node Writable via Reader
+    const reader = codeloadRes.body!.getReader();
+    async function pump() {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            gunzip.end();
+            break;
+          }
+          if (value) {
+            gunzip.write(Buffer.from(value));
+          }
+        }
+      } catch (err) {
+        gunzip.destroy(err as Error);
+      }
+    }
+
+    gunzip.pipe(extract);
+    pump();
+  });
+}

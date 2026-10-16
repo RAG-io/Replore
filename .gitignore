@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Project docs & assets (keep README.md only)
+AGENTS.md
+DECISIONS.md
+PROGRESS.md
+REPLORE_BUILD_PROMPT.md
+ui.png

@@ -1,89 +1,92 @@
+import { z } from "zod";
+
 /**
- * Replore — Environment variable configuration.
- *
- * Every secret/service URL comes from env vars. This file validates
- * them at startup and exports typed accessors. In the full build,
- * these would be validated with zod at import time.
- *
- * NOTE: Do not import next/* here — this file lives in src/core/
- * and must remain framework-independent.
+ * Replore — Environment variable validation via Zod.
+ * Obeying Operating Rule 5: Validate every boundary with Zod.
+ * Framework-independent (no next/* imports).
  */
 
-function required(key: string): string {
-  const value = process.env[key];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${key}`);
+const envSchema = z.object({
+  // Auth
+  AUTH_SECRET: z.string().default("replore-dev-secret-key-at-least-32-chars-long"),
+  AUTH_GITHUB_ID: z.string().optional(),
+  AUTH_GITHUB_SECRET: z.string().optional(),
+
+  // Database & Cache
+  DATABASE_URL: z.string().optional(),
+  UPSTASH_REDIS_REST_URL: z.string().optional(),
+  UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
+
+  // GitHub
+  GITHUB_TOKEN: z.string().optional(),
+
+  // LLM — Gemini Primary
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_SELECTOR_MODEL: z.string().default("gemini-2.0-flash"),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-2.0-flash"),
+  GEMINI_DEEP_MODEL: z.string().default("gemini-2.0-flash"),
+
+  // LLM — Fallback
+  FALLBACK_BASE_URL: z.string().default("https://api.groq.com/openai/v1"),
+  FALLBACK_API_KEY: z.string().optional(),
+  FALLBACK_MODEL: z.string().default("llama-3.3-70b-versatile"),
+
+  // Feature flags
+  ENABLE_WEB_SEARCH: z
+    .string()
+    .default("false")
+    .transform((val) => val === "true"),
+
+  // Limits
+  ANON_REPOS_PER_DAY: z.coerce.number().default(2),
+  USER_REPOS_PER_DAY: z.coerce.number().default(10),
+  ANON_CACHE_MB: z.coerce.number().default(5),
+  USER_CACHE_MB: z.coerce.number().default(15),
+  ANON_QUESTIONS_PER_DAY: z.coerce.number().default(10),
+  USER_QUESTIONS_PER_DAY: z.coerce.number().default(60),
+  ANON_GUIDES_PER_DAY: z.coerce.number().default(5),
+  USER_GUIDES_PER_DAY: z.coerce.number().default(20),
+  ANON_IP_REPOS_PER_DAY: z.coerce.number().default(20),
+
+  GLOBAL_LLM_DAILY_CAP_GEMINI: z.coerce.number().default(1000),
+  GLOBAL_LLM_DAILY_CAP_FALLBACK: z.coerce.number().default(500),
+  GLOBAL_CPU_MONTHLY_BUDGET_SECONDS: z.coerce.number().default(7200),
+  GITHUB_ANON_HOURLY_CAP: z.coerce.number().default(3000),
+
+  MAX_ARCHIVE_MB: z.coerce.number().default(40),
+  MAX_SOURCE_MB: z.coerce.number().default(8),
+  MAX_FILES_INDEXED: z.coerce.number().default(4000),
+  MAX_FILE_KB: z.coerce.number().default(128),
+  MAX_UNCOMPRESSED_MB: z.coerce.number().default(300),
+  MAX_TAR_ENTRIES: z.coerce.number().default(20000),
+  CONTEXT_CHAR_BUDGET_LITE: z.coerce.number().default(120000),
+  CONTEXT_CHAR_BUDGET_DEEP: z.coerce.number().default(300000),
+  CACHE_GLOBAL_MAX_MB: z.coerce.number().default(300),
+
+  NEXT_PUBLIC_APP_URL: z.string().default("http://localhost:3000"),
+  NEXT_PUBLIC_DEMO_VIDEO_URL: z.string().optional(),
+  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+let parsedEnv: Env | null = null;
+
+export function getEnv(): Env {
+  if (!parsedEnv) {
+    const result = envSchema.safeParse(process.env);
+    if (!result.success) {
+      console.error("Environment validation error:", result.error.format());
+      throw new Error("Invalid environment configuration: " + JSON.stringify(result.error.issues));
+    }
+    parsedEnv = result.data;
   }
-  return value;
+  return parsedEnv;
 }
 
-function optional(key: string, fallback: string): string {
-  return process.env[key] ?? fallback;
-}
-
-/** Lazy accessor — avoids crashing at import time during build */
-export const env = {
-  /* ─── Auth ─── */
-  get AUTH_SECRET() {
-    return required("AUTH_SECRET");
+export const env = new Proxy({} as Env, {
+  get(_target, prop: string) {
+    const e = getEnv();
+    return e[prop as keyof Env];
   },
-  get GITHUB_CLIENT_ID() {
-    return required("GITHUB_CLIENT_ID");
-  },
-  get GITHUB_CLIENT_SECRET() {
-    return required("GITHUB_CLIENT_SECRET");
-  },
-
-  /* ─── GitHub ─── */
-  get GITHUB_PAT() {
-    return required("GITHUB_PAT");
-  },
-
-  /* ─── Database ─── */
-  get DATABASE_URL() {
-    return required("DATABASE_URL");
-  },
-
-  /* ─── Redis ─── */
-  get UPSTASH_REDIS_REST_URL() {
-    return required("UPSTASH_REDIS_REST_URL");
-  },
-  get UPSTASH_REDIS_REST_TOKEN() {
-    return required("UPSTASH_REDIS_REST_TOKEN");
-  },
-
-  /* ─── LLM — Primary (Gemini) ─── */
-  get GEMINI_API_KEY() {
-    return required("GEMINI_API_KEY");
-  },
-  get GEMINI_MODEL() {
-    return optional("GEMINI_MODEL", "gemini-2.0-flash");
-  },
-  get GEMINI_MODEL_DEEP() {
-    return optional("GEMINI_MODEL_DEEP", "gemini-2.5-flash-preview-05-20");
-  },
-
-  /* ─── LLM — Fallback ─── */
-  get FALLBACK_LLM_BASE_URL() {
-    return optional("FALLBACK_LLM_BASE_URL", "https://api.groq.com/openai/v1");
-  },
-  get FALLBACK_LLM_API_KEY() {
-    return optional("FALLBACK_LLM_API_KEY", "");
-  },
-  get FALLBACK_LLM_MODEL() {
-    return optional("FALLBACK_LLM_MODEL", "llama-3.3-70b-versatile");
-  },
-
-  /* ─── App ─── */
-  get NEXTAUTH_URL() {
-    return optional("NEXTAUTH_URL", "http://localhost:3000");
-  },
-  get NODE_ENV() {
-    return optional("NODE_ENV", "development");
-  },
-
-  /** Feature flags */
-  get FEATURE_WEB_SEARCH() {
-    return optional("FEATURE_WEB_SEARCH", "false") === "true";
-  },
-} as const;
+});
