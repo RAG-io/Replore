@@ -43,22 +43,46 @@ export async function streamRepoTarball(
   }
 
   let downloadUrl = apiUrl;
-  if (res.status === 302 || res.status === 301) {
-    const loc = res.headers.get("location");
+  let currentHeaders: Record<string, string> | undefined = initHeaders;
+  let currentRes = res;
+  let redirectCount = 0;
+
+  while (
+    (currentRes.status === 301 ||
+      currentRes.status === 302 ||
+      currentRes.status === 307 ||
+      currentRes.status === 308) &&
+    redirectCount < 5
+  ) {
+    redirectCount++;
+    const loc = currentRes.headers.get("location");
     if (!loc) {
       throw new Error("ARCHIVE_FAILED: Missing redirect Location header from GitHub API");
     }
 
     const parsedLoc = new URL(loc);
-    // Security check: validate Location host is codeload.github.com (SSRF prevention)
-    if (parsedLoc.hostname !== "codeload.github.com") {
+    // Security check: validate host is trusted GitHub host (SSRF prevention)
+    if (
+      !parsedLoc.hostname.endsWith(".github.com") &&
+      parsedLoc.hostname !== "github.com"
+    ) {
       throw new Error(`SECURITY_ERROR: Untrusted redirect host: ${parsedLoc.hostname}`);
     }
+
     downloadUrl = loc;
+    // When redirected to codeload, strip Authorization header as per GitHub specification
+    if (parsedLoc.hostname === "codeload.github.com") {
+      currentHeaders = undefined;
+    }
+
+    currentRes = await fetch(downloadUrl, {
+      method: "GET",
+      headers: currentHeaders,
+      redirect: "manual",
+    });
   }
 
-  // Fetch from codeload WITHOUT Authorization header as per GitHub specification
-  const codeloadRes = await fetch(downloadUrl);
+  const codeloadRes = currentRes;
   if (!codeloadRes.ok || !codeloadRes.body) {
     throw new Error(`ARCHIVE_FAILED: Failed to download archive from GitHub (HTTP ${codeloadRes.status})`);
   }

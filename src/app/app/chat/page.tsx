@@ -95,6 +95,11 @@ export default function ChatPage() {
     abortControllerRef.current = controller;
 
     try {
+      const customApiKey =
+        typeof window !== "undefined"
+          ? localStorage.getItem("replore_gemini_api_key") || undefined
+          : undefined;
+
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -103,6 +108,7 @@ export default function ChatPage() {
           repo,
           message: userText,
           action,
+          apiKey: customApiKey,
         }),
         signal: controller.signal,
       });

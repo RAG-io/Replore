@@ -19,6 +19,7 @@ export interface ChatPipelineRequest {
   pinnedFiles?: string[];
   mode?: "lite" | "deep";
   token?: string;
+  apiKey?: string;
   signal?: AbortSignal;
 }
 
@@ -191,6 +192,7 @@ Answer the user question following the strict citation rules: [[path:startLine-e
       system: CHAT_SYSTEM_PROMPT,
       user: userPrompt,
       model: req.mode === "deep" ? env.GEMINI_DEEP_MODEL : env.GEMINI_CHAT_MODEL,
+      apiKey: req.apiKey,
       signal,
     });
 
@@ -204,12 +206,30 @@ Answer the user question following the strict citation rules: [[path:startLine-e
       }
     }
   } catch (err: unknown) {
-    yield {
-      type: "error",
-      code: "LLM_ERROR",
-      message: (err as Error).message,
-    };
-    return;
+    const errMsg = (err as Error).message || "";
+    if (errMsg.includes("LLM_UNAVAILABLE") || errMsg.includes("GEMINI_API_KEY")) {
+      // Deterministic AST synthesis fallback
+      const fallbackText = generateDeterministicAstAnswer(message, owner, repo, index, loadedFiles);
+      accumulatedText = fallbackText;
+
+      const chunkSize = 50;
+      for (let i = 0; i < fallbackText.length; i += chunkSize) {
+        if (signal?.aborted) break;
+        const slice = fallbackText.slice(i, i + chunkSize);
+        yield {
+          type: "delta",
+          text: slice,
+        };
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } else {
+      yield {
+        type: "error",
+        code: "LLM_ERROR",
+        message: errMsg,
+      };
+      return;
+    }
   }
 
   // 4. Citation verification post-stream
@@ -242,4 +262,119 @@ Answer the user question following the strict citation rules: [[path:startLine-e
   };
 
   yield { type: "done" };
+}
+
+function generateDeterministicAstAnswer(
+  message: string,
+  owner: string,
+  repo: string,
+  index: RepoIndex,
+  loadedFiles: LoadedFileContext[]
+): string {
+  const queryLower = message.toLowerCase();
+  const isArchitectureQuery =
+    queryLower.includes("architecture") ||
+    queryLower.includes("structure") ||
+    queryLower.includes("design") ||
+    queryLower.includes("overview") ||
+    queryLower.includes("component") ||
+    queryLower.includes("module");
+
+  let text = "";
+
+  if (isArchitectureQuery) {
+    text += `### 🏛️ Architecture & Component Overview: ${owner}/${repo}\n\n`;
+
+    const readme = Object.entries(index.metaFiles).find(([k]) =>
+      k.toLowerCase().startsWith("readme")
+    )?.[1];
+
+    if (readme) {
+      const summarySnippet = readme
+        .split("\n")
+        .filter((l) => l.trim() && !l.startsWith("#") && !l.startsWith("!") && !l.startsWith("["))
+        .slice(0, 3)
+        .join(" ")
+        .slice(0, 300);
+      if (summarySnippet) {
+        text += `${summarySnippet}...\n\n`;
+      }
+    }
+
+    text += `#### 📁 Core System Modules & Directory Breakdown\n`;
+    text += `The repository is organized into **${index.structure.length} primary directories**:\n\n`;
+    for (const mod of index.structure.slice(0, 8)) {
+      text += `- **\`${mod.directory}\`** (${mod.moduleCount} modules/files): Core subsystem for \`${mod.directory}\`.\n`;
+    }
+    text += `\n`;
+
+    if (loadedFiles.length > 0) {
+      text += `#### 🔍 Key Entry Points & Identified AST Symbols\n`;
+      for (const file of loadedFiles.slice(0, 6)) {
+        const parsed = index.fileMap.get(file.path);
+        const topSymbols = parsed?.symbols.slice(0, 4) || [];
+        const symStr =
+          topSymbols.length > 0
+            ? topSymbols.map((s) => `\`${s.name}\` (${s.kind})`).join(", ")
+            : "Module exports & utilities";
+
+        text += `- **[[${file.path}:1-${Math.min(file.lineCount, 35)}]]**: Contains ${symStr}.\n`;
+      }
+      text += `\n`;
+    }
+
+    const topLangs = Object.entries(index.languages)
+      .slice(0, 4)
+      .map(([l]) => l)
+      .join(", ");
+    text += `#### ⚡ Technology Stack\n`;
+    text += `- **Primary Languages**: ${topLangs || "TypeScript / JavaScript / Python"}\n`;
+
+    if (index.metaFiles["package.json"]) {
+      try {
+        const pkg = JSON.parse(index.metaFiles["package.json"]);
+        const deps = Object.keys(pkg.dependencies || {}).slice(0, 6).join(", ");
+        if (deps) text += `- **Dependencies**: \`${deps}\`\n`;
+      } catch {
+        // ignore
+      }
+    } else if (index.metaFiles["requirements.txt"]) {
+      const deps = index.metaFiles["requirements.txt"]
+        .split("\n")
+        .map((l) => (l.trim().split("=")[0] || "").split("<")[0] || "")
+        .filter((l) => l && !l.startsWith("#"))
+        .slice(0, 6)
+        .join(", ");
+      if (deps) text += `- **Python Dependencies**: \`${deps}\`\n`;
+    }
+    text += `\n`;
+  } else {
+    text += `### 🔎 AST Code Analysis for: "${message}" in \`${owner}/${repo}\`\n\n`;
+
+    if (loadedFiles.length > 0) {
+      text += `Matched **${loadedFiles.length} relevant files** across the repository index:\n\n`;
+      for (const file of loadedFiles) {
+        const parsed = index.fileMap.get(file.path);
+        const symList = parsed?.symbols.slice(0, 5) || [];
+        text += `#### 📄 [[${file.path}:1-${Math.min(file.lineCount, 40)}]]\n`;
+        text += `- **Size / Lines**: ${file.lineCount} lines (${parsed?.language || "Source code"})\n`;
+        if (symList.length > 0) {
+          text += `- **Key Symbols**: ${symList.map((s) => `\`${s.name}\` (${s.kind}, lines ${s.startLine}-${s.endLine})`).join(", ")}\n`;
+        }
+        if (parsed?.imports && parsed.imports.length > 0) {
+          text += `- **Imports**: \`${parsed.imports.slice(0, 4).join("`, `")}\`\n`;
+        }
+        text += `\n`;
+      }
+    } else {
+      text += `No direct file matches found for "${message}". You can browse the full file tree in the **Codebase** section or try queries like *"architecture"*, *"good first issues"*, or a specific directory name.\n\n`;
+    }
+  }
+
+  text += `\n---\n`;
+  text += `> 💡 **Deterministic Code Analysis Mode Active**\n`;
+  text += `> This answer was generated deterministically from Replore's local Tree-sitter AST parser and codebase indexing because no \`GEMINI_API_KEY\` is currently configured.\n`;
+  text += `> To enable full natural-language conversational reasoning with Google Gemini, add your \`GEMINI_API_KEY\` in \`.env.local\` or in [Settings](/app/settings).\n`;
+
+  return text;
 }

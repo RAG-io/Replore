@@ -1,4 +1,4 @@
-import { createOctokit } from "./client";
+import { createOctokit, wrapGitHubError } from "./client";
 
 export interface TreeFileEntry {
   path: string;
@@ -43,7 +43,7 @@ export async function getRepoTree(
     if (status === 404) {
       throw new Error(`REPO_NOT_FOUND: Tree not found for ${owner}/${repo}@${commitSha}`);
     }
-    throw err;
+    throw wrapGitHubError(err);
   }
 }
 
@@ -54,14 +54,18 @@ export async function getBlobContent(
   token?: string
 ): Promise<string> {
   const octokit = createOctokit(token);
-  const { data } = await octokit.rest.git.getBlob({
-    owner,
-    repo,
-    file_sha: blobSha,
-  });
+  try {
+    const { data } = await octokit.rest.git.getBlob({
+      owner,
+      repo,
+      file_sha: blobSha,
+    });
 
-  if (data.encoding === "base64") {
-    return Buffer.from(data.content, "base64").toString("utf-8");
+    if (data.encoding === "base64") {
+      return Buffer.from(data.content, "base64").toString("utf-8");
+    }
+    return data.content;
+  } catch (err: unknown) {
+    throw wrapGitHubError(err);
   }
-  return data.content;
 }

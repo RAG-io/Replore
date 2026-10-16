@@ -24,7 +24,7 @@ export class LlmRouter {
 
   async generateJson<T>(req: JsonGenerateRequest<T>): Promise<{ data: T; usage?: Usage }> {
     // Try primary if key available and breaker not tripped
-    const geminiKey = env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"];
+    const geminiKey = req.apiKey || env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"];
     if (geminiKey && !this.isBroken("gemini")) {
       try {
         return await this.gemini.generateJson(req);
@@ -52,7 +52,7 @@ export class LlmRouter {
   }
 
   async *streamText(req: StreamTextRequest): AsyncIterable<{ text: string } | { usage: Usage }> {
-    const geminiKey = env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"];
+    const geminiKey = req.apiKey || env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"];
     let primaryFailed = false;
 
     if (geminiKey && !this.isBroken("gemini")) {

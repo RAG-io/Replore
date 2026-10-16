@@ -1,4 +1,4 @@
-import { createOctokit } from "./client";
+import { createOctokit, wrapGitHubError } from "./client";
 
 export interface RepoMetadata {
   owner: string;
@@ -52,10 +52,7 @@ export async function getRepo(owner: string, repo: string, token?: string): Prom
     if (status === 404) {
       throw new Error(`REPO_NOT_FOUND: Repository ${owner}/${repo} not found on GitHub`);
     }
-    if (status === 403) {
-      throw new Error("GITHUB_RATE_LIMITED: GitHub API rate limit reached. Please provide a GitHub token or wait.");
-    }
-    throw err;
+    throw wrapGitHubError(err);
   }
 }
 
@@ -80,7 +77,7 @@ export async function resolveCommitSha(owner: string, repo: string, ref?: string
     if (status === 404) {
       throw new Error(`REPO_NOT_FOUND: Reference ${targetRef} not found in ${owner}/${repo}`);
     }
-    throw err;
+    throw wrapGitHubError(err);
   }
 }
 

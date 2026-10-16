@@ -12,6 +12,7 @@ export interface JsonGenerateRequest<T> {
   schema: z.ZodType<T>;
   model: string;
   temperature?: number;
+  apiKey?: string;
   signal?: AbortSignal;
 }
 
@@ -20,6 +21,7 @@ export interface StreamTextRequest {
   user: string;
   model: string;
   temperature?: number;
+  apiKey?: string;
   signal?: AbortSignal;
 }
 

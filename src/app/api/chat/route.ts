@@ -13,6 +13,7 @@ export async function POST(req: NextRequest) {
     action?: "overview" | "bugs" | "explain_file" | "architecture" | "good_first_issues" | "contribute";
     pinnedFiles?: string[];
     mode?: "lite" | "deep";
+    apiKey?: string;
   };
 
   try {
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const { owner, repo, message, action, pinnedFiles, mode } = body;
+  const { owner, repo, message, action, pinnedFiles, mode, apiKey } = body;
 
   if (!owner || !repo) {
     return new Response(JSON.stringify({ error: { code: "INVALID_INPUT", message: "owner and repo are required" } }), {
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest) {
     action,
     pinnedFiles,
     mode: mode || "lite",
+    apiKey,
     signal: req.signal,
   };
 

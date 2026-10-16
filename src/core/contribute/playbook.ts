@@ -67,6 +67,47 @@ export async function generatePlaybook(
     }
   }
 
+  // Helper: extract verbatim shell commands from markdown documents
+  function extractVerbatimShellCommands(content: string, path: string): CommandItem[] {
+    const commands: CommandItem[] = [];
+    const codeBlockRegex = /```(?:bash|sh|shell|zsh)?\r?\n([\s\S]*?)```/g;
+    let match;
+    while ((match = codeBlockRegex.exec(content)) !== null) {
+      if (!match[1]) continue;
+      const lines = match[1].split("\n");
+      for (const rawLine of lines) {
+        const line = rawLine.trim().replace(/^[$#]\s*/, "");
+        if (
+          line &&
+          !line.startsWith("#") &&
+          (line.startsWith("npm ") ||
+            line.startsWith("pnpm ") ||
+            line.startsWith("yarn ") ||
+            line.startsWith("pip ") ||
+            line.startsWith("poetry ") ||
+            line.startsWith("python ") ||
+            line.startsWith("cargo ") ||
+            line.startsWith("go "))
+        ) {
+          commands.push({
+            command: line,
+            source: { path, hint: "Verbatim command extracted from documentation" },
+            unverified: false,
+          });
+        }
+      }
+    }
+    return commands;
+  }
+
+  // Gather verbatim commands from README and CONTRIBUTING
+  const docCommands: CommandItem[] = [];
+  for (const [path, content] of Object.entries(index.metaFiles)) {
+    if (path.toLowerCase().startsWith("readme") || path.toLowerCase().startsWith("contributing")) {
+      docCommands.push(...extractVerbatimShellCommands(content, path));
+    }
+  }
+
   // 2. Prepare prompt
   const promptUser = `Repository: ${owner}/${repo}
 DCO/CLA Mentioned: ${dcoClaFound ? "Yes" : "No"}
@@ -94,14 +135,61 @@ Extract real setup, test, lint, and build instructions into the Playbook schema.
     playbook = response.data;
   } catch {
     // Deterministic fallback if LLM is unavailable
+    const setupCommands: CommandItem[] = [];
+    const testCommands: CommandItem[] = [];
+
+    // Prioritize verbatim commands found in documentation
+    for (const cmd of docCommands) {
+      if (cmd.command.includes("install") || cmd.command.includes("setup")) {
+        setupCommands.push(cmd);
+      } else if (cmd.command.includes("test")) {
+        testCommands.push(cmd);
+      }
+    }
+
+    // Python fallback
+    if (index.metaFiles["requirements.txt"] && setupCommands.length === 0) {
+      const readmePath = Object.keys(index.metaFiles).find((k) => k.toLowerCase().startsWith("readme"));
+      const readmeContent = readmePath ? index.metaFiles[readmePath] : undefined;
+      const readmeHasPip = Boolean(readmeContent?.includes("pip install -r requirements.txt"));
+
+      setupCommands.push({
+        command: "pip install -r requirements.txt",
+        source: {
+          path: readmeHasPip && readmePath ? readmePath : "requirements.txt",
+          hint: readmeHasPip ? "Documented in README.md" : "Python dependencies manifest",
+        },
+      });
+    }
+
+    // Node.js fallback
+    if (index.metaFiles["package.json"] && setupCommands.length === 0) {
+      const hasPnpm = index.tree.some((f) => f.path.includes("pnpm-lock"));
+      const hasYarn = index.tree.some((f) => f.path.includes("yarn.lock"));
+      const installCmd = hasPnpm ? "pnpm install" : hasYarn ? "yarn install" : "npm install";
+
+      setupCommands.push({
+        command: installCmd,
+        source: { path: "package.json", hint: "Package manifest" },
+      });
+
+      try {
+        const pkg = JSON.parse(index.metaFiles["package.json"]);
+        if (pkg.scripts?.test && testCommands.length === 0) {
+          testCommands.push({
+            command: hasPnpm ? "pnpm test" : hasYarn ? "yarn test" : "npm test",
+            source: { path: "package.json", hint: `scripts.test: "${pkg.scripts.test}"` },
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     playbook = {
-      prerequisites: ["Git", "Node.js / LTS environment"],
-      setup: index.metaFiles["package.json"]
-        ? [{ command: "npm install", source: { path: "package.json", hint: "Package manifest" } }]
-        : [],
-      test: index.metaFiles["package.json"]
-        ? [{ command: "npm test", source: { path: "package.json", hint: "Scripts section" } }]
-        : [],
+      prerequisites: ["Git", "Node.js (LTS) or Python 3.10+"],
+      setup: setupCommands,
+      test: testCommands,
       lint: [],
       build: [],
       commit_conventions: "Use Conventional Commits (e.g. feat:, fix:) where applicable.",

@@ -6,19 +6,22 @@ export class GeminiProvider implements LlmProvider {
   name = "gemini" as const;
   private client: GoogleGenAI | null = null;
 
-  private getClient(): GoogleGenAI {
+  private getClient(customKey?: string): GoogleGenAI {
+    const apiKey = customKey || env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"];
+    if (!apiKey) {
+      throw new Error("GEMINI_API_KEY is not set. Please set GEMINI_API_KEY in your environment.");
+    }
+    if (customKey) {
+      return new GoogleGenAI({ apiKey: customKey });
+    }
     if (!this.client) {
-      const apiKey = env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"];
-      if (!apiKey) {
-        throw new Error("GEMINI_API_KEY is not set. Please set GEMINI_API_KEY in your environment.");
-      }
       this.client = new GoogleGenAI({ apiKey });
     }
     return this.client;
   }
 
   async generateJson<T>(req: JsonGenerateRequest<T>): Promise<{ data: T; usage?: Usage }> {
-    const ai = this.getClient();
+    const ai = this.getClient(req.apiKey);
     const model = req.model || env.GEMINI_CHAT_MODEL;
 
     const response = await ai.models.generateContent({
@@ -81,7 +84,7 @@ export class GeminiProvider implements LlmProvider {
   }
 
   async *streamText(req: StreamTextRequest): AsyncIterable<{ text: string } | { usage: Usage }> {
-    const ai = this.getClient();
+    const ai = this.getClient(req.apiKey);
     const model = req.model || env.GEMINI_CHAT_MODEL;
 
     const stream = await ai.models.generateContentStream({

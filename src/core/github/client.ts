@@ -12,6 +12,13 @@ export function createOctokit(token?: string): Octokit {
   return new Octokit({
     auth: authToken || undefined,
     userAgent: "Replore/1.0",
+    throttle: {
+      onRateLimit: () => false,
+      onSecondaryRateLimit: () => false,
+    },
+    request: {
+      timeout: 10000,
+    },
   });
 }
 

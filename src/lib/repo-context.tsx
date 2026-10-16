@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useState, useEffect } from "react";
 
 interface ActiveRepoContextType {
   owner: string;
@@ -16,29 +16,39 @@ const ActiveRepoContext = createContext<ActiveRepoContextType>({
   setActiveRepo: () => {},
 });
 
-function getInitialRepo() {
-  if (typeof window !== "undefined") {
-    try {
-      const saved = localStorage.getItem("replore_active_repo");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.owner && parsed.repo) {
-          return {
-            owner: parsed.owner,
-            repo: parsed.repo,
-            defaultBranch: parsed.defaultBranch || "main",
-          };
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-  return { owner: "facebook", repo: "react", defaultBranch: "main" };
-}
+const DEFAULT_REPO = {
+  owner: "facebook",
+  repo: "react",
+  defaultBranch: "main",
+};
 
 export function ActiveRepoProvider({ children }: { children: React.ReactNode }) {
-  const [repoState, setRepoState] = useState(getInitialRepo);
+  const [repoState, setRepoState] = useState(DEFAULT_REPO);
+
+  useEffect(() => {
+    let ignore = false;
+    queueMicrotask(() => {
+      if (ignore) return;
+      try {
+        const saved = localStorage.getItem("replore_active_repo");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.owner && parsed?.repo) {
+            setRepoState({
+              owner: parsed.owner,
+              repo: parsed.repo,
+              defaultBranch: parsed.defaultBranch || "main",
+            });
+          }
+        }
+      } catch {
+        // ignore
+      }
+    });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const setActiveRepo = (newOwner: string, newRepo: string, newBranch = "main") => {
     setRepoState({ owner: newOwner, repo: newRepo, defaultBranch: newBranch });
