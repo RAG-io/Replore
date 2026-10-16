@@ -78,14 +78,14 @@ export function AppSidebar() {
 
   return (
     <aside
-      className="flex flex-col h-full transition-all duration-200 select-none bg-[var(--bg-elevated)] border-r border-[var(--border)]"
+      className="flex flex-col h-full transition-all duration-200 select-none bg-[var(--bg-sidebar)] border-r border-white/[0.08]"
       style={{
         width: collapsed ? "68px" : "250px",
         minWidth: collapsed ? "68px" : "250px",
       }}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 h-14 border-b border-[var(--border)]">
+      <div className="flex items-center justify-between px-4 h-14 border-b border-white/[0.08]">
         {!collapsed && (
           <Link href="/app" className="flex items-center gap-2.5">
             <Logo size="sm" showText={false} />
@@ -99,7 +99,7 @@ export function AppSidebar() {
         )}
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="p-1.5 rounded-md hover:bg-[var(--bg-active)] text-[var(--text-muted)] hover:text-white transition-colors"
+          className="p-1.5 rounded-md hover:bg-white/[0.05] text-slate-400 hover:text-white transition-colors"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           <PanelLeftClose className={`w-4 h-4 transition-transform ${collapsed ? "rotate-180" : ""}`} />
@@ -116,19 +116,19 @@ export function AppSidebar() {
               href={item.href}
               className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
                 isActive
-                  ? "bg-[var(--bg-active)] text-white border border-[var(--primary)]/40 shadow-sm shadow-[var(--primary)]/10"
-                  : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--bg-card)]"
+                  ? "bg-gradient-to-r from-[#0d2246] to-[#143264] text-white border border-cyan-500/35 shadow-[0_0_15px_rgba(0,180,216,0.15)]"
+                  : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
               }`}
               title={collapsed ? item.label : undefined}
             >
-              <span className={isActive ? "text-[var(--primary)]" : "text-[var(--text-muted)]"}>
+              <span className={isActive ? "text-[#00b4d8]" : "text-slate-400 group-hover:text-slate-200"}>
                 {item.icon}
               </span>
               {!collapsed && (
                 <div className="flex items-center justify-between flex-1">
                   <span>{item.label}</span>
                   {item.badge && (
-                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary)] border border-[var(--primary)]/20">
+                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                       {item.badge}
                     </span>
                   )}
@@ -141,9 +141,9 @@ export function AppSidebar() {
         {/* Recent Chats Section */}
         {!collapsed && (
           <div className="pt-6">
-            <div className="flex items-center justify-between px-3 pb-2 text-[10px] font-mono uppercase tracking-wider text-[var(--text-subtle)]">
+            <div className="flex items-center justify-between px-3 pb-2 text-[10px] font-mono uppercase tracking-wider text-slate-500">
               <span>Recent Chats</span>
-              <Link href="/app/chat" className="hover:text-white transition-colors" title="New Chat">
+              <Link href="/app/chat" className="hover:text-cyan-400 transition-colors" title="New Chat">
                 <Plus className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -152,9 +152,9 @@ export function AppSidebar() {
                 <Link
                   key={idx}
                   href="/app/chat"
-                  className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs text-[var(--text-muted)] hover:text-white hover:bg-[var(--bg-card)] transition-colors truncate"
+                  className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors truncate"
                 >
-                  <GitCommit className="w-3.5 h-3.5 flex-shrink-0 text-[var(--text-subtle)]" />
+                  <GitCommit className="w-3.5 h-3.5 flex-shrink-0 text-slate-500" />
                   <span className="truncate">{chat.title}</span>
                 </Link>
               ))}
@@ -164,28 +164,28 @@ export function AppSidebar() {
       </div>
 
       {/* User Footer */}
-      <div className="p-3 border-t border-[var(--border)]">
+      <div className="p-3 border-t border-white/[0.08]">
         {!collapsed ? (
-          <div className="flex items-center justify-between p-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border)]">
+          <div className="flex items-center justify-between p-2 rounded-xl bg-[#0b1325] border border-white/[0.08]">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-[var(--primary)]/20 border border-[var(--primary)]/30 flex items-center justify-center text-xs font-bold text-[var(--primary)]">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20">
                 G
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white truncate">Guest User</div>
-                <div className="text-[10px] text-[var(--text-muted)] truncate">Free Tier</div>
+                <div className="text-[10px] text-slate-400 truncate">Free Tier</div>
               </div>
             </div>
             <Link
               href="/app/settings"
-              className="text-[var(--text-subtle)] hover:text-white p-1"
+              className="text-slate-400 hover:text-white p-1 transition-colors"
               title="Settings"
             >
               <Settings className="w-3.5 h-3.5" />
             </Link>
           </div>
         ) : (
-          <div className="w-8 h-8 mx-auto rounded-lg bg-[var(--primary)]/20 border border-[var(--primary)]/30 flex items-center justify-center text-xs font-bold text-[var(--primary)]">
+          <div className="w-8 h-8 mx-auto rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20">
             G
           </div>
         )}

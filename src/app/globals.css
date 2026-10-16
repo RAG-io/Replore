@@ -10,32 +10,64 @@
   --color-brand-gradient-end: #0077b6;
   --color-brand-accent: #00e5ff;
 
-  /* Surfaces - Dark Theme (default) */
-  --color-bg-base: #070b14;
-  --color-bg-surface: #0c1220;
-  --color-bg-elevated: #111827;
-  --color-bg-overlay: #162032;
-  --color-bg-sidebar: #0a1019;
-  --color-bg-input: #0f1729;
-  --color-bg-card: #0d1525;
-  --color-bg-card-hover: #111d30;
+  /* Surfaces - Dark Theme (Landing Page Cosmic Navy Alignment) */
+  --color-bg-base: #060913;
+  --color-bg-surface: #0a0f1d;
+  --color-bg-elevated: #0d1527;
+  --color-bg-overlay: #111a30;
+  --color-bg-sidebar: #070c18;
+  --color-bg-input: #080d1c;
+  --color-bg-card: #0b1325;
+  --color-bg-card-hover: #101c36;
   --color-bg-hover: rgba(0, 180, 216, 0.08);
-  --color-bg-active: rgba(0, 180, 216, 0.14);
-  --color-bg-chip: rgba(0, 180, 216, 0.1);
+  --color-bg-active: rgba(0, 180, 216, 0.16);
+  --color-bg-chip: rgba(0, 180, 216, 0.12);
 
   /* Text */
   --color-text-primary: #f0f6fc;
-  --color-text-secondary: #8b949e;
-  --color-text-tertiary: #6e7681;
-  --color-text-muted: #484f58;
+  --color-text-secondary: #94a3b8;
+  --color-text-tertiary: #64748b;
+  --color-text-muted: #475569;
   --color-text-on-brand: #ffffff;
-  --color-text-accent: #48cae4;
+  --color-text-accent: #38bdf8;
 
   /* Borders */
   --color-border-default: rgba(255, 255, 255, 0.08);
   --color-border-muted: rgba(255, 255, 255, 0.04);
-  --color-border-accent: rgba(0, 180, 216, 0.3);
+  --color-border-strong: rgba(0, 180, 216, 0.28);
+  --color-border-accent: rgba(0, 180, 216, 0.38);
   --color-border-focus: #00b4d8;
+
+  /* ─── Shorthand Aliases for App & Dashboard Components ─── */
+  --bg-base: var(--color-bg-base);
+  --bg-surface: var(--color-bg-surface);
+  --bg-elevated: var(--color-bg-elevated);
+  --bg-card: var(--color-bg-card);
+  --bg-card-hover: var(--color-bg-card-hover);
+  --bg-sidebar: var(--color-bg-sidebar);
+  --bg-input: var(--color-bg-input);
+  --bg-overlay: var(--color-bg-overlay);
+  --bg-hover: var(--color-bg-hover);
+  --bg-active: var(--color-bg-active);
+  --bg-chip: var(--color-bg-chip);
+
+  --border: var(--color-border-default);
+  --border-muted: var(--color-border-muted);
+  --border-strong: var(--color-border-strong);
+  --border-accent: var(--color-border-accent);
+  --border-focus: var(--color-border-focus);
+
+  --primary: #00b4d8;
+  --primary-hover: #0096c7;
+  --primary-light: #48cae4;
+  --primary-dark: #0077b6;
+  --accent-text: #00e5ff;
+
+  --text: var(--color-text-primary);
+  --text-muted: var(--color-text-secondary);
+  --text-subtle: var(--color-text-tertiary);
+  --text-secondary: var(--color-text-secondary);
+  --text-tertiary: var(--color-text-tertiary);
 
   /* Semantic */
   --color-success: #3fb950;
@@ -89,6 +121,36 @@
 
   --color-border-default: rgba(0, 0, 0, 0.08);
   --color-border-muted: rgba(0, 0, 0, 0.04);
+
+  --bg-base: var(--color-bg-base);
+  --bg-surface: var(--color-bg-surface);
+  --bg-elevated: var(--color-bg-elevated);
+  --bg-card: var(--color-bg-card);
+  --bg-card-hover: var(--color-bg-card-hover);
+  --bg-sidebar: var(--color-bg-sidebar);
+  --bg-input: var(--color-bg-input);
+  --bg-overlay: var(--color-bg-overlay);
+  --bg-hover: var(--color-bg-hover);
+  --bg-active: var(--color-bg-active);
+  --bg-chip: var(--color-bg-chip);
+
+  --border: var(--color-border-default);
+  --border-muted: var(--color-border-muted);
+  --border-strong: rgba(0, 180, 216, 0.2);
+  --border-accent: rgba(0, 180, 216, 0.3);
+  --border-focus: #0096c7;
+
+  --primary: #0096c7;
+  --primary-hover: #0077b6;
+  --primary-light: #00b4d8;
+  --primary-dark: #023e8a;
+  --accent-text: #0077b6;
+
+  --text: var(--color-text-primary);
+  --text-muted: var(--color-text-secondary);
+  --text-subtle: var(--color-text-tertiary);
+  --text-secondary: var(--color-text-secondary);
+  --text-tertiary: var(--color-text-tertiary);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);

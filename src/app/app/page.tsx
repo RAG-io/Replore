@@ -51,14 +51,15 @@ export default function AppHomePage() {
   return (
     <div className="max-w-4xl mx-auto px-6 py-12 flex flex-col items-center justify-center min-h-[80vh] text-center space-y-10">
       {/* Hero Header */}
-      <div className="space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono tracking-wider text-[var(--primary)] bg-[var(--primary)]/10 border border-[var(--primary)]/20 uppercase">
-          Code Intelligence for Builders
+      <div className="space-y-4">
+        <div>
+          <span className="section-eyebrow">Code Intelligence for Builders</span>
         </div>
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
-          Understand any repository. <span className="text-[var(--accent-text)]">Find meaningful contributions.</span>
+        <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-tight">
+          Understand any repository.{" "}
+          <span className="text-gradient-hero block sm:inline">Find meaningful contributions.</span>
         </h1>
-        <p className="text-sm text-[var(--text-muted)] max-w-lg mx-auto leading-relaxed">
+        <p className="text-sm sm:text-base text-slate-400 max-w-xl mx-auto leading-relaxed">
           Chat with any public GitHub codebase with verifiable citations, inspect real issues with AI explanations, and follow guided contribution plans.
         </p>
       </div>
@@ -70,20 +71,20 @@ export default function AppHomePage() {
             e.preventDefault();
             handleOpen(repoInput);
           }}
-          className="flex items-center gap-2 p-2 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] focus-within:border-[var(--primary)] shadow-xl transition-all"
+          className="flex items-center gap-2 p-2 rounded-2xl bg-[#0b1325]/90 border border-white/[0.08] focus-within:border-cyan-400 focus-within:shadow-[0_0_25px_rgba(0,180,216,0.18)] shadow-xl transition-all"
         >
-          <FolderGit2 className="w-5 h-5 ml-2.5 text-[var(--text-muted)] flex-shrink-0" />
+          <FolderGit2 className="w-5 h-5 ml-2.5 text-slate-400 flex-shrink-0" />
           <input
             type="text"
             value={repoInput}
             onChange={(e) => setRepoInput(e.target.value)}
             placeholder="github.com/owner/repo or owner/repo"
-            className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-white placeholder-[var(--text-subtle)] font-mono py-2"
+            className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-white placeholder-slate-500 font-mono py-2"
           />
           <button
             type="submit"
             disabled={!repoInput.trim() || loading}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-xs font-semibold disabled:opacity-50 transition-all shadow-md flex-shrink-0"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#00b4d8] to-[#0077b6] hover:from-[#48cae4] hover:to-[#0096c7] text-white text-xs font-semibold disabled:opacity-50 transition-all shadow-[0_0_15px_rgba(0,180,216,0.25)] flex-shrink-0"
           >
             {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
             <span>Open</span>
@@ -98,14 +99,14 @@ export default function AppHomePage() {
         )}
 
         {/* Quick Suggestion Chips */}
-        <div className="flex items-center justify-center gap-2 flex-wrap text-xs text-[var(--text-muted)] pt-1">
-          <span>Popular:</span>
+        <div className="flex items-center justify-center gap-2 flex-wrap text-xs text-slate-400 pt-1">
+          <span className="font-medium text-slate-400">Popular:</span>
           {POPULAR_SUGGESTIONS.map((sug) => (
             <button
               key={sug}
               onClick={() => handleOpen(sug)}
               disabled={loading}
-              className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--primary)] text-cyan-300 font-mono text-xs transition-colors"
+              className="px-3 py-1 rounded-full bg-[#0d1629] border border-white/[0.08] hover:border-cyan-400 hover:bg-[#12203c] text-cyan-300 font-mono text-xs transition-all shadow-sm cursor-pointer"
             >
               {sug}
             </button>
@@ -117,39 +118,39 @@ export default function AppHomePage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full pt-4">
         <Link
           href="/app/chat"
-          className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--primary)] text-left space-y-2.5 group transition-all"
+          className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
         >
-          <div className="w-9 h-9 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary)] group-hover:scale-105 transition-transform">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
             <MessageSquare className="w-4 h-4" />
           </div>
-          <div className="text-sm font-semibold text-white">F1 — Chat with Repo</div>
-          <div className="text-xs text-[var(--text-muted)] leading-relaxed">
+          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">F1 — Chat with Repo</div>
+          <div className="text-xs text-slate-400 leading-relaxed">
             Answer questions about architecture, algorithms, and logic with strictly verified code citations.
           </div>
         </Link>
 
         <Link
           href="/app/issues"
-          className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--primary)] text-left space-y-2.5 group transition-all"
+          className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
         >
-          <div className="w-9 h-9 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary)] group-hover:scale-105 transition-transform">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
             <CircleAlert className="w-4 h-4" />
           </div>
-          <div className="text-sm font-semibold text-white">F2 — Explore Issues</div>
-          <div className="text-xs text-[var(--text-muted)] leading-relaxed">
+          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">F2 — Explore Issues</div>
+          <div className="text-xs text-slate-400 leading-relaxed">
             Filter real GitHub issues (PRs excluded), detect claim signals, and view beginner-friendly AI explanations.
           </div>
         </Link>
 
         <Link
           href="/app/playbook"
-          className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--primary)] text-left space-y-2.5 group transition-all"
+          className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
         >
-          <div className="w-9 h-9 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary)] group-hover:scale-105 transition-transform">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
             <FileText className="w-4 h-4" />
           </div>
-          <div className="text-sm font-semibold text-white">F3 — Contribution Guide</div>
-          <div className="text-xs text-[var(--text-muted)] leading-relaxed">
+          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">F3 — Contribution Guide</div>
+          <div className="text-xs text-slate-400 leading-relaxed">
             Per-repo Playbooks with verbatim verified commands and step-by-step contribution plans.
           </div>
         </Link>

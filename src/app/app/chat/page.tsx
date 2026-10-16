@@ -7,7 +7,6 @@ import { Logo } from "@/components/brand/Logo";
 import {
   Send,
   Square,
-  Sparkles,
   ExternalLink,
   Copy,
   Check,
@@ -43,11 +42,11 @@ interface Message {
 
 const CHIPS = [
   { label: "Summarize this repository", action: "overview" },
-  { label: "Find good first issues", action: "good_first_issues" },
-  { label: "How can I contribute?", action: "contribute" },
-  { label: "Show architecture overview", action: "architecture" },
   { label: "Find potential bugs", action: "bugs" },
   { label: "Explain this file", action: "explain_file" },
+  { label: "Show architecture overview", action: "architecture" },
+  { label: "Find good first issues", action: "good_first_issues" },
+  { label: "How can I contribute?", action: "contribute" },
 ] as const;
 
 export default function ChatPage() {
@@ -258,29 +257,28 @@ export default function ChatPage() {
 
       {/* Messages Scroll Area */}
       <div className="flex-1 overflow-y-auto py-6 space-y-6">
-        {/* Welcome / Header Block */}
+        {/* Welcome / Header Block (Reference ui.png) */}
         <div className="text-center py-6 space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono tracking-wider text-[var(--primary)] bg-[var(--primary)]/10 border border-[var(--primary)]/20 uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono tracking-wider text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 uppercase">
             Feature F1 — Code Intelligence
           </div>
           <h1 className="text-3xl font-bold tracking-tight text-white">
-            Chat with {owner}/{repo}
+            Chat with your codebase
           </h1>
-          <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-            Ask any question about architecture, how features work, or request guided assistance with verifiable citations.
+          <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
+            Ask questions, analyze issues, explore architecture, and get guidance for contributions on <span className="text-cyan-400 font-semibold">{owner}/{repo}</span>.
           </p>
 
-          {/* Suggestion Chips */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-w-2xl mx-auto pt-4">
+          {/* Suggestion Chips (Reference ui.png pill layout) */}
+          <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-2xl mx-auto pt-4">
             {CHIPS.map((chip) => (
               <button
                 key={chip.action}
                 onClick={() => handleSend("", chip.action)}
                 disabled={isStreaming}
-                className="p-2.5 rounded-xl text-left bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium text-[var(--text)] hover:text-white transition-all disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-[#0b1325] border border-white/[0.08] hover:border-cyan-400/50 hover:bg-[#101c36] text-slate-300 hover:text-white text-xs sm:text-sm font-medium transition-all shadow-sm cursor-pointer disabled:opacity-50"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[var(--primary)] mb-1" />
-                <div>{chip.label}</div>
+                {chip.label}
               </button>
             ))}
           </div>
@@ -293,7 +291,7 @@ export default function ChatPage() {
             className={`flex gap-3 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
           >
             {msg.role === "assistant" && (
-              <div className="w-8 h-8 rounded-xl bg-[var(--primary)]/20 border border-[var(--primary)]/30 flex items-center justify-center flex-shrink-0 mt-1">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-white flex-shrink-0 mt-1 shadow-md shadow-cyan-500/20">
                 <Logo size="sm" showText={false} />
               </div>
             )}
@@ -301,8 +299,8 @@ export default function ChatPage() {
             <div
               className={`max-w-[85%] rounded-2xl p-4 space-y-3 ${
                 msg.role === "user"
-                  ? "bg-[var(--primary)] text-white"
-                  : "bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--text)]"
+                  ? "bg-[#122b59] border border-blue-500/30 text-white rounded-tr-sm shadow-md"
+                  : "bg-[#0b1325]/90 border border-white/[0.08] text-slate-200 shadow-lg"
               }`}
             >
               {/* Structured Overview Block */}
@@ -312,25 +310,25 @@ export default function ChatPage() {
                     Here&apos;s an overview of the <span className="text-cyan-400 font-mono">{owner}/{repo}</span> repository:
                   </div>
 
-                  <div className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border)] text-xs text-[var(--text)] leading-relaxed">
+                  <div className="p-3.5 rounded-xl bg-[#080d1c] border border-white/[0.06] text-xs text-slate-300 leading-relaxed">
                     {msg.block.data.summary}
                   </div>
 
                   {/* Facts Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
-                    <div className="p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border)] flex items-center gap-2">
+                    <div className="p-2.5 rounded-lg bg-[#070c18] border border-white/[0.06] flex items-center gap-2 text-slate-300">
                       <span className="w-2 h-2 rounded-full bg-cyan-400" />
                       <span>{msg.block.data.language || "TypeScript"}</span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border)] flex items-center gap-2">
+                    <div className="p-2.5 rounded-lg bg-[#070c18] border border-white/[0.06] flex items-center gap-2 text-slate-300">
                       <Star className="w-3.5 h-3.5 text-amber-400" />
                       <span>{msg.block.data.stars || "Public"}</span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border)] flex items-center gap-2">
+                    <div className="p-2.5 rounded-lg bg-[#070c18] border border-white/[0.06] flex items-center gap-2 text-slate-300">
                       <GitFork className="w-3.5 h-3.5 text-blue-400" />
                       <span>{msg.block.data.forks || "Public"}</span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border)] flex items-center gap-2">
+                    <div className="p-2.5 rounded-lg bg-[#070c18] border border-white/[0.06] flex items-center gap-2 text-slate-300">
                       <GitBranch className="w-3.5 h-3.5 text-emerald-400" />
                       <span>{msg.block.data.defaultBranch || "main"}</span>
                     </div>
@@ -339,18 +337,18 @@ export default function ChatPage() {
                   {/* Key Areas */}
                   {msg.block.data.keyAreas && (
                     <div className="space-y-1.5 pt-2">
-                      <div className="text-xs font-mono text-[var(--text-muted)] uppercase">Key Modules</div>
+                      <div className="text-xs font-mono text-slate-400 uppercase">Key Modules</div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {msg.block.data.keyAreas.map((area: { path: string; description: string }, idx: number) => (
                           <div
                             key={idx}
-                            className="p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border)] flex items-center justify-between text-xs"
+                            className="p-2.5 rounded-lg bg-[#070c18] border border-white/[0.06] flex items-center justify-between text-xs"
                           >
                             <span className="font-mono text-cyan-300 flex items-center gap-1.5">
-                              <Folder className="w-3.5 h-3.5 text-[var(--primary)]" />
+                              <Folder className="w-3.5 h-3.5 text-[#00b4d8]" />
                               {area.path}
                             </span>
-                            <span className="text-[var(--text-subtle)] text-[11px]">{area.description}</span>
+                            <span className="text-slate-500 text-[11px]">{area.description}</span>
                           </div>
                         ))}
                       </div>
@@ -370,7 +368,7 @@ export default function ChatPage() {
                       <Link
                         key={iss.number}
                         href="/app/issues?preset=good_first"
-                        className="p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border)] hover:border-[var(--primary)] flex items-center justify-between gap-3 block transition-colors"
+                        className="p-3 rounded-xl bg-[#080d1c] border border-white/[0.06] hover:border-cyan-500/40 flex items-center justify-between gap-3 block transition-colors"
                       >
                         <div className="space-y-1">
                           <div className="text-xs font-semibold text-white">
@@ -379,7 +377,7 @@ export default function ChatPage() {
                           </div>
                           <div className="flex items-center gap-1.5">
                             {iss.labels.map((l: string, i: number) => (
-                              <span key={i} className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[var(--bg-active)] text-cyan-300">
+                              <span key={i} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
                                 {l}
                               </span>
                             ))}
@@ -396,16 +394,16 @@ export default function ChatPage() {
 
               {/* Text content */}
               {msg.text && (
-                <div className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap font-sans">
+                <div className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap font-sans text-slate-200">
                   {msg.text}
                 </div>
               )}
 
               {/* Verifiable Citations */}
               {msg.citations && msg.citations.length > 0 && (
-                <div className="pt-3 border-t border-[var(--border)] space-y-1.5">
-                  <div className="text-[11px] font-mono text-[var(--text-muted)] uppercase tracking-wide flex items-center gap-1.5">
-                    <FileCode className="w-3.5 h-3.5 text-[var(--primary)]" />
+                <div className="pt-3 border-t border-white/[0.08] space-y-1.5">
+                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wide flex items-center gap-1.5">
+                    <FileCode className="w-3.5 h-3.5 text-[#00b4d8]" />
                     <span>Verified Citations ({msg.citations.filter((c) => c.valid).length} valid)</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -429,7 +427,7 @@ export default function ChatPage() {
 
               {/* Actions row */}
               {msg.role === "assistant" && (
-                <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-[11px] text-[var(--text-subtle)]">
+                <div className="flex items-center justify-between pt-2 border-t border-white/[0.08] text-[11px] text-slate-500">
                   <button
                     onClick={() => copyText(msg.id, msg.text)}
                     className="flex items-center gap-1 hover:text-white transition-colors"
@@ -450,6 +448,12 @@ export default function ChatPage() {
                 </div>
               )}
             </div>
+
+            {msg.role === "user" && (
+              <div className="w-8 h-8 rounded-full bg-[#1d4ed8] text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-1 shadow-sm">
+                R
+              </div>
+            )}
           </div>
         ))}
 
@@ -465,13 +469,13 @@ export default function ChatPage() {
       </div>
 
       {/* Composer Input */}
-      <div className="py-4 border-t border-[var(--border)] bg-[var(--bg)]">
+      <div className="py-4 border-t border-white/[0.08] bg-transparent">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             handleSend(input);
           }}
-          className="p-2 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] focus-within:border-[var(--primary)] transition-all flex items-center gap-2"
+          className="p-2 rounded-2xl bg-[#0b1325] border border-white/[0.08] focus-within:border-cyan-400/60 focus-within:shadow-[0_0_20px_rgba(0,180,216,0.15)] transition-all flex items-center gap-2"
         >
           <input
             type="text"
@@ -479,14 +483,14 @@ export default function ChatPage() {
             onChange={(e) => setInput(e.target.value)}
             placeholder={`Ask anything about ${owner}/${repo} (e.g. "How does reconciliation work?")...`}
             disabled={isStreaming}
-            className="flex-1 bg-transparent px-3 py-2 text-xs sm:text-sm text-white placeholder-[var(--text-subtle)] focus:outline-none"
+            className="flex-1 bg-transparent px-3 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none"
           />
 
           {isStreaming ? (
             <button
               type="button"
               onClick={handleStop}
-              className="p-2 rounded-xl bg-red-600 hover:bg-red-700 text-white transition-colors"
+              className="p-2 rounded-xl bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
               title="Stop streaming"
             >
               <Square className="w-4 h-4 fill-current" />
@@ -495,7 +499,7 @@ export default function ChatPage() {
             <button
               type="submit"
               disabled={!input.trim()}
-              className="p-2 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white disabled:opacity-50 transition-colors shadow-sm"
+              className="p-2.5 rounded-xl bg-gradient-to-r from-[#00b4d8] to-[#0077b6] hover:from-[#48cae4] hover:to-[#0096c7] text-white disabled:opacity-50 transition-all shadow-md shadow-cyan-500/25 cursor-pointer"
               title="Send message"
             >
               <Send className="w-4 h-4" />
@@ -506,29 +510,29 @@ export default function ChatPage() {
 
       {/* Source Drawer for Citations */}
       {selectedCitation && (
-        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-[var(--bg-elevated)] border-l border-[var(--border)] p-6 shadow-2xl space-y-4 flex flex-col">
-          <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
+        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-[#0a1122] border-l border-white/[0.08] p-6 shadow-2xl space-y-4 flex flex-col">
+          <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
             <div className="flex items-center gap-2">
-              <FileCode className="w-4 h-4 text-[var(--primary)]" />
+              <FileCode className="w-4 h-4 text-[#00b4d8]" />
               <div className="text-xs font-mono font-bold text-white truncate max-w-[260px]">
                 {selectedCitation.path}
               </div>
             </div>
             <button
               onClick={() => setSelectedCitation(null)}
-              className="text-[var(--text-muted)] hover:text-white"
+              className="text-slate-400 hover:text-white"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="text-xs text-[var(--text-muted)] font-mono">
+          <div className="text-xs text-slate-400 font-mono">
             Highlighted lines: {selectedCitation.start} – {selectedCitation.end}
           </div>
 
-          <div className="flex-1 p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border)] overflow-y-auto font-mono text-xs text-white">
+          <div className="flex-1 p-3 rounded-xl bg-[#070c18] border border-white/[0.06] overflow-y-auto font-mono text-xs text-white">
             <div className="text-cyan-400 font-semibold mb-2">Verified Citation Target:</div>
-            <div className="text-[var(--text-muted)] text-[11px] leading-relaxed">
+            <div className="text-slate-400 text-[11px] leading-relaxed">
               Lines {selectedCitation.start} to {selectedCitation.end} in {selectedCitation.path} were loaded into the context window and verified against the actual repository tree.
             </div>
           </div>
@@ -538,7 +542,7 @@ export default function ChatPage() {
               href={selectedCitation.permalink}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-xs font-semibold text-white transition-all shadow-sm"
+              className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-gradient-to-r from-[#00b4d8] to-[#0077b6] hover:from-[#48cae4] hover:to-[#0096c7] text-xs font-semibold text-white transition-all shadow-md shadow-cyan-500/20"
             >
               <span>View Lines on GitHub</span>
               <ExternalLink className="w-3.5 h-3.5" />
