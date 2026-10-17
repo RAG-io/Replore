@@ -123,7 +123,7 @@ export default function AppHomePage() {
           <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
             <MessageSquare className="w-4 h-4" />
           </div>
-          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">F1 — Chat with Repo</div>
+          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Chat with Repo</div>
           <div className="text-xs text-slate-400 leading-relaxed">
             Answer questions about architecture, algorithms, and logic with strictly verified code citations.
           </div>
@@ -136,7 +136,7 @@ export default function AppHomePage() {
           <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
             <CircleAlert className="w-4 h-4" />
           </div>
-          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">F2 — Explore Issues</div>
+          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Explore Issues</div>
           <div className="text-xs text-slate-400 leading-relaxed">
             Filter real GitHub issues (PRs excluded), detect claim signals, and view beginner-friendly AI explanations.
           </div>
@@ -149,7 +149,7 @@ export default function AppHomePage() {
           <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
             <FileText className="w-4 h-4" />
           </div>
-          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">F3 — Contribution Guide</div>
+          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Contribution Playbook</div>
           <div className="text-xs text-slate-400 leading-relaxed">
             Per-repo Playbooks with verbatim verified commands and step-by-step contribution plans.
           </div>

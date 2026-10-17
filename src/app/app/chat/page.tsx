@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams, useRouter } from "next/navigation";
 import { useActiveRepo } from "@/lib/repo-context";
 import { Logo } from "@/components/brand/Logo";
 import {
@@ -18,27 +19,16 @@ import {
   RefreshCw,
   X,
   ShieldAlert,
+  Plus,
 } from "lucide-react";
 
-import { Block } from "@/core/chat/events";
-
-interface Citation {
-  path: string;
-  start: number;
-  end: number;
-  valid: boolean;
-  permalink: string;
-}
-
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  stage?: string;
-  filesUsed?: { path: string; lines: number }[];
-  citations?: Citation[];
-  block?: Block;
-}
+import {
+  ChatMessage,
+  Citation,
+  getChatSession,
+  saveChatSession,
+  createNewSession,
+} from "@/lib/chat-store";
 
 const CHIPS = [
   { label: "Summarize this repository", action: "overview" },
@@ -49,9 +39,14 @@ const CHIPS = [
   { label: "How can I contribute?", action: "contribute" },
 ] as const;
 
-export default function ChatPage() {
+function ChatPageInner() {
   const { owner, repo } = useActiveRepo();
-  const [messages, setMessages] = useState<Message[]>([]);
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const chatId = searchParams.get("id");
+
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(chatId);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [activeStage, setActiveStage] = useState<string | null>(null);
@@ -64,26 +59,77 @@ export default function ChatPage() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  // Load chat session if ?id= is present in URL
+  useEffect(() => {
+    if (chatId) {
+      const session = getChatSession(chatId);
+      if (session) {
+        setMessages(session.messages || []);
+        setActiveSessionId(session.id);
+        return;
+      }
+    }
+    // New chat / fresh view
+    setMessages([]);
+    setActiveSessionId(null);
+  }, [chatId]);
+
+  // Sync latest messages to chat store
+  useEffect(() => {
+    if (activeSessionId && messages.length > 0) {
+      const session = getChatSession(activeSessionId);
+      if (session) {
+        saveChatSession({
+          ...session,
+          messages,
+        });
+      }
+    }
+  }, [messages, activeSessionId]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, activeStage]);
+
+  const handleStartNewChat = () => {
+    if (isStreaming && abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      setIsStreaming(false);
+    }
+    setMessages([]);
+    setActiveSessionId(null);
+    router.push("/app/chat");
+  };
 
   const handleSend = async (messageText: string, action?: string) => {
     if ((!messageText.trim() && !action) || isStreaming) return;
 
     const userText = messageText || (action ? action.replace(/_/g, " ") : "");
-    const userMsg: Message = {
+    const userMsg: ChatMessage = {
       id: `user_${Date.now()}`,
       role: "user",
       text: userText,
     };
 
     const assistantMsgId = `asst_${Date.now()}`;
-    const initialAssistantMsg: Message = {
+    const initialAssistantMsg: ChatMessage = {
       id: assistantMsgId,
       role: "assistant",
       text: "",
     };
+
+    let currentSessionId = activeSessionId;
+    if (!currentSessionId) {
+      const newSession = createNewSession(userText, `${owner}/${repo}`, [
+        userMsg,
+        initialAssistantMsg,
+      ]);
+      currentSessionId = newSession.id;
+      setActiveSessionId(currentSessionId);
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", `/app/chat?id=${currentSessionId}`);
+      }
+    }
 
     setMessages((prev) => [...prev, userMsg, initialAssistantMsg]);
     setInput("");
@@ -217,6 +263,25 @@ export default function ChatPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-56px)] max-w-5xl mx-auto px-4 relative">
+      {/* Top Action Bar when inside an active conversation */}
+      {messages.length > 0 && (
+        <div className="flex items-center justify-between pt-3 pb-1 px-1 border-b border-white/[0.04]">
+          <div className="text-xs text-slate-400 font-medium truncate flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 inline-block animate-pulse" />
+            <span>Chatting with <strong className="text-white">{owner}/{repo}</strong></span>
+          </div>
+          <button
+            type="button"
+            onClick={handleStartNewChat}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-[#0b1325] border border-white/[0.08] hover:border-cyan-500/40 transition-colors shadow-sm"
+            title="Start new conversation"
+          >
+            <Plus className="w-3.5 h-3.5 text-cyan-400" />
+            <span>New Chat</span>
+          </button>
+        </div>
+      )}
+
       {/* Rate Limit Banner */}
       {rateLimitError && (
         <div className="mx-4 mt-4 p-4 rounded-2xl bg-amber-950/40 border border-amber-600/40 space-y-3">
@@ -258,31 +323,33 @@ export default function ChatPage() {
       {/* Messages Scroll Area */}
       <div className="flex-1 overflow-y-auto py-6 space-y-6">
         {/* Welcome / Header Block (Reference ui.png) */}
-        <div className="text-center py-6 space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono tracking-wider text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 uppercase">
-            Feature F1 — Code Intelligence
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-white">
-            Chat with your codebase
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
-            Ask questions, analyze issues, explore architecture, and get guidance for contributions on <span className="text-cyan-400 font-semibold">{owner}/{repo}</span>.
-          </p>
+        {messages.length === 0 && (
+          <div className="text-center py-8 space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono tracking-wider text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 uppercase">
+              Code Intelligence
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight text-white">
+              Chat with your codebase
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
+              Ask questions, analyze issues, explore architecture, and get guidance for contributions on <span className="text-cyan-400 font-semibold">{owner}/{repo}</span>.
+            </p>
 
-          {/* Suggestion Chips (Reference ui.png pill layout) */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-2xl mx-auto pt-4">
-            {CHIPS.map((chip) => (
-              <button
-                key={chip.action}
-                onClick={() => handleSend("", chip.action)}
-                disabled={isStreaming}
-                className="px-4 py-2 rounded-xl bg-[#0b1325] border border-white/[0.08] hover:border-cyan-400/50 hover:bg-[#101c36] text-slate-300 hover:text-white text-xs sm:text-sm font-medium transition-all shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                {chip.label}
-              </button>
-            ))}
+            {/* Suggestion Chips */}
+            <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-2xl mx-auto pt-4">
+              {CHIPS.map((chip) => (
+                <button
+                  key={chip.action}
+                  onClick={() => handleSend("", chip.action)}
+                  disabled={isStreaming}
+                  className="px-4 py-2 rounded-xl bg-[#0b1325] border border-white/[0.08] hover:border-cyan-400/50 hover:bg-[#101c36] text-slate-300 hover:text-white text-xs sm:text-sm font-medium transition-all shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Message Thread */}
         {messages.map((msg) => (
@@ -299,10 +366,26 @@ export default function ChatPage() {
             <div
               className={`max-w-[85%] rounded-2xl p-4 space-y-3 ${
                 msg.role === "user"
-                  ? "bg-[#122b59] border border-blue-500/30 text-white rounded-tr-sm shadow-md"
-                  : "bg-[#0b1325]/90 border border-white/[0.08] text-slate-200 shadow-lg"
+                  ? "bg-[#0d2040] border border-cyan-500/30 text-white rounded-br-none"
+                  : "bg-[#0b1325]/90 border border-white/[0.08] text-slate-200 rounded-bl-none shadow-lg"
               }`}
             >
+              {/* Files loaded indicator pill */}
+              {msg.filesUsed && msg.filesUsed.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pb-2 border-b border-white/[0.06]">
+                  {msg.filesUsed.map((f, i) => (
+                    <span
+                      key={i}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#070c18] border border-white/[0.08] text-[10px] font-mono text-cyan-300"
+                    >
+                      <FileCode className="w-3 h-3 text-[#00b4d8]" />
+                      <span className="truncate max-w-[150px]">{f.path}</span>
+                      <span className="text-slate-500">({f.lines}L)</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               {/* Structured Overview Block */}
               {msg.block?.type === "overview" && (
                 <div className="space-y-4">
@@ -392,75 +475,66 @@ export default function ChatPage() {
                 </div>
               )}
 
-              {/* Text content */}
+              {/* Message text */}
               {msg.text && (
                 <div className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap font-sans text-slate-200">
                   {msg.text}
                 </div>
               )}
 
-              {/* Verifiable Citations */}
+              {/* Citations Badges */}
               {msg.citations && msg.citations.length > 0 && (
-                <div className="pt-3 border-t border-white/[0.08] space-y-1.5">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wide flex items-center gap-1.5">
-                    <FileCode className="w-3.5 h-3.5 text-[#00b4d8]" />
-                    <span>Verified Citations ({msg.citations.filter((c) => c.valid).length} valid)</span>
+                <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+                  <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                    <FileCode className="w-3 h-3 text-[#00b4d8]" />
+                    <span>Verified Citations:</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {msg.citations.map((c, idx) => (
+                    {msg.citations.map((cit, idx) => (
                       <button
                         key={idx}
-                        onClick={() => setSelectedCitation(c)}
-                        className={`text-[11px] font-mono px-2 py-0.5 rounded border transition-all ${
-                          c.valid
-                            ? "bg-cyan-950/40 border-cyan-800/50 text-cyan-300 hover:border-cyan-400 cursor-pointer"
-                            : "bg-red-950/30 border-red-800/40 text-red-300 opacity-60 cursor-not-allowed"
+                        onClick={() => setSelectedCitation(cit)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono border transition-all cursor-pointer ${
+                          cit.valid
+                            ? "bg-cyan-950/40 text-cyan-300 border-cyan-500/30 hover:border-cyan-400"
+                            : "bg-red-950/40 text-red-300 border-red-500/30"
                         }`}
-                        title={c.valid ? "Click to view source lines" : "Citation could not be verified"}
+                        title="Click to view verified code"
                       >
-                        {c.path}:{c.start}-{c.end} {!c.valid && "(unverified)"}
+                        <span className="truncate max-w-[200px]">{cit.path}</span>
+                        <span className="text-[10px] text-cyan-400/80">
+                          L{cit.start}-{cit.end}
+                        </span>
                       </button>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* Actions row */}
-              {msg.role === "assistant" && (
-                <div className="flex items-center justify-between pt-2 border-t border-white/[0.08] text-[11px] text-slate-500">
+              {/* Message Footer / Copy button */}
+              {msg.role === "assistant" && msg.text && (
+                <div className="flex items-center justify-end gap-2 pt-1 border-t border-white/[0.04]">
                   <button
                     onClick={() => copyText(msg.id, msg.text)}
-                    className="flex items-center gap-1 hover:text-white transition-colors"
+                    className="p-1 rounded text-slate-500 hover:text-slate-300 transition-colors"
+                    title="Copy message"
                   >
                     {copiedId === msg.id ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-400" />
-                        <span>Copied</span>
-                      </>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
                     ) : (
-                      <>
-                        <Copy className="w-3 h-3" />
-                        <span>Copy</span>
-                      </>
+                      <Copy className="w-3.5 h-3.5" />
                     )}
                   </button>
-                  <span className="font-mono">Replore AI</span>
                 </div>
               )}
             </div>
-
-            {msg.role === "user" && (
-              <div className="w-8 h-8 rounded-full bg-[#1d4ed8] text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-1 shadow-sm">
-                R
-              </div>
-            )}
           </div>
         ))}
 
-        {/* Live Stage Progress Indicator */}
-        {activeStage && (
-          <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--primary)]/30 text-xs text-[var(--primary)] font-mono animate-pulse max-w-sm">
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+        {/* Live streaming status pill */}
+        {isStreaming && activeStage && (
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#0b1325] border border-cyan-500/30 text-xs font-mono text-cyan-300 w-fit animate-pulse">
+            <RefreshCw className="w-3 h-3 animate-spin text-[#00b4d8]" />
             <span>{activeStage}</span>
           </div>
         )}
@@ -468,14 +542,14 @@ export default function ChatPage() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Composer Input */}
-      <div className="py-4 border-t border-white/[0.08] bg-transparent">
+      {/* Input Form at Bottom */}
+      <div className="py-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             handleSend(input);
           }}
-          className="p-2 rounded-2xl bg-[#0b1325] border border-white/[0.08] focus-within:border-cyan-400/60 focus-within:shadow-[0_0_20px_rgba(0,180,216,0.15)] transition-all flex items-center gap-2"
+          className="flex items-center gap-2 p-2 rounded-2xl bg-[#0b1325] border border-white/[0.08] focus-within:border-cyan-500/50 focus-within:shadow-[0_0_20px_rgba(0,180,216,0.15)] transition-all shadow-xl"
         >
           <input
             type="text"
@@ -483,15 +557,15 @@ export default function ChatPage() {
             onChange={(e) => setInput(e.target.value)}
             placeholder={`Ask anything about ${owner}/${repo} (e.g. "How does reconciliation work?")...`}
             disabled={isStreaming}
-            className="flex-1 bg-transparent px-3 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none"
+            className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-white placeholder-slate-500 px-3 py-1 font-sans"
           />
 
           {isStreaming ? (
             <button
               type="button"
               onClick={handleStop}
-              className="p-2 rounded-xl bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
-              title="Stop streaming"
+              className="p-2.5 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors cursor-pointer"
+              title="Stop generating"
             >
               <Square className="w-4 h-4 fill-current" />
             </button>
@@ -551,5 +625,19 @@ export default function ChatPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center h-[calc(100vh-56px)] text-xs text-slate-500 font-mono">
+          Loading conversation...
+        </div>
+      }
+    >
+      <ChatPageInner />
+    </Suspense>
   );
 }

@@ -168,7 +168,7 @@ export default function IssuesPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[var(--primary)] uppercase tracking-wider">
             <CircleAlert className="w-4 h-4" />
-            <span>Feature F2 — Real GitHub Issues</span>
+            <span>GitHub Issues Explorer</span>
           </div>
           <h1 className="text-2xl font-bold text-white">
             Issues & Contribution: {owner}/{repo}

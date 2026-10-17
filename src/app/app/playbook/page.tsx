@@ -77,7 +77,7 @@ export default function PlaybookPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-mono text-[var(--primary)] uppercase tracking-wider">
             <FileText className="w-4 h-4" />
-            <span>Feature F3a — Contribution Playbook</span>
+            <span>Contribution Playbook</span>
           </div>
           <h1 className="text-2xl font-bold text-white">
             Contribution Playbook: {owner}/{repo}

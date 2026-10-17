@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/brand/Logo";
 import {
   MessageSquare,
@@ -16,25 +16,30 @@ import {
   PanelLeftClose,
   Plus,
   GitCommit,
+  Trash2,
+  MessageCircleQuestion,
 } from "lucide-react";
+import {
+  loadChatSessions,
+  deleteChatSession,
+  CHAT_UPDATED_EVENT,
+  ChatSession,
+} from "@/lib/chat-store";
 
 const NAV_ITEMS = [
   {
     href: "/app/chat",
     label: "Chat with Repo",
-    badge: "F1",
     icon: <MessageSquare className="w-4 h-4" />,
   },
   {
     href: "/app/issues",
     label: "Explore Issues",
-    badge: "F2",
     icon: <CircleAlert className="w-4 h-4" />,
   },
   {
     href: "/app/playbook",
     label: "Contribution Playbook",
-    badge: "F3",
     icon: <FileText className="w-4 h-4" />,
   },
   {
@@ -64,17 +69,46 @@ const NAV_ITEMS = [
   },
 ];
 
-const RECENT_CHATS = [
-  { title: "Analyze React repository", type: "chat" },
-  { title: "Memory leak in event listener", type: "github" },
-  { title: "Explain useEffect cleanup", type: "github" },
-  { title: "Find good first issues", type: "github" },
-  { title: "Set up contribution plan", type: "github" },
-];
-
 export function AppSidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const [currentChatId, setCurrentChatId] = useState<string | null>(null);
+
   const [collapsed, setCollapsed] = useState(false);
+  const [recentSessions, setRecentSessions] = useState<ChatSession[]>([]);
+
+  // Track active chat id on route changes
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const id = new URLSearchParams(window.location.search).get("id");
+      setCurrentChatId(id);
+    }
+  }, [pathname]);
+
+  // Load real user chat sessions from localStorage
+  useEffect(() => {
+    const refreshSessions = () => {
+      setRecentSessions(loadChatSessions());
+    };
+
+    refreshSessions();
+
+    window.addEventListener(CHAT_UPDATED_EVENT, refreshSessions);
+    window.addEventListener("storage", refreshSessions);
+    return () => {
+      window.removeEventListener(CHAT_UPDATED_EVENT, refreshSessions);
+      window.removeEventListener("storage", refreshSessions);
+    };
+  }, []);
+
+  const handleDeleteSession = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    deleteChatSession(id);
+    if (currentChatId === id) {
+      router.push("/app/chat");
+    }
+  };
 
   return (
     <aside
@@ -109,7 +143,7 @@ export function AppSidebar() {
       {/* Navigation */}
       <div className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
         {NAV_ITEMS.map((item) => {
-          const isActive = pathname === item.href;
+          const isActive = pathname === item.href && (item.href !== "/app/chat" || !currentChatId);
           return (
             <Link
               key={item.href}
@@ -127,37 +161,72 @@ export function AppSidebar() {
               {!collapsed && (
                 <div className="flex items-center justify-between flex-1">
                   <span>{item.label}</span>
-                  {item.badge && (
-                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                      {item.badge}
-                    </span>
-                  )}
                 </div>
               )}
             </Link>
           );
         })}
 
-        {/* Recent Chats Section */}
+        {/* User-specific Recent Chats Section */}
         {!collapsed && (
           <div className="pt-6">
             <div className="flex items-center justify-between px-3 pb-2 text-[10px] font-mono uppercase tracking-wider text-slate-500">
               <span>Recent Chats</span>
-              <Link href="/app/chat" className="hover:text-cyan-400 transition-colors" title="New Chat">
+              <Link
+                href="/app/chat"
+                className="hover:text-cyan-400 p-0.5 rounded hover:bg-white/[0.06] transition-colors"
+                title="Start a new chat"
+              >
                 <Plus className="w-3.5 h-3.5" />
               </Link>
             </div>
+
             <div className="space-y-0.5">
-              {RECENT_CHATS.map((chat, idx) => (
-                <Link
-                  key={idx}
-                  href="/app/chat"
-                  className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors truncate"
-                >
-                  <GitCommit className="w-3.5 h-3.5 flex-shrink-0 text-slate-500" />
-                  <span className="truncate">{chat.title}</span>
-                </Link>
-              ))}
+              {recentSessions.length > 0 ? (
+                recentSessions.slice(0, 10).map((session) => {
+                  const isCurrent = currentChatId === session.id;
+                  return (
+                    <div
+                      key={session.id}
+                      className={`group flex items-center justify-between gap-1 px-3 py-1.5 rounded-lg text-xs transition-colors ${
+                        isCurrent
+                          ? "bg-[#0f2142] text-cyan-200 border border-cyan-500/25"
+                          : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
+                      }`}
+                    >
+                      <Link
+                        href={`/app/chat?id=${session.id}`}
+                        className="flex items-center gap-2 min-w-0 flex-1 truncate"
+                        title={session.title}
+                      >
+                        <GitCommit
+                          className={`w-3.5 h-3.5 flex-shrink-0 ${
+                            isCurrent ? "text-cyan-400" : "text-slate-500 group-hover:text-slate-400"
+                          }`}
+                        />
+                        <span className="truncate">{session.title}</span>
+                      </Link>
+
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteSession(e, session.id)}
+                        className="opacity-0 group-hover:opacity-100 p-1 text-slate-500 hover:text-red-400 transition-opacity rounded"
+                        title="Delete chat"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="px-3 py-3 text-center rounded-xl bg-white/[0.02] border border-white/[0.04] space-y-1.5 my-1">
+                  <MessageCircleQuestion className="w-4 h-4 mx-auto text-slate-600" />
+                  <div className="text-[11px] text-slate-400">No chats yet</div>
+                  <p className="text-[10px] text-slate-500 leading-tight">
+                    Questions you ask will appear here.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         )}
