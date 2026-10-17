@@ -18,6 +18,7 @@ import {
   GitCommit,
   Trash2,
   MessageCircleQuestion,
+  GitPullRequest,
 } from "lucide-react";
 import {
   loadChatSessions,
@@ -36,6 +37,11 @@ const NAV_ITEMS = [
     href: "/app/issues",
     label: "Explore Issues",
     icon: <CircleAlert className="w-4 h-4" />,
+  },
+  {
+    href: "/app/pull-requests",
+    label: "Pull Requests",
+    icon: <GitPullRequest className="w-4 h-4" />,
   },
   {
     href: "/app/playbook",
@@ -79,10 +85,17 @@ export function AppSidebar() {
 
   // Track active chat id on route changes
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const id = new URLSearchParams(window.location.search).get("id");
-      setCurrentChatId(id);
-    }
+    let ignore = false;
+    queueMicrotask(() => {
+      if (ignore) return;
+      if (typeof window !== "undefined") {
+        const id = new URLSearchParams(window.location.search).get("id");
+        setCurrentChatId(id);
+      }
+    });
+    return () => {
+      ignore = true;
+    };
   }, [pathname]);
 
   // Load real user chat sessions from localStorage
