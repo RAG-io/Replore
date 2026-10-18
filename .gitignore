@@ -40,7 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Project docs & assets (keep README.md only)
+# Project docs & assets
 AGENTS.md
 DECISIONS.md
 PROGRESS.md
