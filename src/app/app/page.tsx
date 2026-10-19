@@ -56,8 +56,8 @@ export default function AppHomePage() {
           <span className="section-eyebrow">Code Intelligence for Builders</span>
         </div>
         <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-tight">
-          Understand any repository.{" "}
-          <span className="text-gradient-hero block sm:inline">Find meaningful contributions.</span>
+          Understand any codebase.{" "}
+          <span className="text-gradient-hero block sm:inline">Find your next contribution.</span>
         </h1>
         <p className="text-sm sm:text-base text-slate-400 max-w-xl mx-auto leading-relaxed">
           Chat with any public GitHub codebase with verifiable citations, inspect real issues with AI explanations, and follow guided contribution plans.

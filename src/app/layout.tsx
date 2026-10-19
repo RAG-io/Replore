@@ -17,7 +17,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Replore — Code Intelligence for Builders",
   description:
-    "Understand any repository. Find meaningful contributions. Chat with codebases, analyze issues, explore architecture, and get guided towards impactful open source contributions.",
+    "Understand any codebase. Find your next contribution. Chat with codebases, analyze issues, explore architecture, and get guided towards impactful open source contributions.",
   keywords: [
     "code intelligence",
     "open source",

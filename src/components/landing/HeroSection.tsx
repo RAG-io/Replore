@@ -28,12 +28,12 @@ export function HeroSection() {
           >
             Understand any
             <br />
-            repository.
+            codebase.
             <br />
             <span className="text-gradient-hero">
-              Find meaningful
+              Find your next
               <br />
-              contributions.
+              contribution.
             </span>
           </h1>
 

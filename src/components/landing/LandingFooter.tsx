@@ -19,7 +19,7 @@ export function LandingFooter() {
               className="mt-4 text-sm max-w-sm leading-relaxed"
               style={{ color: "var(--color-text-secondary)" }}
             >
-              Code intelligence for builders. Understand any repository, analyze
+              Code intelligence for builders. Understand any codebase, analyze
               issues, explore architecture, and get guided towards impactful
               open source contributions.
             </p>
