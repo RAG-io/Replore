@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import Parser from "web-tree-sitter";
-import { getLanguageForPath } from "./languages";
+import { getLanguageForPath, detectLanguageName } from "./languages";
 
 export interface SymbolInfo {
   name: string;
@@ -76,9 +76,10 @@ export async function parseSourceFile(filePath: string, content: string): Promis
   const lineCount = lines.length;
 
   if (!langConfig) {
+    const detected = detectLanguageName(filePath) || "unknown";
     return {
       path: filePath,
-      language: "unknown",
+      language: detected,
       symbols: [],
       imports: [],
       lineCount,
@@ -104,22 +105,39 @@ export async function parseSourceFile(filePath: string, content: string): Promis
   const imports: string[] = [];
 
   function traverse(node: Parser.SyntaxNode) {
-    // TypeScript / JavaScript
+    // 1. Functions & Methods
+    // TS/JS: function_declaration, function_definition, method_definition
+    // Rust: function_item
+    // Go: function_declaration, method_declaration
+    // Python: function_definition
     if (
       node.type === "function_declaration" ||
       node.type === "function_definition" ||
-      node.type === "method_definition"
+      node.type === "method_definition" ||
+      node.type === "function_item" ||
+      node.type === "method_declaration"
     ) {
       const nameNode = node.childForFieldName("name");
       if (nameNode) {
         symbols.push({
           name: nameNode.text,
-          kind: node.type === "method_definition" ? "method" : "function",
+          kind: node.type.includes("method") ? "method" : "function",
           startLine: node.startPosition.row + 1,
           endLine: node.endPosition.row + 1,
         });
       }
-    } else if (node.type === "class_declaration" || node.type === "class_definition") {
+    }
+    // 2. Classes & Structs
+    // TS/JS/Python: class_declaration, class_definition
+    // Rust: struct_item
+    // C/C++: struct_specifier, class_specifier
+    else if (
+      node.type === "class_declaration" ||
+      node.type === "class_definition" ||
+      node.type === "struct_item" ||
+      node.type === "struct_specifier" ||
+      node.type === "class_specifier"
+    ) {
       const nameNode = node.childForFieldName("name");
       if (nameNode) {
         symbols.push({
@@ -129,7 +147,11 @@ export async function parseSourceFile(filePath: string, content: string): Promis
           endLine: node.endPosition.row + 1,
         });
       }
-    } else if (node.type === "interface_declaration") {
+    }
+    // 3. Interfaces & Traits
+    // TS: interface_declaration
+    // Rust: trait_item
+    else if (node.type === "interface_declaration" || node.type === "trait_item") {
       const nameNode = node.childForFieldName("name");
       if (nameNode) {
         symbols.push({
@@ -139,7 +161,17 @@ export async function parseSourceFile(filePath: string, content: string): Promis
           endLine: node.endPosition.row + 1,
         });
       }
-    } else if (node.type === "type_alias_declaration") {
+    }
+    // 4. Types & Enums
+    // TS: type_alias_declaration, enum_declaration
+    // Rust: enum_item
+    // Go: type_spec, type_declaration
+    else if (
+      node.type === "type_alias_declaration" ||
+      node.type === "enum_declaration" ||
+      node.type === "enum_item" ||
+      node.type === "type_spec"
+    ) {
       const nameNode = node.childForFieldName("name");
       if (nameNode) {
         symbols.push({
@@ -149,12 +181,27 @@ export async function parseSourceFile(filePath: string, content: string): Promis
           endLine: node.endPosition.row + 1,
         });
       }
-    } else if (node.type === "import_statement" || node.type === "import_from_statement") {
+    }
+    // 5. Imports & Dependencies
+    // TS/JS/Python: import_statement, import_from_statement
+    // Rust: use_declaration
+    // Go: import_spec
+    else if (node.type === "import_statement" || node.type === "import_from_statement") {
       const sourceNode = node.childForFieldName("source");
       if (sourceNode) {
         imports.push(sourceNode.text.replace(/['"]/g, ""));
       } else {
         imports.push(node.text);
+      }
+    } else if (node.type === "use_declaration") {
+      const argNode = node.childForFieldName("argument");
+      if (argNode) {
+        imports.push(argNode.text);
+      }
+    } else if (node.type === "import_spec") {
+      const pathNode = node.childForFieldName("path");
+      if (pathNode) {
+        imports.push(pathNode.text.replace(/['"]/g, ""));
       }
     }
 

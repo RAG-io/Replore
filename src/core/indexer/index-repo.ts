@@ -2,6 +2,7 @@ import { getRepoTree, TreeFileEntry } from "../github/tree";
 import { streamRepoTarball } from "../github/archive";
 import { shouldIgnorePath } from "./filters";
 import { parseSourceFile, ParsedFileResult } from "./parser";
+import { getLanguageForPath, detectLanguagesFromTree } from "./languages";
 
 export interface RepoIndex {
   owner: string;
@@ -58,12 +59,13 @@ export async function getOrBuildRepoIndex(
   const metaFiles: Record<string, string> = {};
   const parsedFiles: ParsedFileResult[] = [];
   const fileMap = new Map<string, ParsedFileResult>();
-  const languages: Record<string, number> = {};
 
   // 2. Stream the tarball to get file contents (1 HTTP request for everything)
-  //    This avoids making individual getBlobContent calls which burn through rate limits.
+  // Balance parsing across directories so no single module starves other packages
   let parsedCount = 0;
-  const maxParsed = 50; // Parse AST for top 50 source files to keep indexing fast
+  const maxParsedTotal = 120;
+  const dirParseCounts = new Map<string, number>();
+  const maxPerDir = 20;
 
   try {
     await streamRepoTarball(owner, repo, commitSha, token, async (file) => {
@@ -72,16 +74,22 @@ export async function getOrBuildRepoIndex(
         metaFiles[file.path] = file.content;
       }
 
-      // Parse source files (up to maxParsed)
-      if (parsedCount < maxParsed && !shouldIgnorePath(file.path)) {
-        try {
-          const parsed = await parseSourceFile(file.path, file.content);
-          parsedFiles.push(parsed);
-          fileMap.set(file.path, parsed);
-          languages[parsed.language] = (languages[parsed.language] || 0) + file.size;
-          parsedCount++;
-        } catch {
-          // Skip files that fail to parse
+      // Parse source files with directory balancing
+      if (parsedCount < maxParsedTotal && !shouldIgnorePath(file.path)) {
+        const isCode = Boolean(getLanguageForPath(file.path));
+        const topDir = file.path.includes("/") ? file.path.split("/")[0]! : "root";
+        const dirCount = dirParseCounts.get(topDir) || 0;
+
+        if (isCode && dirCount < maxPerDir) {
+          try {
+            const parsed = await parseSourceFile(file.path, file.content);
+            parsedFiles.push(parsed);
+            fileMap.set(file.path, parsed);
+            dirParseCounts.set(topDir, dirCount + 1);
+            parsedCount++;
+          } catch {
+            // Skip files that fail to parse
+          }
         }
       }
     });
@@ -112,6 +120,9 @@ export async function getOrBuildRepoIndex(
     directory,
     moduleCount,
   }));
+
+  // Compute language distribution across the ENTIRE repository tree
+  const languages = detectLanguagesFromTree(entries);
 
   const index: RepoIndex = {
     owner,

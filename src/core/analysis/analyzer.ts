@@ -1,4 +1,4 @@
-import { getRepo, resolveCommitSha } from "../github/repo";
+import { getRepo, resolveCommitSha, getRepoLanguages } from "../github/repo";
 import { getOrBuildRepoIndex } from "../indexer/index-repo";
 import { createOctokit } from "../github/client";
 import { extractDependencies } from "./dependencies";
@@ -45,8 +45,11 @@ export async function analyzeRepository(
     }
   }
 
-  // 1. Fetch live GitHub repo metadata
-  const meta = await getRepo(owner, repo, token);
+  // 1. Fetch live GitHub repo metadata & official language stats in parallel
+  const [meta, ghLanguages] = await Promise.all([
+    getRepo(owner, repo, token),
+    getRepoLanguages(owner, repo, token).catch(() => ({})),
+  ]);
 
   // Fetch topics and license info via Octokit if available
   let topics: string[] = [];
@@ -85,16 +88,35 @@ export async function analyzeRepository(
     .sort((a, b) => b.lines - a.lines)
     .slice(0, 10);
 
-  // 4. Deterministic Language distribution
-  const totalLangBytes = Object.values(index.languages).reduce((a, b) => a + b, 0);
-  const languageBreakdown = Object.entries(index.languages).map(([name, bytes]) => ({
-    name,
-    percentage: totalLangBytes > 0 ? Math.round((bytes / totalLangBytes) * 1000) / 10 : 0,
-    bytes,
-  }));
+  // 4. Language distribution: Prefer official GitHub Linguist data, fallback to tree detection
+  const sourceLanguages: Record<string, number> =
+    ghLanguages && Object.keys(ghLanguages).length > 0 ? (ghLanguages as Record<string, number>) : index.languages;
 
-  // Sort languages descending
-  languageBreakdown.sort((a, b) => b.percentage - a.percentage);
+  const rawTotalBytes = Object.values(sourceLanguages).reduce((a: number, b: number) => a + Number(b), 0);
+  let languageBreakdown: { name: string; percentage: number; bytes: number }[] = Object.entries(sourceLanguages).map(
+    ([name, bytes]) => {
+      const byteNum = Number(bytes) || 0;
+      return {
+        name,
+        percentage: rawTotalBytes > 0 ? Math.round((byteNum / rawTotalBytes) * 1000) / 10 : 0,
+        bytes: byteNum,
+      };
+    }
+  );
+
+  // Filter out any "unknown" entry if known languages exist
+  const knownLangs = languageBreakdown.filter((l) => l.name !== "unknown");
+  if (knownLangs.length > 0) {
+    const knownTotal = knownLangs.reduce((sum, l) => sum + l.bytes, 0);
+    languageBreakdown = knownLangs.map((l) => ({
+      name: l.name,
+      percentage: knownTotal > 0 ? Math.round((l.bytes / knownTotal) * 1000) / 10 : 0,
+      bytes: l.bytes,
+    }));
+  }
+
+  // Sort languages descending by size
+  languageBreakdown.sort((a, b) => b.bytes - a.bytes);
 
   // 5. Multi-manifest dependency extraction
   const dependencies = extractDependencies(index.metaFiles);

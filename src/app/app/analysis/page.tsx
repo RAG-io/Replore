@@ -33,6 +33,7 @@ const LANGUAGE_COLORS: Record<string, string> = {
   Python: "#3776ab",
   HTML: "#e34f26",
   CSS: "#563d7c",
+  SCSS: "#c6538c",
   Rust: "#dea584",
   Go: "#00add8",
   JSON: "#cbcb41",
@@ -43,6 +44,12 @@ const LANGUAGE_COLORS: Record<string, string> = {
   Ruby: "#701516",
   PHP: "#4f5d95",
   Shell: "#89e051",
+  Haml: "#ece2a9",
+  Vue: "#41b883",
+  Svelte: "#ff3e00",
+  Swift: "#f05138",
+  Kotlin: "#a97bff",
+  Dart: "#00b4ab",
 };
 
 export default function AnalysisPage() {

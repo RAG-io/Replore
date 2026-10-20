@@ -90,3 +90,22 @@ export async function getBranches(owner: string, repo: string, token?: string): 
   });
   return data.map((b) => b.name);
 }
+
+export async function getRepoLanguages(
+  owner: string,
+  repo: string,
+  token?: string
+): Promise<Record<string, number>> {
+  const octokit = createOctokit(token);
+  try {
+    const { data } = await octokit.rest.repos.listLanguages({
+      owner,
+      repo,
+    });
+    return data as Record<string, number>;
+  } catch (err: unknown) {
+    console.warn(`Could not fetch GitHub languages for ${owner}/${repo}:`, (err as Error).message);
+    return {};
+  }
+}
+
