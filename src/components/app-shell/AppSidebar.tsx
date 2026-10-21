@@ -19,7 +19,9 @@ import {
   Trash2,
   MessageCircleQuestion,
   GitPullRequest,
+  LogIn,
 } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
 import {
   loadChatSessions,
   deleteChatSession,
@@ -78,6 +80,7 @@ const NAV_ITEMS = [
 export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const { user } = useAuth();
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
 
   const [collapsed, setCollapsed] = useState(false);
@@ -248,28 +251,94 @@ export function AppSidebar() {
       {/* User Footer */}
       <div className="p-3 border-t border-white/[0.08]">
         {!collapsed ? (
-          <div className="flex items-center justify-between p-2 rounded-xl bg-[#0b1325] border border-white/[0.08]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20">
-                G
+          user ? (
+            <div className="flex items-center justify-between p-2 rounded-xl bg-[#0b1325] border border-white/[0.08]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {user.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.login}
+                    className="w-7 h-7 rounded-lg object-cover border border-cyan-500/40 shadow-sm shadow-cyan-500/20 flex-shrink-0"
+                  />
+                ) : (
+                  <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20 flex-shrink-0">
+                    {user.login[0]?.toUpperCase() || "U"}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate" title={user.name || user.login}>
+                    {user.name || user.login}
+                  </div>
+                  <div className="text-[10px] text-cyan-400 font-mono truncate">
+                    @{user.login}
+                  </div>
+                </div>
               </div>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">Guest User</div>
-                <div className="text-[10px] text-slate-400 truncate">Free Tier</div>
-              </div>
+              <Link
+                href="/app/settings"
+                className="text-slate-400 hover:text-white p-1 transition-colors flex-shrink-0"
+                title="Settings"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </Link>
             </div>
-            <Link
-              href="/app/settings"
-              className="text-slate-400 hover:text-white p-1 transition-colors"
-              title="Settings"
-            >
-              <Settings className="w-3.5 h-3.5" />
-            </Link>
-          </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between p-2 rounded-xl bg-[#0b1325] border border-white/[0.08]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20 flex-shrink-0">
+                    G
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">Guest User</div>
+                    <div className="text-[10px] text-slate-400 truncate">Free (60 req/hr)</div>
+                  </div>
+                </div>
+                <Link
+                  href="/app/settings"
+                  className="text-slate-400 hover:text-white p-1 transition-colors flex-shrink-0"
+                  title="Settings"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+              <Link
+                href="/auth/signin"
+                className="w-full py-1.5 px-2.5 rounded-lg text-xs font-medium bg-[#162238] hover:bg-[#1e2f4d] border border-cyan-500/30 text-cyan-200 flex items-center justify-center gap-1.5 transition-all text-center"
+              >
+                <LogIn className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Sign in with GitHub</span>
+              </Link>
+            </div>
+          )
         ) : (
-          <div className="w-8 h-8 mx-auto rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20">
-            G
-          </div>
+          user ? (
+            user.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={user.avatarUrl}
+                alt={user.login}
+                title={`Signed in as @${user.login}`}
+                className="w-8 h-8 mx-auto rounded-lg object-cover border border-cyan-500/40 shadow-sm shadow-cyan-500/20"
+              />
+            ) : (
+              <div
+                title={`Signed in as @${user.login}`}
+                className="w-8 h-8 mx-auto rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20"
+              >
+                {user.login[0]?.toUpperCase() || "U"}
+              </div>
+            )
+          ) : (
+            <Link
+              href="/auth/signin"
+              title="Sign in with GitHub"
+              className="w-8 h-8 mx-auto rounded-lg bg-gradient-to-br from-[#00b4d8] to-[#0077b6] flex items-center justify-center text-xs font-bold text-white shadow-sm shadow-cyan-500/20 hover:scale-105 transition-transform"
+            >
+              G
+            </Link>
+          )
         )}
       </div>
     </aside>

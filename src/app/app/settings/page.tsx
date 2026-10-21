@@ -1,9 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Key, Check, AlertTriangle, ShieldCheck, Eye, EyeOff, Save, Trash2 } from "lucide-react";
+import {
+  Key,
+  Check,
+  AlertTriangle,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  Save,
+  Trash2,
+  User,
+  ExternalLink,
+  LogOut,
+  LogIn,
+  Sparkles,
+} from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
 
 export default function SettingsPage() {
+  const { user, tier, signOut, signIn } = useAuth();
   const [geminiKey, setGeminiKey] = useState("");
   const [githubToken, setGithubToken] = useState("");
   const [showGemini, setShowGemini] = useState(false);
@@ -68,11 +84,103 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl font-bold text-white mb-1">Settings</h1>
         <p className="text-xs text-[var(--color-text-secondary)]">
-          Configure API credentials, environment keys, theme preferences, and quotas.
+          Manage your GitHub account, API credentials, appearance, and quota limits.
         </p>
       </div>
 
       <div className="space-y-6">
+        {/* Account & Session Card */}
+        <div className="p-6 rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-bg-card)] space-y-5">
+          <div className="flex items-center justify-between border-b border-[var(--color-border-muted)] pb-4">
+            <div className="flex items-center gap-2.5">
+              <User className="w-5 h-5 text-cyan-400" />
+              <div>
+                <h2 className="text-base font-bold text-white">GitHub Account & Session</h2>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  Persistent authentication and rate limit authorization
+                </p>
+              </div>
+            </div>
+            {user ? (
+              <span className="flex items-center gap-1.5 text-xs text-emerald-400 font-medium bg-emerald-950/40 border border-emerald-700/40 px-2.5 py-1 rounded-lg">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Signed In (Tier: {tier})</span>
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 text-xs text-amber-400 font-medium bg-amber-950/40 border border-amber-700/40 px-2.5 py-1 rounded-lg">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Anonymous (Free Tier)</span>
+              </span>
+            )}
+          </div>
+
+          {user ? (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-xl bg-[var(--color-bg-surface)] border border-[var(--color-border-muted)]">
+              <div className="flex items-center gap-3.5">
+                {user.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.login}
+                    className="w-12 h-12 rounded-xl object-cover border border-cyan-500/40 shadow-md"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-xl bg-cyan-500/20 text-cyan-300 font-bold text-lg flex items-center justify-center">
+                    {user.login[0]?.toUpperCase() || "U"}
+                  </div>
+                )}
+                <div>
+                  <div className="text-sm font-semibold text-white flex items-center gap-2">
+                    <span>{user.name || user.login}</span>
+                    <a
+                      href={user.htmlUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-slate-400 hover:text-cyan-400 transition-colors"
+                      title="View GitHub profile"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                  <div className="text-xs text-cyan-400 font-mono">@{user.login}</div>
+                  {user.email && (
+                    <div className="text-[11px] text-slate-400 mt-0.5">{user.email}</div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-red-400 hover:text-red-300 bg-red-950/30 hover:bg-red-950/50 border border-red-800/40 transition-all cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-xl bg-cyan-950/20 border border-cyan-500/20">
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-cyan-200 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Connect your GitHub account</span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed max-w-md">
+                  Unlock 5,000 requests/hour on GitHub API, 10 repositories and 60 questions per day, plus persistent chat sessions.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => signIn()}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#24292f] hover:bg-[#2f363d] border border-white/10 transition-all cursor-pointer flex-shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Sign in with GitHub</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* API Credentials Card */}
         <div className="p-6 rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-bg-card)] space-y-6">
           <div className="flex items-center justify-between border-b border-[var(--color-border-muted)] pb-4">

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listIssues, ListIssuesParams, getRepoLabels } from "@/core/github/issues";
 import { rankGoodFirstIssues } from "@/core/issues/good-first";
+import { getSessionAccessToken } from "@/core/auth/jwt";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,9 @@ export async function GET(
   const preset = searchParams.get("preset");
 
   try {
+    const sessionCookie = req.cookies.get("replore_session")?.value;
+    const sessionToken = await getSessionAccessToken(sessionCookie);
+
     const listParams: ListIssuesParams = {
       state,
       labels,
@@ -32,8 +36,8 @@ export async function GET(
       perPage: 30,
     };
 
-    const result = await listIssues(owner, repo, listParams);
-    const repoLabels = await getRepoLabels(owner, repo);
+    const result = await listIssues(owner, repo, listParams, sessionToken);
+    const repoLabels = await getRepoLabels(owner, repo, sessionToken);
 
     // If preset is good_first, rank accordingly
     let issues = result.issues;

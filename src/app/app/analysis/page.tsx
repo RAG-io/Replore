@@ -23,9 +23,8 @@ import {
   CircleDot,
   Search,
   ArrowRight,
-  Info,
 } from "lucide-react";
-import type { RepoAnalysisResult, ArchitectureGraphNode } from "@/core/analysis/types";
+import type { RepoAnalysisResult } from "@/core/analysis/types";
 
 const LANGUAGE_COLORS: Record<string, string> = {
   TypeScript: "#3178c6",

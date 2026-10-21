@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRepo, resolveCommitSha } from "@/core/github/repo";
 import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
+import { getSessionAccessToken } from "@/core/auth/jwt";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,9 +14,12 @@ export async function POST(
   const { owner, repo } = await params;
 
   try {
-    const meta = await getRepo(owner, repo);
-    const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch);
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const sessionCookie = req.cookies.get("replore_session")?.value;
+    const sessionToken = await getSessionAccessToken(sessionCookie);
+
+    const meta = await getRepo(owner, repo, sessionToken);
+    const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, sessionToken);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha, sessionToken);
 
     return NextResponse.json({
       status: "ready",
