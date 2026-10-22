@@ -56,3 +56,6 @@ ui.png
 .neon
 .neon/
 .drizzle/
+
+# Agent rules
+.agents/
