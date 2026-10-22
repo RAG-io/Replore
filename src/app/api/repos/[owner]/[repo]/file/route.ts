@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getRepo, resolveCommitSha } from "@/core/github/repo";
 import { getBlobContent } from "@/core/github/tree";
 import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
+import { resolveActor } from "@/core/auth/actor";
+import { reserveCacheBytes } from "@/core/quota/quota";
+import { db } from "@/core/db/client";
+import { fileBlobCache } from "@/core/db/schema";
+import { eq } from "drizzle-orm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,27 +25,29 @@ export async function GET(
     );
   }
 
-  const authHeader = req.headers.get("authorization");
-  const token = authHeader?.replace(/^Bearer\s+/i, "") || undefined;
+  const actor = await resolveActor(req.cookies, req.headers);
+  const token = actor.githubToken;
 
   try {
     const meta = await getRepo(owner, repo, token);
     const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
     const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
 
-    // Check if in metaFiles first (e.g. README.md, package.json)
+    // 1. Check if in metaFiles first (README.md, package.json, etc.)
     if (index.metaFiles[filePath]) {
       const content = index.metaFiles[filePath];
-      return NextResponse.json({
+      const res = NextResponse.json({
         path: filePath,
         content,
         lines: content.split("\n").length,
         size: Buffer.byteLength(content, "utf-8"),
         symbols: index.fileMap.get(filePath)?.symbols || [],
       });
+      if (actor.cookieToSet) res.headers.set("Set-Cookie", actor.cookieToSet);
+      return res;
     }
 
-    // Look up blobSha from index.tree
+    // 2. Look up blobSha from index.tree
     const treeEntry = index.tree.find((entry) => entry.path === filePath);
     if (!treeEntry) {
       return NextResponse.json(
@@ -49,10 +56,57 @@ export async function GET(
       );
     }
 
-    const content = await getBlobContent(owner, repo, treeEntry.blobSha, token);
+    let content: string | null = null;
+
+    // 3. Check Neon Postgres file_blob_cache
+    try {
+      const [cached] = await db
+        .select()
+        .from(fileBlobCache)
+        .where(eq(fileBlobCache.blobSha, treeEntry.blobSha))
+        .limit(1);
+
+      if (cached) {
+        content = cached.content;
+        db.update(fileBlobCache)
+          .set({ lastUsedAt: new Date() })
+          .where(eq(fileBlobCache.blobSha, treeEntry.blobSha))
+          .catch(() => {});
+      }
+    } catch (cacheErr) {
+      console.warn("file_blob_cache read failed:", (cacheErr as Error).message);
+    }
+
+    // 4. Fetch from GitHub if not in cache
+    if (content === null) {
+      content = await getBlobContent(owner, repo, treeEntry.blobSha, token);
+
+      // Check cache budget (soft limit: serve anyway, only persist if under daily budget)
+      try {
+        const reservation = await reserveCacheBytes(actor.id, actor.kind === "anon", treeEntry.size);
+        if (reservation.allowed) {
+          await db
+            .insert(fileBlobCache)
+            .values({
+              blobSha: treeEntry.blobSha,
+              size: treeEntry.size,
+              content,
+              createdAt: new Date(),
+              lastUsedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+              target: [fileBlobCache.blobSha],
+              set: { lastUsedAt: new Date() },
+            });
+        }
+      } catch (cacheWriteErr) {
+        console.warn("file_blob_cache write skipped:", (cacheWriteErr as Error).message);
+      }
+    }
+
     const parsed = index.fileMap.get(filePath);
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       path: filePath,
       content,
       lines: content.split("\n").length,
@@ -60,6 +114,11 @@ export async function GET(
       symbols: parsed?.symbols || [],
       language: parsed?.language,
     });
+
+    if (actor.cookieToSet) {
+      res.headers.set("Set-Cookie", actor.cookieToSet);
+    }
+    return res;
   } catch (err: unknown) {
     const msg = (err as Error).message || "";
     const status = (err as { status?: number }).status;

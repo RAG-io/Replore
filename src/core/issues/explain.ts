@@ -7,6 +7,9 @@ import { llmRouter } from "../llm/router";
 import { ISSUE_EXPLAINER_PROMPT } from "../llm/prompts/system";
 import { env } from "../config/env";
 import { formatFileWithLineNumbers } from "../chat/context-builder";
+import { db } from "../db/client";
+import { issueExplanations } from "../db/schema";
+import { eq, and } from "drizzle-orm";
 
 export const IssueExplanationSchema = z.object({
   plain_summary: z.string(),
@@ -30,31 +33,59 @@ export const IssueExplanationSchema = z.object({
 
 export type IssueExplanation = z.infer<typeof IssueExplanationSchema>;
 
-// Cache explanations per issue
+// In-memory fallback cache
 const explanationCache = new Map<string, IssueExplanation>();
 
 export async function explainIssue(
   owner: string,
   repo: string,
   issueNumber: number,
-  token?: string
+  token?: string,
+  commitSha = "HEAD"
 ): Promise<IssueExplanation> {
-  const cacheKey = `${owner}/${repo}#${issueNumber}`;
+  // 1. Fetch real GitHub issue
+  const issue = await getIssue(owner, repo, issueNumber, token);
+  const updatedAtStr = issue.updatedAt || new Date().toISOString();
+
+  const cacheKey = `${owner}/${repo}#${issueNumber}@${updatedAtStr}`;
   if (explanationCache.has(cacheKey)) {
     return explanationCache.get(cacheKey)!;
   }
 
-  // 1. Fetch real GitHub issue
-  const issue = await getIssue(owner, repo, issueNumber, token);
+  // 2. Check Neon Postgres cache
+  try {
+    const [cached] = await db
+      .select()
+      .from(issueExplanations)
+      .where(
+        and(
+          eq(issueExplanations.owner, owner),
+          eq(issueExplanations.repo, repo),
+          eq(issueExplanations.issueNumber, issueNumber),
+          eq(issueExplanations.issueUpdatedAt, updatedAtStr)
+        )
+      )
+      .limit(1);
 
-  // 2. Load repo index
-  const index = await getOrBuildRepoIndex(owner, repo, "HEAD", token);
+    if (cached) {
+      const parsed = IssueExplanationSchema.safeParse(cached.explanation);
+      if (parsed.success) {
+        explanationCache.set(cacheKey, parsed.data);
+        return parsed.data;
+      }
+    }
+  } catch (dbErr) {
+    console.warn("issue_explanations cache read skipped:", (dbErr as Error).message);
+  }
+
+  // 3. Load repo index
+  const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
   const treePathSet = new Set(index.tree.map((f) => f.path));
 
-  // 3. Deterministic evidence extraction
+  // 4. Deterministic evidence extraction
   const evidence = extractEvidenceFromIssue(issue.title, issue.body, index.tree);
 
-  // 4. Load top candidate files (<= 8)
+  // 5. Load top candidate files (<= 8)
   const candidatePaths = evidence.paths.map((p) => p.path).slice(0, 8);
   const treeMap = new Map(index.tree.map((f) => [f.path, f.blobSha]));
 
@@ -109,6 +140,24 @@ Provide the structured explanation matching the schema.`;
       ...response.data,
       likely_affected_files: validatedFiles,
     };
+
+    // Save to Neon Postgres
+    try {
+      await db
+        .insert(issueExplanations)
+        .values({
+          owner,
+          repo,
+          issueNumber,
+          issueUpdatedAt: updatedAtStr,
+          commitSha,
+          explanation: result,
+          createdAt: new Date(),
+        })
+        .onConflictDoNothing();
+    } catch (saveErr) {
+      console.warn("issue_explanations insert skipped:", (saveErr as Error).message);
+    }
 
     explanationCache.set(cacheKey, result);
     return result;

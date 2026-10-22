@@ -151,36 +151,98 @@ export async function refundRepo(
 }
 
 /**
+ * Reserve file cache bytes quota.
+ */
+export async function reserveCacheBytes(
+  actorId: string,
+  isAnon: boolean,
+  newBytes: number
+): Promise<QuotaReservationResult> {
+  const day = getUtcDayString();
+  const ttl = getSecondsUntilUtcMidnight();
+  const key = `q:cachebytes:${actorId}:${day}`;
+  const limit = isAnon ? QUOTA_LIMITS.anon.fileCacheBytesPerDay : QUOTA_LIMITS.loggedIn.fileCacheBytesPerDay;
+
+  try {
+    const res = await redis.eval(
+      RESERVE_COUNTER_LUA,
+      [key],
+      [newBytes, limit, ttl]
+    ) as [number, number];
+
+    const allowed = res[0] === 1;
+    const used = res[1];
+
+    return { allowed, used, limit };
+  } catch (err: unknown) {
+    throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
+  }
+}
+
+export interface QuotaSnapshot {
+  tier: "user" | "anon";
+  repos: { used: number; limit: number; remaining: number };
+  questions: { used: number; limit: number; remaining: number };
+  guides: { used: number; limit: number; remaining: number };
+  cacheBytes: { used: number; limit: number; remaining: number };
+  resetAt: string;
+}
+
+/**
  * Get current quota usage summary for an actor.
  */
 export async function getActorQuotaUsage(
   actorId: string,
   isAnon: boolean
-): Promise<{
-  repos: { used: number; limit: number };
-  questions: { used: number; limit: number };
-  guides: { used: number; limit: number };
-}> {
+): Promise<QuotaSnapshot> {
   const day = getUtcDayString();
   const reposKey = `q:repos:${actorId}:${day}`;
   const questionsKey = `q:questions:${actorId}:${day}`;
   const guidesKey = `q:guides:${actorId}:${day}`;
+  const cacheBytesKey = `q:cachebytes:${actorId}:${day}`;
 
   const limits = isAnon ? QUOTA_LIMITS.anon : QUOTA_LIMITS.loggedIn;
+  const tomorrow = new Date(Date.now() + (getSecondsUntilUtcMidnight() - 60) * 1000);
 
   try {
-    const [reposCount, questionsCount, guidesCount] = await Promise.all([
+    const [reposCount, questionsCount, guidesCount, cacheBytesCount] = await Promise.all([
       redis.scard(reposKey),
       redis.get<number>(questionsKey),
       redis.get<number>(guidesKey),
+      redis.get<number>(cacheBytesKey),
     ]);
 
+    const reposUsed = reposCount || 0;
+    const questionsUsed = Number(questionsCount || 0);
+    const guidesUsed = Number(guidesCount || 0);
+    const cacheBytesUsed = Number(cacheBytesCount || 0);
+
     return {
-      repos: { used: reposCount || 0, limit: limits.reposPerDay },
-      questions: { used: Number(questionsCount || 0), limit: limits.questionsPerDay },
-      guides: { used: Number(guidesCount || 0), limit: limits.guidesPerDay },
+      tier: isAnon ? "anon" : "user",
+      repos: {
+        used: reposUsed,
+        limit: limits.reposPerDay,
+        remaining: Math.max(0, limits.reposPerDay - reposUsed),
+      },
+      questions: {
+        used: questionsUsed,
+        limit: limits.questionsPerDay,
+        remaining: Math.max(0, limits.questionsPerDay - questionsUsed),
+      },
+      guides: {
+        used: guidesUsed,
+        limit: limits.guidesPerDay,
+        remaining: Math.max(0, limits.guidesPerDay - guidesUsed),
+      },
+      cacheBytes: {
+        used: cacheBytesUsed,
+        limit: limits.fileCacheBytesPerDay,
+        remaining: Math.max(0, limits.fileCacheBytesPerDay - cacheBytesUsed),
+      },
+      resetAt: tomorrow.toISOString(),
     };
   } catch (err: unknown) {
     throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
   }
 }
+
