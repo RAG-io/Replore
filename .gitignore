@@ -30,8 +30,13 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files
+.env*.local
+.env
+.env.development
+.env.production
+.env.test
+!.env.example
 
 # vercel
 .vercel
@@ -46,3 +51,8 @@ DECISIONS.md
 PROGRESS.md
 REPLORE_BUILD_PROMPT.md
 ui.png
+
+# Neon & Drizzle
+.neon
+.neon/
+.drizzle/

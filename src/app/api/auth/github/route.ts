@@ -13,6 +13,33 @@ export async function GET(req: NextRequest) {
   // Handle Demo login directly if requested or if OAuth is not configured
   if (isDemo || (!isGitHubOAuthConfigured() && url.searchParams.get("force") !== "true")) {
     const demoUser = getDemoUser();
+
+    try {
+      const { db } = await import("@/core/db/client");
+      const { users } = await import("@/core/db/schema");
+      await db
+        .insert(users)
+        .values({
+          githubId: Number(demoUser.id),
+          login: demoUser.login,
+          name: demoUser.name,
+          email: demoUser.email,
+          avatarUrl: demoUser.avatarUrl,
+        })
+        .onConflictDoUpdate({
+          target: users.githubId,
+          set: {
+            login: demoUser.login,
+            name: demoUser.name,
+            email: demoUser.email,
+            avatarUrl: demoUser.avatarUrl,
+            lastSeenAt: new Date(),
+          },
+        });
+    } catch (dbErr) {
+      console.error("Failed to upsert demo user to database:", dbErr);
+    }
+
     const token = await createSessionToken({
       user: demoUser,
       accessToken: "demo_token_authenticated_replore_user",

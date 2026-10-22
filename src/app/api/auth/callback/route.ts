@@ -44,6 +44,32 @@ export async function GET(req: NextRequest) {
     const accessToken = await exchangeGitHubCode(code, callbackUrl);
     const user = await fetchGitHubUserProfile(accessToken);
 
+    try {
+      const { db } = await import("@/core/db/client");
+      const { users } = await import("@/core/db/schema");
+      await db
+        .insert(users)
+        .values({
+          githubId: Number(user.id),
+          login: user.login,
+          name: user.name,
+          email: user.email,
+          avatarUrl: user.avatarUrl,
+        })
+        .onConflictDoUpdate({
+          target: users.githubId,
+          set: {
+            login: user.login,
+            name: user.name,
+            email: user.email,
+            avatarUrl: user.avatarUrl,
+            lastSeenAt: new Date(),
+          },
+        });
+    } catch (dbErr) {
+      console.error("Failed to upsert GitHub user to database:", dbErr);
+    }
+
     const sessionToken = await createSessionToken({
       user,
       accessToken,
