@@ -11,6 +11,20 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      {
+        source: "/app/codebase",
+        destination: "/app/explore",
+        permanent: false,
+      },
+      {
+        source: "/app/analysis",
+        destination: "/app/explore",
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

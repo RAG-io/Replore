@@ -10,8 +10,7 @@ import {
   BookOpen,
   FileText,
   FolderGit2,
-  BarChart3,
-  FileCode2,
+  Compass,
   Settings,
   PanelLeftClose,
   Plus,
@@ -61,14 +60,9 @@ const NAV_ITEMS = [
     icon: <FolderGit2 className="w-4 h-4" />,
   },
   {
-    href: "/app/analysis",
-    label: "Analysis",
-    icon: <BarChart3 className="w-4 h-4" />,
-  },
-  {
-    href: "/app/codebase",
-    label: "Codebase",
-    icon: <FileCode2 className="w-4 h-4" />,
+    href: "/app/explore",
+    label: "Explore",
+    icon: <Compass className="w-4 h-4" />,
   },
   {
     href: "/app/settings",
