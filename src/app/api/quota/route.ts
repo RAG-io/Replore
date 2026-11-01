@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveActor } from "@/core/auth/actor";
+import { resolveActor } from "@/core/quota/actor";
 import { getActorQuotaUsage } from "@/core/quota/quota";
 
 export const runtime = "nodejs";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const actor = await resolveActor(req.cookies, req.headers);
-    const snapshot = await getActorQuotaUsage(actor.id, actor.kind === "anon");
+    const snapshot = await getActorQuotaUsage(actor.id, true);
 
     const res = NextResponse.json(snapshot);
     if (actor.cookieToSet) {

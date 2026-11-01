@@ -7,10 +7,8 @@ import { z } from "zod";
  */
 
 const envSchema = z.object({
-  // Auth
-  AUTH_SECRET: z.string().default("replore-dev-secret-key-at-least-32-chars-long"),
-  AUTH_GITHUB_ID: z.string().optional(),
-  AUTH_GITHUB_SECRET: z.string().optional(),
+  // Security / Identity
+  COOKIE_SECRET: z.string().default("replore-dev-secret-key-at-least-32-chars-long"),
 
   // Database & Cache
   DATABASE_URL: z.string().optional(),

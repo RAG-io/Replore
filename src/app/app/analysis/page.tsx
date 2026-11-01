@@ -8,7 +8,6 @@ import {
   FileText,
   Network,
   ShieldCheck,
-  ShieldAlert,
   RefreshCw,
   MessageSquare,
   AlertTriangle,
@@ -320,7 +319,7 @@ export default function AnalysisPage() {
               Analyzing repository live data for {owner}/{repo}...
             </div>
             <div className="text-xs text-[var(--color-text-secondary)]">
-              Fetching GitHub metadata, parsing AST file structures, scanning OSV.dev advisories, and assembling import topology...
+              Fetching GitHub metadata, parsing AST file structures, extracting dependencies, and assembling import topology...
             </div>
           </div>
         )}
@@ -914,95 +913,9 @@ export default function AnalysisPage() {
               </div>
             )}
 
-            {/* TAB 4: DEPENDENCIES & OSV.DEV SECURITY */}
+            {/* TAB 4: DEPENDENCIES */}
             {activeTab === "dependencies" && (
               <div className="space-y-6 animate-fade-in">
-                {/* Live OSV.dev Status Card */}
-                {data.security.status === "clean" ? (
-                  <div className="p-5 rounded-2xl border border-emerald-800/40 bg-emerald-950/20 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <ShieldCheck className="w-6 h-6 text-emerald-400 flex-shrink-0 mt-0.5" />
-                      <div>
-                        <h4 className="text-sm font-bold text-emerald-300 m-0">
-                          OSV.dev Security Status: Clean
-                        </h4>
-                        <p className="text-xs text-emerald-200/80 mt-1 leading-relaxed m-0">
-                          Scanned {data.security.scannedCount} declared packages against the live OSV.dev vulnerability database. Zero known CVEs or security advisories reported.
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-900/40 text-emerald-300 border border-emerald-700/40 flex-shrink-0">
-                      Live Verified
-                    </span>
-                  </div>
-                ) : (
-                  <div className="p-5 rounded-2xl border border-amber-800/40 bg-amber-950/20 space-y-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-start gap-3">
-                        <ShieldAlert className="w-6 h-6 text-amber-400 flex-shrink-0 mt-0.5" />
-                        <div>
-                          <h4 className="text-sm font-bold text-amber-300 m-0">
-                            {data.security.vulnerabilities.length} Potential Security Advisories Detected
-                          </h4>
-                          <p className="text-xs text-amber-200/80 mt-1 leading-relaxed m-0">
-                            Reported by OSV.dev open-source vulnerability database for matching package versions.
-                          </p>
-                        </div>
-                      </div>
-                      <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-amber-900/40 text-amber-300 border border-amber-700/40 flex-shrink-0">
-                        Action Recommended
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5 pt-2">
-                      {data.security.vulnerabilities.map((vuln) => (
-                        <div
-                          key={vuln.id}
-                          className="p-3.5 rounded-xl bg-slate-900/60 border border-amber-500/30 space-y-2"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded font-mono ${
-                                  vuln.severity === "CRITICAL"
-                                    ? "bg-red-900 text-red-200"
-                                    : vuln.severity === "HIGH"
-                                    ? "bg-orange-900 text-orange-200"
-                                    : "bg-amber-900 text-amber-200"
-                                }`}
-                              >
-                                {vuln.severity}
-                              </span>
-                              <span className="text-xs font-mono font-bold text-white">{vuln.id}</span>
-                              <span className="text-xs text-slate-400">in {vuln.affectedPackage}</span>
-                            </div>
-
-                            {vuln.fixedVersion && (
-                              <span className="text-[11px] font-mono text-emerald-400">
-                                Fixed in: {vuln.fixedVersion}
-                              </span>
-                            )}
-                          </div>
-
-                          <p className="text-xs text-slate-300 m-0 leading-relaxed">{vuln.summary}</p>
-
-                          {vuln.url && (
-                            <a
-                              href={vuln.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[11px] text-cyan-400 hover:underline inline-flex items-center gap-1"
-                            >
-                              <span>View advisory details</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
                 {/* Declared Dependencies List */}
                 <div className="p-5 rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-bg-card)] space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">

@@ -2,44 +2,14 @@ import Link from "next/link";
 import { LandingHeader } from "@/components/landing/LandingHeader";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 
-const PLANS = [
-  {
-    name: "Free",
-    price: "$0",
-    period: "forever",
-    description: "For exploring and getting started with open source.",
-    features: [
-      "2 repos per day",
-      "10 questions per day",
-      "5 guides per day (explanations, playbooks, plans)",
-      "5 MB file cache per day",
-      "Community support",
-    ],
-    cta: "Get started",
-    ctaHref: "/auth/signin",
-    highlight: false,
-  },
-  {
-    name: "Signed In",
-    price: "$0",
-    period: "with GitHub login",
-    description:
-      "Unlock more capacity by signing in with your GitHub account.",
-    features: [
-      "10 repos per day",
-      "60 questions per day",
-      "20 guides per day",
-      "15 MB file cache per day",
-      "Deep mode (larger model, 50 files)",
-      "Conversation history",
-      "Feedback & thumbs up/down",
-      "Delete your data anytime",
-    ],
-    cta: "Sign in with GitHub",
-    ctaHref: "/auth/signin",
-    highlight: true,
-  },
-] as const;
+const LIMITS = [
+  { name: "Public Repositories", limit: "3 per day", note: "Re-opening the same repo is free" },
+  { name: "Chat Questions", limit: "15 per day", note: "Answers backed by verified code citations" },
+  { name: "AI Extras", limit: "6 per day", note: "Repository overview and system design summaries" },
+  { name: "Digests Generated", limit: "10 per day", note: "ASCII tree and token-budget code digests" },
+  { name: "File Cache Writes", limit: "10 MB per day", note: "Fast on-demand file browsing" },
+  { name: "Trending & Codebase Maps", limit: "Unlimited", note: "Free for all visitors with no quota cost" },
+];
 
 export default function PricingPage() {
   return (
@@ -49,115 +19,56 @@ export default function PricingPage() {
         <div className="max-w-5xl mx-auto px-6">
           {/* Header */}
           <div className="text-center mb-16 animate-fade-in-up">
-            <span className="section-eyebrow">Pricing</span>
+            <span className="section-eyebrow">Fair Use & Limits</span>
             <h1
               className="text-4xl sm:text-5xl font-bold mt-4 mb-4"
               style={{ color: "var(--color-text-primary)" }}
             >
-              Completely{" "}
-              <span className="text-gradient-hero">free</span>
+              Free for everyone.{" "}
+              <span className="text-gradient-hero">No sign-up.</span>
             </h1>
             <p
               className="text-lg max-w-xl mx-auto"
               style={{ color: "var(--color-text-secondary)" }}
             >
-              Replore runs entirely on free-tier infrastructure. Sign in with
-              GitHub to unlock higher limits — no credit card needed, ever.
+              Replore runs entirely on free-tier infrastructure. Every developer gets generous daily quotas that reset at UTC midnight.
             </p>
           </div>
 
-          {/* Plans grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-3xl mx-auto">
-            {PLANS.map((plan, i) => (
-              <div
-                key={plan.name}
-                className={`rounded-2xl p-8 animate-fade-in-up stagger-${i + 2}`}
-                style={{
-                  background: plan.highlight
-                    ? "var(--color-bg-card)"
-                    : "var(--color-bg-surface)",
-                  border: plan.highlight
-                    ? "2px solid var(--color-brand-primary)"
-                    : "1px solid var(--color-border-default)",
-                  boxShadow: plan.highlight
-                    ? "var(--shadow-glow)"
-                    : "none",
-                }}
-              >
-                {plan.highlight && (
-                  <span
-                    className="inline-block px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider mb-4"
-                    style={{
-                      background: "var(--color-bg-active)",
-                      color: "var(--color-brand-primary)",
-                      border: "1px solid var(--color-border-accent)",
-                    }}
-                  >
-                    Recommended
-                  </span>
-                )}
-                <h2
-                  className="text-xl font-bold mb-1"
-                  style={{ color: "var(--color-text-primary)" }}
-                >
-                  {plan.name}
-                </h2>
-                <div className="flex items-baseline gap-1 mb-2">
-                  <span
-                    className="text-4xl font-bold"
-                    style={{ color: "var(--color-text-primary)" }}
-                  >
-                    {plan.price}
-                  </span>
-                  <span
-                    className="text-sm"
-                    style={{ color: "var(--color-text-tertiary)" }}
-                  >
-                    {plan.period}
+          {/* Single Free Plan Card */}
+          <div className="max-w-xl mx-auto rounded-2xl p-8 bg-[var(--color-bg-card)] border border-[var(--color-border-default)] shadow-xl space-y-6 animate-fade-in-up">
+            <div className="flex items-center justify-between border-b border-[var(--color-border-muted)] pb-5">
+              <div>
+                <h2 className="text-xl font-bold text-white">Guest Access</h2>
+                <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
+                  Instant exploration of any public GitHub repository
+                </p>
+              </div>
+              <div className="text-right">
+                <span className="text-3xl font-bold text-white">$0</span>
+                <span className="text-xs text-[var(--color-text-tertiary)] block">forever</span>
+              </div>
+            </div>
+
+            <div className="space-y-3.5">
+              {LIMITS.map((item) => (
+                <div key={item.name} className="flex items-start justify-between gap-4 text-xs">
+                  <div>
+                    <span className="font-semibold text-white block">{item.name}</span>
+                    <span className="text-[11px] text-[var(--color-text-tertiary)]">{item.note}</span>
+                  </div>
+                  <span className="font-mono font-medium text-cyan-400 bg-cyan-950/40 border border-cyan-800/40 px-2 py-0.5 rounded flex-shrink-0">
+                    {item.limit}
                   </span>
                 </div>
-                <p
-                  className="text-sm mb-6"
-                  style={{ color: "var(--color-text-secondary)" }}
-                >
-                  {plan.description}
-                </p>
+              ))}
+            </div>
 
-                <ul className="space-y-3 mb-8">
-                  {plan.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-2.5">
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="flex-shrink-0 mt-0.5"
-                        style={{ color: "var(--color-success)" }}
-                      >
-                        <polyline points="20,6 9,17 4,12" />
-                      </svg>
-                      <span
-                        className="text-sm"
-                        style={{ color: "var(--color-text-secondary)" }}
-                      >
-                        {feature}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-
-                <Link
-                  href={plan.ctaHref}
-                  className={plan.highlight ? "btn-brand w-full justify-center" : "btn-outline w-full justify-center"}
-                >
-                  {plan.cta}
-                </Link>
-              </div>
-            ))}
+            <div className="pt-2">
+              <Link href="/app" className="btn-brand w-full justify-center">
+                Start Exploring Now
+              </Link>
+            </div>
           </div>
 
           {/* Note */}
@@ -165,9 +76,7 @@ export default function PricingPage() {
             className="text-center text-xs mt-12 max-w-lg mx-auto"
             style={{ color: "var(--color-text-muted)" }}
           >
-            Limits are per UTC day and subject to change based on free-tier
-            capacity. All data is processed server-side; free-tier prompts may
-            be used by providers to improve their products (public repos only).
+            Quotas reset daily at UTC midnight. You can bring your own Google Gemini API key or GitHub token in Settings to bypass rate limits.
           </p>
         </div>
       </main>

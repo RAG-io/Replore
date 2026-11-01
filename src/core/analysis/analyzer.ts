@@ -2,7 +2,6 @@ import { getRepo, resolveCommitSha, getRepoLanguages } from "../github/repo";
 import { getOrBuildRepoIndex } from "../indexer/index-repo";
 import { createOctokit } from "../github/client";
 import { extractDependencies } from "./dependencies";
-import { scanOsvAdvisories } from "./security";
 import { buildArchitectureGraph } from "./graph";
 import { evaluateRepoHealth } from "./health";
 import { generateArchitecturalInsights } from "./ai-insights";
@@ -24,7 +23,7 @@ export interface AnalyzeRepoOptions {
 /**
  * Orchestrates comprehensive live repository analysis.
  * Combines GitHub API metadata, tree-sitter AST indexing, manifest dependency extraction,
- * real-time OSV.dev vulnerability scanning, and architectural topology mapping.
+ * and architectural topology mapping.
  */
 export async function analyzeRepository(
   owner: string,
@@ -121,10 +120,7 @@ export async function analyzeRepository(
   // 5. Multi-manifest dependency extraction
   const dependencies = extractDependencies(index.metaFiles);
 
-  // 6. Real-time OSV.dev security vulnerability check
-  const security = await scanOsvAdvisories(dependencies);
-
-  // 7. Architecture import graph topology & edges
+  // 6. Architecture import graph topology & edges
   const graph = buildArchitectureGraph(index.tree, index.parsedFiles);
 
   // Extract directory edges lookup for legacy/compatibility
@@ -176,7 +172,6 @@ export async function analyzeRepository(
     dependencies,
     directoryEdges,
     graph,
-    security,
     health,
     aiInsights,
     analyzedAt: Date.now(),

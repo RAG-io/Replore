@@ -59,9 +59,8 @@ export function DemoPreview() {
                 {[
                   { name: "Overview", active: true, icon: "📊" },
                   { name: "Files", active: false, icon: "📁" },
-                  { name: "Issues", active: false, icon: "⚠️" },
-                  { name: "Architecture", active: false, icon: "🏛️" },
-                  { name: "Pull Requests", active: false, icon: "🔀" },
+                  { name: "Diagram", active: false, icon: "🏛️" },
+                  { name: "Digest", active: false, icon: "📜" },
                 ].map((item) => (
                   <div
                     key={item.name}
@@ -108,7 +107,7 @@ export function DemoPreview() {
 
                 {/* Tabs */}
                 <div className="flex items-center gap-1 bg-[var(--color-bg-overlay)] p-1 rounded-lg border border-[var(--color-border-default)]">
-                  {["Overview", "Issues", "Architecture", "Contribute"].map((tab, idx) => (
+                  {["Overview", "Files", "Diagram", "Digest"].map((tab, idx) => (
                     <button
                       key={tab}
                       className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
@@ -131,28 +130,28 @@ export function DemoPreview() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                     {[
                       {
-                        label: "Potential Issues",
-                        value: "12",
-                        sub: "↑ 3 new",
-                        icon: "🔥",
-                        badgeBg: "rgba(248, 81, 73, 0.12)",
-                        badgeBorder: "rgba(248, 81, 73, 0.3)",
-                        subColor: "var(--color-danger)",
+                        label: "Total Files",
+                        value: "2,418",
+                        sub: "TypeScript / JS",
+                        icon: "📁",
+                        badgeBg: "rgba(0, 180, 216, 0.12)",
+                        badgeBorder: "rgba(0, 180, 216, 0.3)",
+                        subColor: "var(--color-brand-primary)",
                       },
                       {
-                        label: "Good First Issues",
-                        value: "5",
-                        sub: "↑ 2 new",
-                        icon: "💡",
+                        label: "Lines of Code",
+                        value: "148k",
+                        sub: "≈ 120 modules",
+                        icon: "💻",
                         badgeBg: "rgba(63, 185, 80, 0.12)",
                         badgeBorder: "rgba(63, 185, 80, 0.3)",
                         subColor: "var(--color-success)",
                       },
                       {
-                        label: "Open PRs",
-                        value: "3",
-                        sub: "1 awaiting review",
-                        icon: "🔀",
+                        label: "Architecture",
+                        value: "14",
+                        sub: "connected areas",
+                        icon: "🏛️",
                         badgeBg: "rgba(88, 166, 255, 0.12)",
                         badgeBorder: "rgba(88, 166, 255, 0.3)",
                         subColor: "var(--color-info)",

@@ -100,7 +100,7 @@ function generateDeterministicFallback(input: GenerateInsightsInput): AiArchitec
     recommendedContributionAreas: [
       `Review core logic in ${primaryHotspot} for test coverage and edge cases.`,
       `Add type definitions and documentation in ${structure[0]?.directory || "src"}.`,
-      "Inspect open issues tagged 'good first issue' or 'help wanted'.",
+      "Inspect core modules and test coverage.",
     ],
     summary: `${owner}/${repo} is organized as a ${styleGuess.toLowerCase()}. Core business logic is partitioned across ${structure.length || 1} directory modules with primary implementation in ${primaryLanguage || "TypeScript/JavaScript"}.`,
   };

@@ -32,11 +32,10 @@ import {
 
 const CHIPS = [
   { label: "Summarize this repository", action: "overview" },
-  { label: "Find potential bugs", action: "bugs" },
   { label: "Explain this file", action: "explain_file" },
   { label: "Show architecture overview", action: "architecture" },
-  { label: "Find good first issues", action: "good_first_issues" },
-  { label: "How can I contribute?", action: "contribute" },
+  { label: "Where should I start reading?", action: "start_reading" },
+  { label: "How do I run this project?", action: "how_to_run" },
 ] as const;
 
 function ChatPageInner() {
@@ -263,7 +262,7 @@ function ChatPageInner() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-56px)] max-w-5xl mx-auto px-4 relative">
-      {/* Top Action Bar when inside an active conversation */}
+      {/* Top Action Bar when inside an active chat */}
       {messages.length > 0 && (
         <div className="flex items-center justify-between pt-3 pb-1 px-1 border-b border-white/[0.04]">
           <div className="text-xs text-slate-400 font-medium truncate flex items-center gap-2">
@@ -274,7 +273,7 @@ function ChatPageInner() {
             type="button"
             onClick={handleStartNewChat}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-[#0b1325] border border-white/[0.08] hover:border-cyan-500/40 transition-colors shadow-sm"
-            title="Start new conversation"
+            title="Start new chat"
           >
             <Plus className="w-3.5 h-3.5 text-cyan-400" />
             <span>New Chat</span>
@@ -332,7 +331,7 @@ function ChatPageInner() {
               Chat with your codebase
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-              Ask questions, analyze issues, explore architecture, and get guidance for contributions on <span className="text-cyan-400 font-semibold">{owner}/{repo}</span>.
+              Ask questions about this repository and get answers with verified citations on <span className="text-cyan-400 font-semibold">{owner}/{repo}</span>.
             </p>
 
             {/* Suggestion Chips */}
@@ -440,40 +439,7 @@ function ChatPageInner() {
                 </div>
               )}
 
-              {/* Structured Issues List Block */}
-              {msg.block?.type === "issues_list" && (
-                <div className="space-y-3">
-                  <div className="text-sm font-semibold text-white">
-                    Top Ranked Good First Issues for <span className="text-cyan-400 font-mono">{owner}/{repo}</span>:
-                  </div>
-                  <div className="space-y-2">
-                    {msg.block.data.issues.map((iss: { number: number; title: string; score: number; labels: string[] }) => (
-                      <Link
-                        key={iss.number}
-                        href="/app/issues?preset=good_first"
-                        className="p-3 rounded-xl bg-[#080d1c] border border-white/[0.06] hover:border-cyan-500/40 flex items-center justify-between gap-3 block transition-colors"
-                      >
-                        <div className="space-y-1">
-                          <div className="text-xs font-semibold text-white">
-                            <span className="text-cyan-400 font-mono mr-1.5">#{iss.number}</span>
-                            {iss.title}
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            {iss.labels.map((l: string, i: number) => (
-                              <span key={i} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
-                                {l}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-mono px-2 py-1 rounded bg-emerald-950/40 text-emerald-400 border border-emerald-800/40 whitespace-nowrap">
-                          Score +{iss.score}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
+
 
               {/* Message text */}
               {msg.text && (
@@ -633,7 +599,7 @@ export default function ChatPage() {
     <Suspense
       fallback={
         <div className="flex items-center justify-center h-[calc(100vh-56px)] text-xs text-slate-500 font-mono">
-          Loading conversation...
+          Loading chat...
         </div>
       }
     >

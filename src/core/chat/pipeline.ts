@@ -8,14 +8,12 @@ import { llmRouter } from "../llm/router";
 import { CHAT_SYSTEM_PROMPT } from "../llm/prompts/system";
 import { env } from "../config/env";
 import { ChatEvent } from "./events";
-import { listIssues } from "../github/issues";
-import { rankGoodFirstIssues } from "../issues/good-first";
 
 export interface ChatPipelineRequest {
   owner: string;
   repo: string;
   message: string;
-  action?: "overview" | "bugs" | "explain_file" | "architecture" | "good_first_issues" | "contribute";
+  action?: "overview" | "bugs" | "explain_file" | "architecture" | "contribute";
   pinnedFiles?: string[];
   mode?: "lite" | "deep";
   token?: string;
@@ -78,8 +76,7 @@ export async function* runChatPipeline(
           keyAreas,
           explore: [
             "Explore repository architecture and key modules",
-            "Browse beginner-friendly good first issues",
-            "Generate contribution setup and test instructions",
+            "Explore repository files and symbols",
           ],
         },
       },
@@ -89,40 +86,7 @@ export async function* runChatPipeline(
     return;
   }
 
-  // 2. Structured intent: good_first_issues
-  if (action === "good_first_issues") {
-    yield {
-      type: "status",
-      stage: "reading",
-      detail: "Fetching and ranking good-first issues from GitHub...",
-    };
-
-    try {
-      const issueRes = await listIssues(owner, repo, { state: "open" }, token);
-      const ranked = rankGoodFirstIssues(issueRes.issues).slice(0, 5);
-
-      yield {
-        type: "block",
-        block: {
-          type: "issues_list",
-          data: {
-            issues: ranked.map((r) => ({
-              number: r.issue.number,
-              title: r.issue.title,
-              score: r.score,
-              labels: r.issue.labels.map((l) => l.name),
-            })),
-          },
-        },
-      };
-      yield { type: "done" };
-      return;
-    } catch {
-      // Fall through to regular LLM chat if issue fetching fails
-    }
-  }
-
-  // 3. Regular question / code inquiry pipeline
+  // 2. Regular question / code inquiry pipeline
   yield {
     type: "status",
     stage: "selecting",
@@ -367,14 +331,14 @@ function generateDeterministicAstAnswer(
         text += `\n`;
       }
     } else {
-      text += `No direct file matches found for "${message}". You can browse the full file tree in the **Codebase** section or try queries like *"architecture"*, *"good first issues"*, or a specific directory name.\n\n`;
+      text += `No direct file matches found for "${message}". You can browse the full file tree or try queries like *"architecture"*, *"dependencies"*, or a specific directory name.\n\n`;
     }
   }
 
   text += `\n---\n`;
   text += `> 💡 **Deterministic Code Analysis Mode Active**\n`;
   text += `> This answer was generated deterministically from Replore's local Tree-sitter AST parser and codebase indexing because no \`GEMINI_API_KEY\` is currently configured.\n`;
-  text += `> To enable full natural-language conversational reasoning with Google Gemini, add your \`GEMINI_API_KEY\` in \`.env.local\` or in [Settings](/app/settings).\n`;
+  text += `> To enable full natural-language streaming chat reasoning with Google Gemini, add your \`GEMINI_API_KEY\` in \`.env.local\` or in [Settings](/app/settings).\n`;
 
   return text;
 }

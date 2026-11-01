@@ -1,25 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { resolveActor } from "@/core/auth/actor";
-import { resolveNeonUserId } from "@/core/auth/user";
+import { resolveActor } from "@/core/quota/actor";
 import { db } from "@/core/db/client";
-import { feedback, messages } from "@/core/db/schema";
+import { feedback } from "@/core/db/schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const FeedbackBody = z.object({
-  messageId: z.string().uuid("messageId must be a valid UUID"),
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  commitSha: z.string().min(1),
   rating: z.union([z.literal(1), z.literal(-1)]),
-  comment: z.string().max(1000).optional(),
+  comment: z.string().max(500).optional(),
 });
 
 /**
  * POST /api/feedback
- * Records thumbs-up (1) or thumbs-down (-1) feedback on an assistant message.
- * Available to any actor (anon or signed-in).
- * Requires the messageId to exist in the messages table.
+ * Records thumbs-up (1) or thumbs-down (-1) feedback anonymously.
+ * Follows Section 6.1 & 12: Anonymous, no question text, no user id.
  */
 export async function POST(req: NextRequest) {
   const actor = await resolveActor(req.cookies, req.headers);
@@ -42,30 +41,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { messageId, rating, comment } = parsed.data;
-
-  // Verify the message exists
-  const [msg] = await db
-    .select({ id: messages.id })
-    .from(messages)
-    .where(eq(messages.id, messageId))
-    .limit(1);
-
-  if (!msg) {
-    return NextResponse.json(
-      { error: { code: "NOT_FOUND", message: "Message not found." } },
-      { status: 404 }
-    );
-  }
-
-  // Resolve Neon userId (null for anon actors — allowed by schema)
-  const neonUserId = actor.kind === "user" ? await resolveNeonUserId(actor) : null;
+  const { owner, repo, commitSha, rating, comment } = parsed.data;
 
   const [row] = await db
     .insert(feedback)
     .values({
-      messageId,
-      userId: neonUserId ?? undefined,
+      owner,
+      repo,
+      commitSha,
       rating,
       comment: comment ?? null,
     })

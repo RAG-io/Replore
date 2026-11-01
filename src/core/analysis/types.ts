@@ -14,26 +14,7 @@ export interface DependencyItem {
   type: "runtime" | "dev" | "peer";
 }
 
-export interface SecurityAdvisoryItem {
-  id: string; // CVE-XXXX or GHSA-XXXX
-  aliases?: string[];
-  summary: string;
-  details?: string;
-  severity: "CRITICAL" | "HIGH" | "MODERATE" | "LOW" | "UNKNOWN";
-  affectedPackage: string;
-  ecosystem: Ecosystem | string;
-  fixedVersion?: string;
-  url?: string;
-  published?: string;
-}
 
-export interface SecurityScanResult {
-  status: "clean" | "vulnerable" | "skipped" | "error";
-  scannedCount: number;
-  vulnerabilities: SecurityAdvisoryItem[];
-  scannedAt: number;
-  message?: string;
-}
 
 export interface ArchitectureGraphNode {
   id: string; // e.g. "src/core", "components", "root"
@@ -116,7 +97,6 @@ export interface RepoAnalysisResult {
   dependencies: DependencyItem[];
   directoryEdges: Record<string, Record<string, number>>;
   graph: ArchitectureGraph;
-  security: SecurityScanResult;
   health: RepoHealthCheck;
   aiInsights?: AiArchitecturalInsights;
   analyzedAt: number;

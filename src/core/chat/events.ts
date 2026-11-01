@@ -14,19 +14,6 @@ export const BlockSchema = z.discriminatedUnion("type", [
     }),
   }),
   z.object({
-    type: z.literal("issues_list"),
-    data: z.object({
-      issues: z.array(
-        z.object({
-          number: z.number(),
-          title: z.string(),
-          score: z.number(),
-          labels: z.array(z.string()),
-        })
-      ),
-    }),
-  }),
-  z.object({
     type: z.literal("findings"),
     data: z.object({
       summary: z.string(),
@@ -70,7 +57,6 @@ export type ChatEvent =
   | {
       type: "meta";
       messageId: string;
-      conversationId?: string;
       cached: boolean;
       provider: string;
       model: string;

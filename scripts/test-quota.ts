@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { sql, eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 // 1. Ensure .env.local is loaded
 function loadEnv() {
@@ -30,7 +30,6 @@ async function runTests() {
   console.log("=========================================================\n");
 
   const { db } = await import("../src/core/db/client");
-  const { users, conversations } = await import("../src/core/db/schema");
   const { redis } = await import("../src/core/redis/client");
   const {
     reserveRepoQuota,
@@ -52,63 +51,21 @@ async function runTests() {
   console.log("  Timestamp:    ", firstRow?.now);
   console.log("  Postgres:     ", String(firstRow?.version).split("on")[0]?.trim());
 
-  // Test CRUD on users and conversations
-  const testGithubId = 888777666;
-  console.log("\n  Testing Drizzle ORM CRUD operations...");
-
-  const [insertedUser] = await db
-    .insert(users)
-    .values({
-      githubId: testGithubId,
-      login: "test-quota-runner",
-      name: "Quota Runner",
-      email: "quota-runner@replore.dev",
-      avatarUrl: "https://avatars.githubusercontent.com/u/888777666",
-    })
-    .onConflictDoUpdate({
-      target: users.githubId,
-      set: { lastSeenAt: new Date() },
-    })
-    .returning();
-
-  if (!insertedUser) throw new Error("Insert user failed");
-
-  console.log("  ✓ User record inserted/updated:", {
-    id: insertedUser.id,
-    login: insertedUser.login,
-    githubId: insertedUser.githubId,
-  });
-
-  const [insertedConv] = await db
-    .insert(conversations)
-    .values({
-      userId: insertedUser.id,
-      owner: "facebook",
-      repo: "react",
-      branch: "main",
-      title: "Test Conversation For Quota Verification",
-      mode: "lite",
-    })
-    .returning();
-
-  if (!insertedConv) throw new Error("Insert conversation failed");
-
-  console.log("  ✓ Conversation record inserted:", {
-    id: insertedConv.id,
-    title: insertedConv.title,
-    mode: insertedConv.mode,
-  });
-
-  // Query back
-  const userInDb = await db.query.users.findFirst({
-    where: eq(users.githubId, testGithubId),
-  });
-  if (!userInDb) throw new Error("Failed to find inserted user");
-  console.log("  ✓ Verified user retrieved from database.");
-
-  // Clean up
-  await db.delete(users).where(eq(users.githubId, testGithubId));
-  console.log("  ✓ Cleaned up test database records (cascade deleted).");
+  // Verify guest-only schema tables exist
+  const tableCheck = await db.execute(sql`
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_name IN ('repo_index', 'file_blob_cache', 'repo_insights', 'feedback', 'llm_calls')
+    ORDER BY table_name
+  `);
+  const tables = tableCheck.rows.map((r) => (r as { table_name: string }).table_name);
+  console.log("  Guest-only schema tables present:", tables);
+  if (tables.length === 0) {
+    console.warn("  ⚠️  No guest-only tables found — run migrations first.");
+  } else {
+    console.log("  ✓ Schema verification passed.");
+  }
 
   // -----------------------------------------------------------------
   // 2. UPSTASH REDIS CONNECTIVITY
@@ -175,7 +132,7 @@ async function runTests() {
   // D. Guide Quota
   console.log("\n  [D] Testing Guide Quota:");
   const guide1 = await reserveGuideQuota(testActor, true);
-  console.log("    1. Reserve Guide (Playbook/Explainer):", guide1);
+  console.log("    1. Reserve Guide (Digest/Explainer):", guide1);
 
   // E. Full Summary
   const summary = await getActorQuotaUsage(testActor, true);

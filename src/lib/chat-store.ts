@@ -90,7 +90,7 @@ export function deleteChatSession(id: string): void {
 export function createNewSession(initialTitle: string, repo: string, messages: ChatMessage[] = []): ChatSession {
   const session: ChatSession = {
     id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    title: initialTitle.trim().slice(0, 50) || "New Conversation",
+    title: initialTitle.trim().slice(0, 50) || "New Chat",
     repo,
     createdAt: Date.now(),
     updatedAt: Date.now(),

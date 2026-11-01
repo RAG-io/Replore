@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { extractDependencies } from "../src/core/analysis/dependencies";
 import { evaluateRepoHealth } from "../src/core/analysis/health";
 import { buildArchitectureGraph } from "../src/core/analysis/graph";
-import { scanOsvAdvisories } from "../src/core/analysis/security";
 import { TreeFileEntry } from "../src/core/github/tree";
 import { ParsedFileResult } from "../src/core/indexer/parser";
 
@@ -157,6 +156,7 @@ tempfile = "3.5"
         weight: 1,
       });
 
+
       // Verify coordinate assignment for SVG canvas
       for (const node of graph.nodes) {
         expect(typeof node.x).toBe("number");
@@ -167,12 +167,10 @@ tempfile = "3.5"
     });
   });
 
-  describe("scanOsvAdvisories", () => {
-    it("handles empty dependencies cleanly without error", async () => {
-      const res = await scanOsvAdvisories([]);
-      expect(res.status).toBe("clean");
-      expect(res.scannedCount).toBe(0);
-      expect(res.vulnerabilities).toHaveLength(0);
+  describe("extractDependencies edge cases", () => {
+    it("returns empty array when no manifests exist in metaFiles", () => {
+      const deps = extractDependencies({ "README.md": "# Hello" });
+      expect(deps).toEqual([]);
     });
   });
 });

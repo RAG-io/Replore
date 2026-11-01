@@ -45,12 +45,16 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Project docs & assets
+# Internal planning & working docs (not for distribution)
 AGENTS.md
 DECISIONS.md
 PROGRESS.md
-REPLORE_BUILD_PROMPT.md
+REPLORE_.md
+docs/
 ui.png
+
+# TypeScript incremental build info
+tsconfig.tsbuildinfo
 
 # Neon & Drizzle
 .neon

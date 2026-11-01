@@ -1,10 +1,7 @@
 import {
   pgTable,
   uuid,
-  bigint,
   text,
-  varchar,
-  boolean,
   integer,
   smallint,
   bigserial,
@@ -15,109 +12,9 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * 1. users
- * Upsert on sign-in. Never store OAuth access token in database.
- */
-export const users = pgTable("users", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  githubId: bigint("github_id", { mode: "number" }).unique().notNull(),
-  login: text("login").notNull(),
-  name: text("name"),
-  email: text("email"),
-  avatarUrl: text("avatar_url").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
-});
-
-/**
- * 2. user_repos
- * Powers "Repositories" page and recently opened repos per user.
- */
-export const userRepos = pgTable(
-  "user_repos",
-  {
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    owner: text("owner").notNull(),
-    repo: text("repo").notNull(),
-    lastOpenedAt: timestamp("last_opened_at", { withTimezone: true }).defaultNow().notNull(),
-    lastBranch: text("last_branch").notNull(),
-    pinned: boolean("pinned").default(false).notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.userId, table.owner, table.repo] }),
-  ]
-);
-
-/**
- * 3. conversations
- * Signed-in users only. Multi-turn chat persistence.
- */
-export const conversations = pgTable(
-  "conversations",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    owner: text("owner").notNull(),
-    repo: text("repo").notNull(),
-    branch: text("branch").notNull(),
-    title: varchar("title", { length: 80 }).notNull(),
-    mode: text("mode").notNull(), // 'lite' | 'deep'
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    index("conversations_user_updated_idx").on(table.userId, table.updatedAt.desc()),
-  ]
-);
-
-/**
- * 4. messages
- * Multi-turn chat messages within a conversation.
- */
-export const messages = pgTable(
-  "messages",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => conversations.id, { onDelete: "cascade" }),
-    role: text("role").notNull(), // 'user' | 'assistant' | 'system'
-    content: text("content").notNull(),
-    blocks: jsonb("blocks"),
-    citations: jsonb("citations"),
-    filesUsed: jsonb("files_used"),
-    provider: text("provider").notNull(),
-    model: text("model").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    index("messages_conversation_created_idx").on(table.conversationId, table.createdAt),
-  ]
-);
-
-/**
- * 5. feedback
- * User evaluation and thumbs up/down feedback.
- */
-export const feedback = pgTable("feedback", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  messageId: uuid("message_id")
-    .notNull()
-    .references(() => messages.id, { onDelete: "cascade" }),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-  rating: smallint("rating").notNull(), // -1 or 1
-  comment: text("comment"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
-
-/**
- * 6. repo_index
+ * 1. repo_index
  * Public shared repository index cache keyed by (owner, repo, commit_sha).
- * Follows Section 6.1 (with stats, graph, and workspace_packages; no findings/deps columns).
+ * Follows Section 6.1: Shared by all visitors (public repos only).
  */
 export const repoIndex = pgTable(
   "repo_index",
@@ -150,8 +47,8 @@ export const repoIndex = pgTable(
 );
 
 /**
- * 7. file_blob_cache
- * On-demand file contents, budgeted per user and LRU evicted.
+ * 2. file_blob_cache
+ * On-demand file contents, budgeted per visitor and LRU evicted.
  */
 export const fileBlobCache = pgTable(
   "file_blob_cache",
@@ -168,48 +65,8 @@ export const fileBlobCache = pgTable(
 );
 
 /**
- * 8. repo_playbooks
- * Contribution playbooks keyed by (owner, repo, commit_sha).
- */
-export const repoPlaybooks = pgTable(
-  "repo_playbooks",
-  {
-    owner: text("owner").notNull(),
-    repo: text("repo").notNull(),
-    commitSha: text("commit_sha").notNull(),
-    playbook: jsonb("playbook").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.owner, table.repo, table.commitSha] }),
-  ]
-);
-
-/**
- * 9. issue_explanations
- * Issue explanations keyed by (owner, repo, issue_number, issue_updated_at).
- */
-export const issueExplanations = pgTable(
-  "issue_explanations",
-  {
-    owner: text("owner").notNull(),
-    repo: text("repo").notNull(),
-    issueNumber: integer("issue_number").notNull(),
-    issueUpdatedAt: text("issue_updated_at").notNull(),
-    commitSha: text("commit_sha").notNull(),
-    explanation: jsonb("explanation").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.owner, table.repo, table.issueNumber, table.issueUpdatedAt],
-    }),
-  ]
-);
-
-/**
- * 10. repo_insights
- * Insights payload: overview, architecture_summary, findings_triage, pr_explain:{n}.
+ * 3. repo_insights
+ * Insights payload: overview_ai, system_diagram. Keyed by (owner, repo, commit_sha, kind).
  */
 export const repoInsights = pgTable(
   "repo_insights",
@@ -225,12 +82,28 @@ export const repoInsights = pgTable(
     primaryKey({
       columns: [table.owner, table.repo, table.commitSha, table.kind],
     }),
+    index("repo_insights_owner_repo_idx").on(table.owner, table.repo),
   ]
 );
 
 /**
- * 11. llm_calls
- * Telemetry for token usage, latency, purpose, and tier without storing prompts.
+ * 4. feedback
+ * Anonymous feedback: rating (-1 / 1) with optional comment on repo.
+ * Follows Section 6.1: No question text, no user id.
+ */
+export const feedback = pgTable("feedback", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  owner: text("owner").notNull(),
+  repo: text("repo").notNull(),
+  commitSha: text("commit_sha").notNull(),
+  rating: smallint("rating").notNull(), // -1 or 1
+  comment: text("comment"),
+});
+
+/**
+ * 5. llm_calls
+ * Telemetry for token usage, latency, purpose without storing prompts or code.
  */
 export const llmCalls = pgTable("llm_calls", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -245,14 +118,17 @@ export const llmCalls = pgTable("llm_calls", {
   tier: text("tier").notNull(),
 });
 
-export type User = typeof users.$inferSelect;
-export type NewUser = typeof users.$inferInsert;
-
-export type Conversation = typeof conversations.$inferSelect;
-export type NewConversation = typeof conversations.$inferInsert;
-
-export type Message = typeof messages.$inferSelect;
-export type NewMessage = typeof messages.$inferInsert;
-
 export type RepoIndexRow = typeof repoIndex.$inferSelect;
 export type NewRepoIndexRow = typeof repoIndex.$inferInsert;
+
+export type FileBlobCacheRow = typeof fileBlobCache.$inferSelect;
+export type NewFileBlobCacheRow = typeof fileBlobCache.$inferInsert;
+
+export type RepoInsightsRow = typeof repoInsights.$inferSelect;
+export type NewRepoInsightsRow = typeof repoInsights.$inferInsert;
+
+export type FeedbackRow = typeof feedback.$inferSelect;
+export type NewFeedbackRow = typeof feedback.$inferInsert;
+
+export type LlmCallRow = typeof llmCalls.$inferSelect;
+export type NewLlmCallRow = typeof llmCalls.$inferInsert;

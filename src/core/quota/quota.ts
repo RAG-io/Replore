@@ -90,7 +90,7 @@ export async function reserveQuestionQuota(
 }
 
 /**
- * Reserve guide quota (playbooks, issue explainers, etc.).
+ * Reserve AI extras quota.
  */
 export async function reserveGuideQuota(
   actorId: string,

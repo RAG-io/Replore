@@ -57,10 +57,10 @@ export default function AppHomePage() {
         </div>
         <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-tight">
           Understand any codebase.{" "}
-          <span className="text-gradient-hero block sm:inline">Find your next contribution.</span>
+          <span className="text-gradient-hero block sm:inline">Explore its architecture.</span>
         </h1>
         <p className="text-sm sm:text-base text-slate-400 max-w-xl mx-auto leading-relaxed">
-          Chat with any public GitHub codebase with verifiable citations, inspect real issues with AI explanations, and follow guided contribution plans.
+          Chat with any public GitHub codebase with verifiable citations, inspect structure, and explore architecture topology.
         </p>
       </div>
 
@@ -115,7 +115,7 @@ export default function AppHomePage() {
       </div>
 
       {/* Core Feature Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full pt-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full max-w-2xl pt-4">
         <Link
           href="/app/chat"
           className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
@@ -130,28 +130,15 @@ export default function AppHomePage() {
         </Link>
 
         <Link
-          href="/app/issues"
+          href="/app/explore"
           className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
         >
           <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
-            <CircleAlert className="w-4 h-4" />
+            <FolderGit2 className="w-4 h-4" />
           </div>
-          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Explore Issues</div>
+          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Explore Files & Architecture</div>
           <div className="text-xs text-slate-400 leading-relaxed">
-            Filter real GitHub issues (PRs excluded), detect claim signals, and view beginner-friendly AI explanations.
-          </div>
-        </Link>
-
-        <Link
-          href="/app/playbook"
-          className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
-        >
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
-            <FileText className="w-4 h-4" />
-          </div>
-          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Contribution Playbook</div>
-          <div className="text-xs text-slate-400 leading-relaxed">
-            Per-repo Playbooks with verbatim verified commands and step-by-step contribution plans.
+            Browse AST symbols, dependencies, and topological import graphs across repository directories.
           </div>
         </Link>
       </div>

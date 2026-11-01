@@ -1,12 +1,10 @@
 import { createHmac, createHash, randomBytes } from "node:crypto";
 import { env } from "../config/env";
-import { verifySessionToken } from "./jwt";
 
 export interface Actor {
-  kind: "user" | "anon";
+  kind: "anon";
   id: string;
-  tier: "user" | "anon";
-  githubToken?: string;
+  tier: "anon";
   ipHash: string;
   cookieToSet?: string;
 }
@@ -36,35 +34,21 @@ function verifyAnonCookie(cookieVal: string, secret: string): string | null {
 }
 
 /**
- * Resolves the Actor from cookies and headers according to Section 8.0.
+ * Resolves the anonymous Actor from cookies and headers according to Section 8.0.
+ * Guest-only identity: HMAC-signed rp_anon cookie with IP-hash fallback.
  */
 export async function resolveActor(
   cookies: { get(name: string): { value: string } | undefined },
   headers: { get(name: string): string | null }
 ): Promise<Actor> {
-  const secret = env.AUTH_SECRET || DEFAULT_SECRET;
+  const secret = env.COOKIE_SECRET || DEFAULT_SECRET;
 
   // Compute IP hash for fallback and anti-abuse
   const forwarded = headers.get("x-forwarded-for");
   const rawIp = forwarded ? forwarded.split(",")[0]?.trim() || "127.0.0.1" : "127.0.0.1";
   const ipHash = createHash("sha256").update(rawIp + secret).digest("hex");
 
-  // 1. Check logged-in session
-  const sessionCookie = cookies.get("replore_session")?.value;
-  if (sessionCookie) {
-    const verification = await verifySessionToken(sessionCookie, secret);
-    if (verification.valid && verification.session) {
-      return {
-        kind: "user",
-        id: verification.session.user.id,
-        tier: "user",
-        githubToken: verification.session.accessToken,
-        ipHash,
-      };
-    }
-  }
-
-  // 2. Anonymous actor
+  // Anonymous actor resolution via rp_anon cookie
   const anonCookie = cookies.get("rp_anon")?.value;
   let anonId: string | null = null;
   let needsNewCookie = false;

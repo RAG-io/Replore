@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getRepo, resolveCommitSha } from "@/core/github/repo";
 import { getBlobContent } from "@/core/github/tree";
 import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
-import { resolveActor } from "@/core/auth/actor";
+import { resolveActor } from "@/core/quota/actor";
 import { reserveCacheBytes } from "@/core/quota/quota";
 import { db } from "@/core/db/client";
 import { fileBlobCache } from "@/core/db/schema";
@@ -26,7 +26,8 @@ export async function GET(
   }
 
   const actor = await resolveActor(req.cookies, req.headers);
-  const token = actor.githubToken;
+  const authHeader = req.headers.get("authorization");
+  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
 
   try {
     const meta = await getRepo(owner, repo, token);

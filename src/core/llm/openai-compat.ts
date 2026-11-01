@@ -24,7 +24,7 @@ export class OpenAiCompatProvider implements LlmProvider {
     const completion = await openai.chat.completions.create({
       model,
       messages: [
-        { role: "system", content: `${req.system}\n\nIMPORTANT: Return ONLY a valid JSON object matching the requested schema. No conversational preamble or code blocks.` },
+        { role: "system", content: `${req.system}\n\nIMPORTANT: Return ONLY a valid JSON object matching the requested schema. No introductory preamble or markdown code blocks.` },
         { role: "user", content: req.user },
       ],
       response_format: { type: "json_object" },
