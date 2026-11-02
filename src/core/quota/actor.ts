@@ -2,9 +2,7 @@ import { createHmac, createHash, randomBytes } from "node:crypto";
 import { env } from "../config/env";
 
 export interface Actor {
-  kind: "anon";
   id: string;
-  tier: "anon";
   ipHash: string;
   cookieToSet?: string;
 }
@@ -15,13 +13,13 @@ function base64UrlEncode(buffer: Buffer): string {
   return buffer.toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-function signAnonId(id: string, secret: string): string {
+export function signAnonId(id: string, secret: string): string {
   const hmac = createHmac("sha256", secret);
   hmac.update(id);
   return base64UrlEncode(hmac.digest());
 }
 
-function verifyAnonCookie(cookieVal: string, secret: string): string | null {
+export function verifyAnonCookie(cookieVal: string, secret: string): string | null {
   const parts = cookieVal.split(".");
   if (parts.length !== 2) return null;
   const [id, sig] = parts;
@@ -70,9 +68,7 @@ export async function resolveActor(
   }
 
   return {
-    kind: "anon",
     id: anonId,
-    tier: "anon",
     ipHash,
     cookieToSet,
   };

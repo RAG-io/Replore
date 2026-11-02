@@ -43,13 +43,11 @@ export async function POST(req: NextRequest) {
   }
 
   const actor = await resolveActor(req.cookies, req.headers);
-  const isDeep = mode === "deep";
 
-  // Reserve question units (Lite = 1, Deep = 2)
-  const units = isDeep ? 2 : 1;
+  // Reserve question units (1 unit per question)
   let reservation;
   try {
-    reservation = await reserveQuestionQuota(actor.id, true, isDeep);
+    reservation = await reserveQuestionQuota(actor.id, 1);
   } catch (err: unknown) {
     return new Response(
       JSON.stringify({
@@ -60,7 +58,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!reservation.allowed) {
-    const usage = await getActorQuotaUsage(actor.id, true);
+    const usage = await getActorQuotaUsage(actor.id);
     return new Response(
       JSON.stringify({
         error: {
@@ -100,13 +98,13 @@ export async function POST(req: NextRequest) {
         }
 
         // Emit quota snapshot on completion
-        const snapshot = await getActorQuotaUsage(actor.id, true).catch(() => null);
+        const snapshot = await getActorQuotaUsage(actor.id).catch(() => null);
         if (snapshot) {
           controller.enqueue(encoder.encode(JSON.stringify({ type: "quota", quota: snapshot }) + "\n"));
         }
       } catch (err: unknown) {
         hadError = true;
-        await refundCounter(actor.id, "questions", units).catch(() => {});
+        await refundCounter(actor.id, "questions", 1).catch(() => {});
 
         const errorLine =
           JSON.stringify({
@@ -117,8 +115,8 @@ export async function POST(req: NextRequest) {
         controller.enqueue(encoder.encode(errorLine));
       } finally {
         if (req.signal.aborted && !hadError) {
-          // If aborted early before full generation, refund partial units if applicable
-          await refundCounter(actor.id, "questions", units).catch(() => {});
+          // If aborted early before full generation, refund question unit
+          await refundCounter(actor.id, "questions", 1).catch(() => {});
         }
         controller.close();
       }

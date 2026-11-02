@@ -22,12 +22,13 @@ export const repoIndex = pgTable(
     owner: text("owner").notNull(),
     repo: text("repo").notNull(),
     commitSha: text("commit_sha").notNull(),
-    branchHint: text("branch_hint").notNull(),
     status: text("status").notNull(), // 'building' | 'ready' | 'failed'
     mode: text("mode").notNull(), // 'full' | 'light'
     error: text("error"),
     fileCount: integer("file_count").notNull(),
+    dirCount: integer("dir_count").default(0).notNull(),
     sourceBytes: integer("source_bytes").notNull(),
+    totalLines: integer("total_lines"),
     languages: jsonb("languages").notNull(),
     tree: jsonb("tree").notNull(),
     map: jsonb("map"),
@@ -36,6 +37,9 @@ export const repoIndex = pgTable(
     graph: jsonb("graph"),
     workspacePackages: jsonb("workspace_packages"),
     structure: jsonb("structure").notNull(),
+    stack: jsonb("stack"),
+    entryPoints: jsonb("entry_points"),
+    loc: jsonb("loc"),
     cpuMs: integer("cpu_ms").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }).defaultNow().notNull(),
@@ -115,7 +119,6 @@ export const llmCalls = pgTable("llm_calls", {
   tokensOut: integer("tokens_out"),
   latencyMs: integer("latency_ms").notNull(),
   status: text("status").notNull(),
-  tier: text("tier").notNull(),
 });
 
 export type RepoIndexRow = typeof repoIndex.$inferSelect;

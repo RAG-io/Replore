@@ -84,7 +84,7 @@ export async function GET(
 
       // Check cache budget (soft limit: serve anyway, only persist if under daily budget)
       try {
-        const reservation = await reserveCacheBytes(actor.id, actor.kind === "anon", treeEntry.size);
+        const reservation = await reserveCacheBytes(actor.id, treeEntry.size);
         if (reservation.allowed) {
           await db
             .insert(fileBlobCache)

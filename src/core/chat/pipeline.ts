@@ -155,7 +155,7 @@ Answer the user question following the strict citation rules: [[path:startLine-e
     const stream = llmRouter.streamText({
       system: CHAT_SYSTEM_PROMPT,
       user: userPrompt,
-      model: req.mode === "deep" ? env.GEMINI_DEEP_MODEL : env.GEMINI_CHAT_MODEL,
+      model: env.GEMINI_MODEL,
       apiKey: req.apiKey,
       signal,
     });

@@ -8,8 +8,6 @@ import {
   FolderGit2,
   ArrowRight,
   MessageSquare,
-  CircleAlert,
-  FileText,
   RefreshCw,
   AlertTriangle,
 } from "lucide-react";

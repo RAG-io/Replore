@@ -1,6 +1,6 @@
 import { redis } from "../redis/client";
 import { RESERVE_COUNTER_LUA, RESERVE_SET_MEMBER_LUA } from "./lua";
-import { QUOTA_LIMITS } from "../config/limits";
+import { QUOTA_LIMITS, ANTI_ABUSE } from "../config/limits";
 
 /**
  * Get current UTC date string YYYY-MM-DD.
@@ -13,12 +13,17 @@ export function getUtcDayString(date = new Date()): string {
  * Returns seconds remaining until next UTC midnight + 60 seconds padding.
  */
 export function getSecondsUntilUtcMidnight(date = new Date()): number {
-  const tomorrow = new Date(Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate() + 1,
-    0, 0, 0, 0
-  ));
+  const tomorrow = new Date(
+    Date.UTC(
+      date.getUTCFullYear(),
+      date.getUTCMonth(),
+      date.getUTCDate() + 1,
+      0,
+      0,
+      0,
+      0
+    )
+  );
   return Math.ceil((tomorrow.getTime() - date.getTime()) / 1000) + 60;
 }
 
@@ -30,55 +35,82 @@ export interface QuotaReservationResult {
 }
 
 /**
- * Reserve repository opening quota (set member, idempotent for already opened repos).
+ * Reserve repository opening quota (distinct repo set member, idempotent with free re-opening).
+ * Enforces both per-actor limit and per-IP anti-abuse limit.
  */
 export async function reserveRepoQuota(
   actorId: string,
-  isAnon: boolean,
+  ipHash: string,
   repo: string
 ): Promise<QuotaReservationResult> {
   const day = getUtcDayString();
   const ttl = getSecondsUntilUtcMidnight();
-  const key = `q:repos:${actorId}:${day}`;
-  const limit = isAnon ? QUOTA_LIMITS.anon.reposPerDay : QUOTA_LIMITS.loggedIn.reposPerDay;
+  const actorKey = `q:repos:${actorId}:${day}`;
+  const ipKey = `q:iprepos:${ipHash}:${day}`;
+  const repoLimit = QUOTA_LIMITS.reposPerDay;
+  const ipLimit = ANTI_ABUSE.ipReposPerDay;
 
   try {
-    const res = await redis.eval(
+    // 1. Check if actor already opened this repo today (free re-open!)
+    const isMember = await redis.sismember(actorKey, repo);
+    if (isMember === 1) {
+      const card = await redis.scard(actorKey);
+      return { allowed: true, used: card, limit: repoLimit, charged: false };
+    }
+
+    // 2. Check and reserve on per-IP set first
+    const ipRes = (await redis.eval(
       RESERVE_SET_MEMBER_LUA,
-      [key],
-      [repo, limit, ttl]
-    ) as [number, number, number];
+      [ipKey],
+      [repo, ipLimit, ttl]
+    )) as [number, number, number];
 
-    const allowed = res[0] === 1;
-    const used = res[1];
-    const charged = res[2] === 1;
+    const ipAllowed = ipRes[0] === 1;
+    if (!ipAllowed) {
+      const actorCard = await redis.scard(actorKey);
+      return { allowed: false, used: actorCard, limit: repoLimit, charged: false };
+    }
 
-    return { allowed, used, limit, charged };
+    // 3. Reserve on actor set
+    const actorRes = (await redis.eval(
+      RESERVE_SET_MEMBER_LUA,
+      [actorKey],
+      [repo, repoLimit, ttl]
+    )) as [number, number, number];
+
+    const allowed = actorRes[0] === 1;
+    const used = actorRes[1];
+    const charged = actorRes[2] === 1;
+
+    // If actor limit exceeded, refund the IP set member if it was newly charged
+    if (!allowed && ipRes[2] === 1) {
+      await redis.srem(ipKey, repo).catch(() => {});
+    }
+
+    return { allowed, used, limit: repoLimit, charged };
   } catch (err: unknown) {
     throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
   }
 }
 
 /**
- * Reserve question quota (Lite = 1, Deep = 2 units).
+ * Reserve question quota (1 unit per question).
  */
 export async function reserveQuestionQuota(
   actorId: string,
-  isAnon: boolean,
-  isDeep: boolean = false
+  units: number = 1
 ): Promise<QuotaReservationResult> {
   const day = getUtcDayString();
   const ttl = getSecondsUntilUtcMidnight();
   const key = `q:questions:${actorId}:${day}`;
-  const units = isDeep ? 2 : 1;
-  const limit = isAnon ? QUOTA_LIMITS.anon.questionsPerDay : QUOTA_LIMITS.loggedIn.questionsPerDay;
+  const limit = QUOTA_LIMITS.questionsPerDay;
 
   try {
-    const res = await redis.eval(
+    const res = (await redis.eval(
       RESERVE_COUNTER_LUA,
       [key],
       [units, limit, ttl]
-    ) as [number, number];
+    )) as [number, number];
 
     const allowed = res[0] === 1;
     const used = res[1];
@@ -90,23 +122,24 @@ export async function reserveQuestionQuota(
 }
 
 /**
- * Reserve AI extras quota.
+ * Reserve AI extras quota (Overview summary / System diagram generations on cache miss).
+ * Renamed from reserveGuideQuota per Phase R2 specification.
  */
-export async function reserveGuideQuota(
+export async function reserveAiExtraQuota(
   actorId: string,
-  isAnon: boolean
+  units: number = 1
 ): Promise<QuotaReservationResult> {
   const day = getUtcDayString();
   const ttl = getSecondsUntilUtcMidnight();
-  const key = `q:guides:${actorId}:${day}`;
-  const limit = isAnon ? QUOTA_LIMITS.anon.guidesPerDay : QUOTA_LIMITS.loggedIn.guidesPerDay;
+  const key = `q:aiextras:${actorId}:${day}`;
+  const limit = QUOTA_LIMITS.aiExtrasPerDay;
 
   try {
-    const res = await redis.eval(
+    const res = (await redis.eval(
       RESERVE_COUNTER_LUA,
       [key],
-      [1, limit, ttl]
-    ) as [number, number];
+      [units, limit, ttl]
+    )) as [number, number];
 
     const allowed = res[0] === 1;
     const used = res[1];
@@ -118,12 +151,40 @@ export async function reserveGuideQuota(
 }
 
 /**
- * Refund quota counter on operation failure.
+ * Reserve digest generation quota.
+ */
+export async function reserveDigestQuota(
+  actorId: string,
+  units: number = 1
+): Promise<QuotaReservationResult> {
+  const day = getUtcDayString();
+  const ttl = getSecondsUntilUtcMidnight();
+  const key = `q:digests:${actorId}:${day}`;
+  const limit = QUOTA_LIMITS.digestsPerDay;
+
+  try {
+    const res = (await redis.eval(
+      RESERVE_COUNTER_LUA,
+      [key],
+      [units, limit, ttl]
+    )) as [number, number];
+
+    const allowed = res[0] === 1;
+    const used = res[1];
+
+    return { allowed, used, limit };
+  } catch (err: unknown) {
+    throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * Refund quota counter on operation failure or early abort.
  */
 export async function refundCounter(
   actorId: string,
-  counterType: "questions" | "guides",
-  units: number
+  counterType: "questions" | "aiextras" | "digests",
+  units: number = 1
 ): Promise<void> {
   const day = getUtcDayString();
   const key = `q:${counterType}:${actorId}:${day}`;
@@ -135,16 +196,21 @@ export async function refundCounter(
 }
 
 /**
- * Refund repo set member if opening failed after charge.
+ * Refund repo set member if opening failed after charging quota.
  */
 export async function refundRepo(
   actorId: string,
+  ipHash: string,
   repo: string
 ): Promise<void> {
   const day = getUtcDayString();
-  const key = `q:repos:${actorId}:${day}`;
+  const actorKey = `q:repos:${actorId}:${day}`;
+  const ipKey = `q:iprepos:${ipHash}:${day}`;
   try {
-    await redis.srem(key, repo);
+    await Promise.all([
+      redis.srem(actorKey, repo),
+      redis.srem(ipKey, repo),
+    ]);
   } catch {
     // Non-fatal logging
   }
@@ -155,20 +221,19 @@ export async function refundRepo(
  */
 export async function reserveCacheBytes(
   actorId: string,
-  isAnon: boolean,
   newBytes: number
 ): Promise<QuotaReservationResult> {
   const day = getUtcDayString();
   const ttl = getSecondsUntilUtcMidnight();
   const key = `q:cachebytes:${actorId}:${day}`;
-  const limit = isAnon ? QUOTA_LIMITS.anon.fileCacheBytesPerDay : QUOTA_LIMITS.loggedIn.fileCacheBytesPerDay;
+  const limit = QUOTA_LIMITS.fileCacheBytesPerDay;
 
   try {
-    const res = await redis.eval(
+    const res = (await redis.eval(
       RESERVE_COUNTER_LUA,
       [key],
       [newBytes, limit, ttl]
-    ) as [number, number];
+    )) as [number, number];
 
     const allowed = res[0] === 1;
     const used = res[1];
@@ -180,10 +245,10 @@ export async function reserveCacheBytes(
 }
 
 export interface QuotaSnapshot {
-  tier: "user" | "anon";
   repos: { used: number; limit: number; remaining: number };
   questions: { used: number; limit: number; remaining: number };
-  guides: { used: number; limit: number; remaining: number };
+  aiExtras: { used: number; limit: number; remaining: number };
+  digests: { used: number; limit: number; remaining: number };
   cacheBytes: { used: number; limit: number; remaining: number };
   resetAt: string;
 }
@@ -191,53 +256,57 @@ export interface QuotaSnapshot {
 /**
  * Get current quota usage summary for an actor.
  */
-export async function getActorQuotaUsage(
-  actorId: string,
-  isAnon: boolean
-): Promise<QuotaSnapshot> {
+export async function getActorQuotaUsage(actorId: string): Promise<QuotaSnapshot> {
   const day = getUtcDayString();
   const reposKey = `q:repos:${actorId}:${day}`;
   const questionsKey = `q:questions:${actorId}:${day}`;
-  const guidesKey = `q:guides:${actorId}:${day}`;
+  const aiExtrasKey = `q:aiextras:${actorId}:${day}`;
+  const digestsKey = `q:digests:${actorId}:${day}`;
   const cacheBytesKey = `q:cachebytes:${actorId}:${day}`;
 
-  const limits = isAnon ? QUOTA_LIMITS.anon : QUOTA_LIMITS.loggedIn;
   const tomorrow = new Date(Date.now() + (getSecondsUntilUtcMidnight() - 60) * 1000);
 
   try {
-    const [reposCount, questionsCount, guidesCount, cacheBytesCount] = await Promise.all([
-      redis.scard(reposKey),
-      redis.get<number>(questionsKey),
-      redis.get<number>(guidesKey),
-      redis.get<number>(cacheBytesKey),
-    ]);
+    const [reposCount, questionsCount, aiExtrasCount, digestsCount, cacheBytesCount] =
+      await Promise.all([
+        redis.scard(reposKey),
+        redis.get<number>(questionsKey),
+        redis.get<number>(aiExtrasKey),
+        redis.get<number>(digestsKey),
+        redis.get<number>(cacheBytesKey),
+      ]);
 
     const reposUsed = reposCount || 0;
     const questionsUsed = Number(questionsCount || 0);
-    const guidesUsed = Number(guidesCount || 0);
+    const aiExtrasUsed = Number(aiExtrasCount || 0);
+    const digestsUsed = Number(digestsCount || 0);
     const cacheBytesUsed = Number(cacheBytesCount || 0);
 
     return {
-      tier: isAnon ? "anon" : "user",
       repos: {
         used: reposUsed,
-        limit: limits.reposPerDay,
-        remaining: Math.max(0, limits.reposPerDay - reposUsed),
+        limit: QUOTA_LIMITS.reposPerDay,
+        remaining: Math.max(0, QUOTA_LIMITS.reposPerDay - reposUsed),
       },
       questions: {
         used: questionsUsed,
-        limit: limits.questionsPerDay,
-        remaining: Math.max(0, limits.questionsPerDay - questionsUsed),
+        limit: QUOTA_LIMITS.questionsPerDay,
+        remaining: Math.max(0, QUOTA_LIMITS.questionsPerDay - questionsUsed),
       },
-      guides: {
-        used: guidesUsed,
-        limit: limits.guidesPerDay,
-        remaining: Math.max(0, limits.guidesPerDay - guidesUsed),
+      aiExtras: {
+        used: aiExtrasUsed,
+        limit: QUOTA_LIMITS.aiExtrasPerDay,
+        remaining: Math.max(0, QUOTA_LIMITS.aiExtrasPerDay - aiExtrasUsed),
+      },
+      digests: {
+        used: digestsUsed,
+        limit: QUOTA_LIMITS.digestsPerDay,
+        remaining: Math.max(0, QUOTA_LIMITS.digestsPerDay - digestsUsed),
       },
       cacheBytes: {
         used: cacheBytesUsed,
-        limit: limits.fileCacheBytesPerDay,
-        remaining: Math.max(0, limits.fileCacheBytesPerDay - cacheBytesUsed),
+        limit: QUOTA_LIMITS.fileCacheBytesPerDay,
+        remaining: Math.max(0, QUOTA_LIMITS.fileCacheBytesPerDay - cacheBytesUsed),
       },
       resetAt: tomorrow.toISOString(),
     };
@@ -245,4 +314,3 @@ export async function getActorQuotaUsage(
     throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
   }
 }
-

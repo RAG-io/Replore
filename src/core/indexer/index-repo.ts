@@ -29,8 +29,7 @@ export async function getOrBuildRepoIndex(
   repo: string,
   commitSha: string,
   token?: string,
-  onProgress?: (stage: string, detail?: string) => void,
-  defaultBranch = "main"
+  onProgress?: (stage: string, detail?: string) => void
 ): Promise<RepoIndex> {
   const cacheKey = `${owner}/${repo}@${commitSha}`;
   if (indexCache.has(cacheKey)) {
@@ -219,10 +218,10 @@ export async function getOrBuildRepoIndex(
         owner,
         repo,
         commitSha,
-        branchHint: defaultBranch,
         status: "ready",
         mode: "full",
         fileCount: entries.length,
+        dirCount: Object.keys(dirCounts).length,
         sourceBytes,
         languages,
         tree: entries,

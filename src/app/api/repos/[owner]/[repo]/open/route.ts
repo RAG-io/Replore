@@ -19,7 +19,7 @@ export async function POST(
   // 1. Quota reservation (idempotent for already opened repos)
   let reservation;
   try {
-    reservation = await reserveRepoQuota(actor.id, true, repoSlug);
+    reservation = await reserveRepoQuota(actor.id, actor.ipHash, repoSlug);
   } catch (err: unknown) {
     return NextResponse.json(
       { error: { code: "QUOTA_BACKEND_DOWN", message: (err as Error).message } },
@@ -28,7 +28,7 @@ export async function POST(
   }
 
   if (!reservation.allowed) {
-    const usage = await getActorQuotaUsage(actor.id, true);
+    const usage = await getActorQuotaUsage(actor.id);
     const response = NextResponse.json(
       {
         error: {
@@ -48,7 +48,7 @@ export async function POST(
   try {
     const meta = await getRepo(owner, repo);
     const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch);
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha, undefined, undefined, meta.defaultBranch);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
 
     const response = NextResponse.json({
       status: "ready",
@@ -69,7 +69,7 @@ export async function POST(
   } catch (err: unknown) {
     // Refund repo reservation if charged on opening error
     if (reservation.charged) {
-      await refundRepo(actor.id, repoSlug).catch(() => {});
+      await refundRepo(actor.id, actor.ipHash, repoSlug).catch(() => {});
     }
 
     const msg = (err as Error).message || "Failed to open repository";

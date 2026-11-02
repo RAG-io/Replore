@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const actor = await resolveActor(req.cookies, req.headers);
-    const snapshot = await getActorQuotaUsage(actor.id, true);
+    const snapshot = await getActorQuotaUsage(actor.id);
 
     const res = NextResponse.json(snapshot);
     if (actor.cookieToSet) {
