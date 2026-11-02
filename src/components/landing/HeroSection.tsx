@@ -1,94 +1,136 @@
 "use client";
 
-import Link from "next/link";
-import { HeroGraph } from "@/components/brand/HeroGraph";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { parseRepoInput } from "@/core/github/validate";
+import { repoPath } from "@/lib/repo-params";
+import { ArrowRight, Play, Search } from "lucide-react";
+
+const EXAMPLE_REPOS = [
+  "facebook/react",
+  "vercel/next.js",
+  "colinhacks/zod",
+] as const;
 
 export function HeroSection() {
+  const router = useRouter();
+  const [input, setInput] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const handleExplore = (target?: string) => {
+    const raw = (target ?? input).trim();
+    if (!raw) return;
+
+    const parsed = parseRepoInput(raw);
+    if (!parsed) {
+      setError("Please enter a valid owner/repo (e.g. facebook/react) or GitHub URL.");
+      return;
+    }
+
+    setError(null);
+    router.push(repoPath(parsed.owner, parsed.repo));
+  };
+
+  const demoVideoUrl = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL;
+
   return (
-    <section className="relative min-h-screen flex items-center overflow-hidden pt-16">
-      {/* Background gradient */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(ellipse 80% 60% at 50% 0%, rgba(0, 180, 216, 0.08) 0%, transparent 60%), radial-gradient(ellipse 60% 40% at 80% 50%, rgba(0, 119, 182, 0.06) 0%, transparent 50%)",
-        }}
-      />
+    <section className="relative pt-32 pb-16 md:pt-40 md:pb-24 overflow-hidden text-center flex flex-col items-center justify-center">
+      {/* Background recipe: single hero glow & faint grid (§13.1) */}
+      <div className="hero-glow" aria-hidden="true" />
+      <div className="faint-grid" aria-hidden="true" />
 
-      <div className="relative max-w-7xl mx-auto px-6 py-20 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-        {/* Left: Text content */}
-        <div className="flex flex-col gap-8">
-          <div className="animate-fade-in-up stagger-1">
-            <span className="section-eyebrow">Code intelligence for builders</span>
-          </div>
-
-          <h1
-            className="text-4xl sm:text-5xl lg:text-6xl font-bold leading-tight tracking-tight animate-fade-in-up stagger-2"
-            style={{ color: "var(--color-text-primary)" }}
-          >
-            Understand any
-            <br />
-            codebase.
-            <br />
-            <span className="text-gradient-hero">
-              Find your next
-              <br />
-              contribution.
-            </span>
-          </h1>
-
-          <p
-            className="text-lg max-w-lg leading-relaxed animate-fade-in-up stagger-3"
-            style={{ color: "var(--color-text-secondary)" }}
-          >
-            Analyze codebases, uncover issues, understand architecture, and get
-            guided towards impactful contributions.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-4 animate-fade-in-up stagger-4">
-            <Link href="/app" className="btn-brand">
-              Start Exploring
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M5 12h14M12 5l7 7-7 7" />
-              </svg>
-            </Link>
-            <Link href="#demo" className="btn-outline">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <polygon points="10,8 16,12 10,16" fill="currentColor" />
-              </svg>
-              Watch demo
-            </Link>
-          </div>
+      <div className="relative z-10 max-w-[1120px] mx-auto px-6 flex flex-col items-center">
+        {/* Eyebrow pill */}
+        <div className="mb-6">
+          <span className="eyebrow-pill text-xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] inline-block" />
+            Code intelligence for builders
+          </span>
         </div>
 
-        {/* Right: Animated graph */}
-        <div
-          className="relative h-[400px] lg:h-[500px] animate-fade-in stagger-3"
-          style={{
-            filter: "drop-shadow(0 0 40px rgba(0, 180, 216, 0.1))",
+        {/* H1 Heading */}
+        <h1 className="font-display text-[clamp(40px,6.5vw,80px)] text-[var(--text)] tracking-tight leading-[1.05] max-w-4xl mx-auto mb-6">
+          Understand any repository.
+          <br />
+          <span className="text-gradient-hero">
+            Explore its structure, languages and architecture.
+          </span>
+        </h1>
+
+        {/* Muted Paragraph */}
+        <p className="text-base md:text-lg text-[var(--text-muted)] max-w-2xl mx-auto leading-relaxed mb-10">
+          Paste any public GitHub repo and get an overview, answers with verified
+          citations, a file explorer and a dependency graph — free, no sign-up.
+        </p>
+
+        {/* Primary Control: Large Pill Repo Input */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleExplore();
           }}
+          className="w-full max-w-xl mx-auto mb-4"
         >
-          <HeroGraph />
+          <div className="relative flex items-center p-1.5 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border)] focus-within:border-[var(--primary)] transition-colors shadow-lg">
+            <Search className="w-5 h-5 text-[var(--text-subtle)] ml-3.5 mr-2 shrink-0" />
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="e.g. facebook/react or github.com/..."
+              className="w-full bg-transparent text-sm text-[var(--text)] placeholder-[var(--text-subtle)] outline-none py-2 pr-2"
+              aria-label="GitHub repository input"
+            />
+            <button
+              type="submit"
+              className="btn-cta text-xs py-2.5 px-6 shrink-0 cursor-pointer"
+            >
+              <span>Explore</span>
+              <ArrowRight className="w-3.5 h-3.5 ml-1 inline" />
+            </button>
+          </div>
+          {error && (
+            <p className="text-xs text-[var(--danger)] text-left mt-2 pl-4">
+              {error}
+            </p>
+          )}
+        </form>
+
+        {/* Example chips */}
+        <div className="flex flex-wrap items-center justify-center gap-2 mb-8">
+          <span className="text-xs text-[var(--text-subtle)] font-mono mr-1">Examples:</span>
+          {EXAMPLE_REPOS.map((sample) => (
+            <button
+              key={sample}
+              type="button"
+              onClick={() => {
+                setInput(sample);
+                handleExplore(sample);
+              }}
+              className="text-xs font-mono py-1 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+            >
+              {sample}
+            </button>
+          ))}
         </div>
+
+        {/* Optional "Watch demo" button if NEXT_PUBLIC_DEMO_VIDEO_URL is set */}
+        {demoVideoUrl && (
+          <div className="mb-8">
+            <a
+              href={demoVideoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-secondary-pill text-xs py-2 px-4 inline-flex items-center gap-2"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>Watch demo</span>
+            </a>
+          </div>
+        )}
       </div>
     </section>
   );

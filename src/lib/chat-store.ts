@@ -18,6 +18,13 @@ export interface ChatMessage {
   filesUsed?: { path: string; lines: number }[];
   citations?: Citation[];
   block?: Block;
+  structuredOverview?: {
+    summary: string;
+    language?: string;
+    stars?: number;
+    forks?: number;
+    defaultBranch?: string;
+  };
 }
 
 export interface ChatSession {
@@ -84,6 +91,16 @@ export function deleteChatSession(id: string): void {
     notifyChange();
   } catch (err) {
     console.error("Failed to delete chat session", err);
+  }
+}
+
+export function clearAllSessions(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    notifyChange();
+  } catch {
+    // ignore
   }
 }
 

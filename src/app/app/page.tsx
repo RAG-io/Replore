@@ -1,145 +1,186 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActiveRepo } from "@/lib/repo-context";
+import { parseRepoInput } from "@/core/github/validate";
+import { repoPath } from "@/lib/repo-params";
+import { getRecents, clearRecents, RecentRepo, RECENTS_UPDATED_EVENT } from "@/lib/recents";
 import {
   FolderGit2,
   ArrowRight,
-  MessageSquare,
-  RefreshCw,
-  AlertTriangle,
+  Search,
+  RotateCw,
+  Clock,
+  Trash2,
 } from "lucide-react";
 
-const POPULAR_SUGGESTIONS = [
+const POPULAR_REPOS = [
   "facebook/react",
   "colinhacks/zod",
-  "expressjs/express",
   "tailwindlabs/tailwindcss",
+  "vercel/next.js",
+  "expressjs/express",
 ];
 
-export default function AppHomePage() {
+export default function DirectoryHubPage() {
   const router = useRouter();
-  const { setActiveRepo } = useActiveRepo();
   const [repoInput, setRepoInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [recents, setRecents] = useState<RecentRepo[]>([]);
 
-  const handleOpen = async (inputStr: string) => {
-    if (!inputStr.trim()) return;
-    setLoading(true);
-    setErrorMsg("");
-
-    try {
-      const res = await fetch(`/api/repos/resolve?input=${encodeURIComponent(inputStr.trim())}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error?.message || "Failed to resolve repository");
+  useEffect(() => {
+    let ignore = false;
+    queueMicrotask(() => {
+      if (!ignore) {
+        setRecents(getRecents());
       }
-      setActiveRepo(data.owner, data.repo, data.metadata?.defaultBranch || "main");
-      router.push("/app/chat");
-    } catch (err: unknown) {
-      setErrorMsg((err as Error).message);
-    } finally {
-      setLoading(false);
+    });
+    const handleUpdate = () => {
+      setRecents(getRecents());
+    };
+    window.addEventListener(RECENTS_UPDATED_EVENT, handleUpdate);
+    return () => {
+      ignore = true;
+      window.removeEventListener(RECENTS_UPDATED_EVENT, handleUpdate);
+    };
+  }, []);
+
+  const handleOpen = (inputStr: string) => {
+    const raw = inputStr.trim();
+    if (!raw) return;
+
+    setErrorMsg("");
+    const parsed = parseRepoInput(raw);
+    if (!parsed) {
+      setErrorMsg("Please enter a valid owner/repo (e.g. facebook/react) or GitHub URL.");
+      return;
     }
+
+    setLoading(true);
+    router.push(repoPath(parsed.owner, parsed.repo));
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-12 flex flex-col items-center justify-center min-h-[80vh] text-center space-y-10">
+    <div className="max-w-[1120px] mx-auto px-6 py-16 flex flex-col items-center justify-center min-h-[calc(100vh-64px)] text-center space-y-12">
       {/* Hero Header */}
-      <div className="space-y-4">
+      <div className="space-y-4 max-w-2xl mx-auto">
         <div>
-          <span className="section-eyebrow">Code Intelligence for Builders</span>
+          <span className="eyebrow-pill text-xs">Repository Directory</span>
         </div>
-        <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-tight">
-          Understand any codebase.{" "}
-          <span className="text-gradient-hero block sm:inline">Explore its architecture.</span>
+        <h1 className="font-display text-[clamp(32px,5vw,56px)] text-[var(--text)] tracking-tight leading-[1.05]">
+          Explore any repository.
         </h1>
-        <p className="text-sm sm:text-base text-slate-400 max-w-xl mx-auto leading-relaxed">
-          Chat with any public GitHub codebase with verifiable citations, inspect structure, and explore architecture topology.
+        <p className="text-sm md:text-base text-[var(--text-muted)] leading-relaxed">
+          Enter any public GitHub repository to index structure, inspect files, and chat with verified AST citations.
         </p>
       </div>
 
-      {/* Large Input Box */}
-      <div className="w-full max-w-xl space-y-3">
+      {/* Input Box */}
+      <div className="w-full max-w-xl mx-auto space-y-3">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             handleOpen(repoInput);
           }}
-          className="flex items-center gap-2 p-2 rounded-2xl bg-[#0b1325]/90 border border-white/[0.08] focus-within:border-cyan-400 focus-within:shadow-[0_0_25px_rgba(0,180,216,0.18)] shadow-xl transition-all"
+          className="relative flex items-center p-1.5 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border)] focus-within:border-[var(--primary)] transition-colors shadow-lg"
         >
-          <FolderGit2 className="w-5 h-5 ml-2.5 text-slate-400 flex-shrink-0" />
+          <Search className="w-5 h-5 ml-3.5 mr-2 text-[var(--text-subtle)] shrink-0" />
           <input
             type="text"
             value={repoInput}
-            onChange={(e) => setRepoInput(e.target.value)}
-            placeholder="github.com/owner/repo or owner/repo"
-            className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-white placeholder-slate-500 font-mono py-2"
+            onChange={(e) => {
+              setRepoInput(e.target.value);
+              if (errorMsg) setErrorMsg("");
+            }}
+            placeholder="e.g. facebook/react or github.com/..."
+            className="w-full bg-transparent text-sm text-[var(--text)] placeholder-[var(--text-subtle)] outline-none py-2 pr-2"
+            autoFocus
           />
           <button
             type="submit"
             disabled={!repoInput.trim() || loading}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#00b4d8] to-[#0077b6] hover:from-[#48cae4] hover:to-[#0096c7] text-white text-xs font-semibold disabled:opacity-50 transition-all shadow-[0_0_15px_rgba(0,180,216,0.25)] flex-shrink-0"
+            className="btn-cta text-xs py-2.5 px-6 shrink-0 disabled:opacity-50 cursor-pointer"
           >
-            {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
-            <span>Open</span>
+            {loading ? (
+              <RotateCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <>
+                <span>Explore</span>
+                <ArrowRight className="w-3.5 h-3.5 ml-1 inline" />
+              </>
+            )}
           </button>
         </form>
 
         {errorMsg && (
-          <div className="text-xs text-red-400 bg-red-950/40 border border-red-800/40 rounded-xl p-2.5 flex items-center justify-center gap-2">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>{errorMsg}</span>
-          </div>
+          <p className="text-xs text-[var(--danger)] text-left pl-4">
+            {errorMsg}
+          </p>
         )}
 
-        {/* Quick Suggestion Chips */}
-        <div className="flex items-center justify-center gap-2 flex-wrap text-xs text-slate-400 pt-1">
-          <span className="font-medium text-slate-400">Popular:</span>
-          {POPULAR_SUGGESTIONS.map((sug) => (
+        <p className="text-[11px] text-[var(--text-subtle)] font-mono">
+          Opening a new repository uses 1 of your 3 daily quota slots.
+        </p>
+      </div>
+
+      {/* Example Chips */}
+      <div className="flex flex-wrap items-center justify-center gap-2 max-w-2xl">
+        <span className="text-xs text-[var(--text-subtle)] font-mono mr-1">Popular:</span>
+        {POPULAR_REPOS.map((sample) => (
+          <button
+            key={sample}
+            type="button"
+            onClick={() => handleOpen(sample)}
+            className="text-xs font-mono py-1 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+          >
+            {sample}
+          </button>
+        ))}
+      </div>
+
+      {/* Recently Viewed Repositories */}
+      {recents.length > 0 && (
+        <div className="w-full max-w-2xl text-left border-t border-[var(--border)] pt-8 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text)]">
+              <Clock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+              <span>Recently Viewed</span>
+            </div>
             <button
-              key={sug}
-              onClick={() => handleOpen(sug)}
-              disabled={loading}
-              className="px-3 py-1 rounded-full bg-[#0d1629] border border-white/[0.08] hover:border-cyan-400 hover:bg-[#12203c] text-cyan-300 font-mono text-xs transition-all shadow-sm cursor-pointer"
+              type="button"
+              onClick={() => {
+                clearRecents();
+                setRecents([]);
+              }}
+              className="text-xs text-[var(--text-subtle)] hover:text-[var(--danger)] flex items-center gap-1 transition-colors"
             >
-              {sug}
+              <Trash2 className="w-3 h-3" />
+              <span>Clear recents</span>
             </button>
-          ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {recents.map((item) => (
+              <Link
+                key={`${item.owner}/${item.repo}`}
+                href={repoPath(item.owner, item.repo)}
+                className="p-3.5 rounded-[var(--radius-sm)] bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-colors flex items-center justify-between no-underline group"
+              >
+                <div className="flex items-center gap-2.5 truncate">
+                  <FolderGit2 className="w-4 h-4 text-[var(--primary)] shrink-0" />
+                  <span className="font-mono text-xs text-[var(--text)] truncate">
+                    <span className="text-[var(--text-subtle)]">{item.owner}/</span>
+                    <span className="font-semibold">{item.repo}</span>
+                  </span>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 text-[var(--text-subtle)] group-hover:text-[var(--text)] group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
+              </Link>
+            ))}
+          </div>
         </div>
-      </div>
-
-      {/* Core Feature Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full max-w-2xl pt-4">
-        <Link
-          href="/app/chat"
-          className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
-        >
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
-            <MessageSquare className="w-4 h-4" />
-          </div>
-          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Chat with Repo</div>
-          <div className="text-xs text-slate-400 leading-relaxed">
-            Answer questions about architecture, algorithms, and logic with strictly verified code citations.
-          </div>
-        </Link>
-
-        <Link
-          href="/app/explore"
-          className="p-6 rounded-2xl bg-[#0b1325]/80 border border-white/[0.08] hover:border-cyan-500/40 hover:bg-[#0f1b33] hover:shadow-[0_0_25px_rgba(0,180,216,0.12)] text-left space-y-3 group transition-all"
-        >
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-[#00b4d8] group-hover:scale-105 group-hover:shadow-[0_0_15px_rgba(0,180,216,0.25)] transition-all">
-            <FolderGit2 className="w-4 h-4" />
-          </div>
-          <div className="text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">Explore Files & Architecture</div>
-          <div className="text-xs text-slate-400 leading-relaxed">
-            Browse AST symbols, dependencies, and topological import graphs across repository directories.
-          </div>
-        </Link>
-      </div>
+      )}
     </div>
   );
 }

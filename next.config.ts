@@ -14,13 +14,28 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
-        source: "/app/codebase",
-        destination: "/app/explore",
+        source: "/app/settings",
+        destination: "/settings",
+        permanent: false,
+      },
+      {
+        source: "/app/chat",
+        destination: "/app",
+        permanent: false,
+      },
+      {
+        source: "/app/explore",
+        destination: "/app",
         permanent: false,
       },
       {
         source: "/app/analysis",
-        destination: "/app/explore",
+        destination: "/app",
+        permanent: false,
+      },
+      {
+        source: "/app/codebase",
+        destination: "/app",
         permanent: false,
       },
     ];

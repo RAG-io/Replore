@@ -1,103 +1,57 @@
+"use client";
+
 import Link from "next/link";
 import { Logo } from "@/components/brand/Logo";
+import { GithubIcon } from "@/components/brand/GithubIcon";
 
 export function LandingFooter() {
   return (
-    <footer
-      className="py-16"
-      style={{
-        borderTop: "1px solid var(--color-border-default)",
-        background: "var(--color-bg-surface)",
-      }}
-    >
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
-          {/* Brand */}
-          <div className="col-span-1 md:col-span-2">
-            <Logo size="md" />
-            <p
-              className="mt-4 text-sm max-w-sm leading-relaxed"
-              style={{ color: "var(--color-text-secondary)" }}
-            >
-              Code intelligence for builders. Understand any codebase, analyze
-              issues, explore architecture, and get guided towards impactful
-              open source contributions.
+    <footer className="border-t border-[var(--border)] py-12 md:py-16 bg-[var(--bg)] text-xs text-[var(--text-muted)]">
+      <div className="max-w-[1120px] mx-auto px-6 space-y-8">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="flex flex-col gap-2">
+            <Logo size="sm" />
+            <p className="text-xs text-[var(--text-subtle)] max-w-sm">
+              Code intelligence for builders. Understand any public repository, explore structure, and chat with verified citations.
             </p>
           </div>
 
-          {/* Links */}
-          <div>
-            <h4
-              className="text-sm font-semibold mb-4"
-              style={{ color: "var(--color-text-primary)" }}
-            >
-              Product
-            </h4>
-            <div className="flex flex-col gap-3">
-              {["Features", "Pricing", "How it works", "Use cases"].map(
-                (item) => (
-                  <Link
-                    key={item}
-                    href={`#${item.toLowerCase().replace(/\s+/g, "-")}`}
-                    className="text-sm no-underline text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-                  >
-                    {item}
-                  </Link>
-                )
-              )}
-            </div>
-          </div>
-
-          <div>
-            <h4
-              className="text-sm font-semibold mb-4"
-              style={{ color: "var(--color-text-primary)" }}
-            >
-              Resources
-            </h4>
-            <div className="flex flex-col gap-3">
-              {["Documentation", "GitHub", "Changelog", "Status"].map(
-                (item) => (
-                  <Link
-                    key={item}
-                    href="#"
-                    className="text-sm no-underline text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-                  >
-                    {item}
-                  </Link>
-                )
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4"
-          style={{
-            borderTop: "1px solid var(--color-border-muted)",
-          }}
-        >
-          <p
-            className="text-xs"
-            style={{ color: "var(--color-text-muted)" }}
-          >
-            © 2026 Replore. Built for the open source community.
-          </p>
-          <div className="flex items-center gap-4">
-            <Link
-              href="#"
-              className="text-xs no-underline"
-              style={{ color: "var(--color-text-muted)" }}
-            >
+          {/* Navigation Links */}
+          <nav className="flex flex-wrap items-center gap-6 text-xs">
+            <Link href="#features" className="hover:text-[var(--text)] transition-colors no-underline">
+              Features
+            </Link>
+            <Link href="#how-it-works" className="hover:text-[var(--text)] transition-colors no-underline">
+              How it works
+            </Link>
+            <Link href="/pricing" className="hover:text-[var(--text)] transition-colors no-underline">
+              Pricing
+            </Link>
+            <Link href="/about" className="hover:text-[var(--text)] transition-colors no-underline">
+              About
+            </Link>
+            <Link href="/privacy" className="hover:text-[var(--text)] transition-colors no-underline">
               Privacy
             </Link>
-            <Link
-              href="#"
-              className="text-xs no-underline"
-              style={{ color: "var(--color-text-muted)" }}
+            <a
+              href="https://github.com/RAG-io/Replore"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 hover:text-[var(--text)] transition-colors no-underline text-[var(--text)]"
             >
-              Terms
-            </Link>
+              <GithubIcon className="w-3.5 h-3.5" />
+              <span>GitHub</span>
+            </a>
+          </nav>
+        </div>
+
+        {/* Disclaimer & Copyright */}
+        <div className="pt-6 border-t border-[var(--border)] flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[var(--text-subtle)]">
+          <div>
+            © {new Date().getFullYear()} Replore. Built for software engineers and code explorers.
+          </div>
+          <div>
+            Not affiliated with GitHub.
           </div>
         </div>
       </div>

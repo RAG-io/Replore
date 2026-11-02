@@ -29,8 +29,7 @@ export function Logo({ size = "md", showText = true, className = "" }: LogoProps
       />
       {showText && (
         <span
-          className={`font-bold tracking-tight ${dims.text}`}
-          style={{ color: "var(--color-text-primary)" }}
+          className={`font-bold tracking-tight text-[var(--text)] ${dims.text}`}
         >
           Replore
         </span>

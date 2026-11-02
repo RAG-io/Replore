@@ -1,81 +1,141 @@
-const FEATURES = [
-  {
-    icon: (
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
-      </svg>
-    ),
-    title: "Find issues",
-    description: "Detect bugs, edge cases, and improvements.",
-  },
-  {
-    icon: (
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M16 18l2-2-2-2" />
-        <path d="M8 6L6 8l2 2" />
-        <path d="m14.5 4-5 16" />
-      </svg>
-    ),
-    title: "Understand code",
-    description: "Get clear explanations for unfamiliar code.",
-  },
-  {
-    icon: (
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="3" width="18" height="18" rx="2" />
-        <path d="M3 9h18" />
-        <path d="M9 21V9" />
-      </svg>
-    ),
-    title: "Explore architecture",
-    description: "Visualize structure and dependencies.",
-  },
-  {
-    icon: (
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-      </svg>
-    ),
-    title: "Contribute faster",
-    description: "Find meaningful areas to contribute.",
-  },
-] as const;
+"use client";
+
+import { FolderGit2, MessageSquare, Network, Sparkles, Check } from "lucide-react";
 
 export function FeaturesGrid() {
   return (
-    <section id="features" className="py-24">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {FEATURES.map((feature, i) => (
-            <div
-              key={feature.title}
-              className={`card flex flex-col gap-4 animate-fade-in-up stagger-${i + 1}`}
-            >
-              <div
-                className="w-12 h-12 rounded-xl flex items-center justify-center"
-                style={{
-                  background: "var(--color-bg-chip)",
-                  color: "var(--color-brand-primary)",
-                  border: "1px solid var(--color-border-accent)",
-                }}
-              >
-                {feature.icon}
+    <section id="features" className="py-20 md:py-28 relative">
+      <div className="max-w-[1120px] mx-auto px-6">
+        {/* Section Header */}
+        <div className="text-center max-w-2xl mx-auto mb-16">
+          <span className="eyebrow-pill text-xs mb-3">Core capabilities</span>
+          <h2 className="font-display text-[clamp(28px,4vw,44px)] text-[var(--text)] tracking-tight leading-[1.15] mb-4">
+            Everything you need to navigate unfamiliar code.
+          </h2>
+          <p className="text-sm md:text-base text-[var(--text-muted)] leading-relaxed">
+            From top-level directory architecture to precise AST line citations, Replore
+            turns public repositories into navigable knowledge.
+          </p>
+        </div>
+
+        {/* Bento Grid (4 Cards) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Card 1: Explore structure */}
+          <div className="p-8 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-colors flex flex-col justify-between space-y-6">
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[var(--primary-soft)] border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary-hover)] mb-4">
+                <FolderGit2 className="w-5 h-5" />
               </div>
-              <h3
-                className="text-lg font-semibold"
-                style={{ color: "var(--color-text-primary)" }}
-              >
-                {feature.title}
-              </h3>
-              <p
-                className="text-sm leading-relaxed"
-                style={{ color: "var(--color-text-secondary)" }}
-              >
-                {feature.description}
+              <h3 className="text-lg font-bold text-[var(--text)] mb-2">Explore structure</h3>
+              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+                Instant breakdown of repository languages, directory counts, files, and package hierarchies.
               </p>
             </div>
-          ))}
+
+            {/* Tiny Visual: Language bar & directory tags */}
+            <div className="p-3.5 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-subtle)]">
+                <span>Language distribution</span>
+                <span className="text-[var(--text)]">TypeScript 88%</span>
+              </div>
+              <div className="h-1.5 rounded-full overflow-hidden flex bg-[var(--bg)] w-full">
+                <div style={{ width: "88%" }} className="bg-[var(--primary)]" />
+                <div style={{ width: "12%" }} className="bg-[#f7df1e]" />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-muted)]">
+                  packages/core (32 files)
+                </span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-muted)]">
+                  packages/cli (14 files)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Understand code */}
+          <div className="p-8 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-colors flex flex-col justify-between space-y-6">
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[var(--primary-soft)] border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary-hover)] mb-4">
+                <MessageSquare className="w-5 h-5" />
+              </div>
+              <h3 className="text-lg font-bold text-[var(--text)] mb-2">Understand code</h3>
+              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+                Natural-language Q&A backed by real source files with verified citations you can click to inspect.
+              </p>
+            </div>
+
+            {/* Tiny Visual: Verified citation chip */}
+            <div className="p-3.5 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-[var(--success)]" />
+                <span className="text-xs font-mono text-[var(--primary-hover)]">
+                  src/core/router.ts:18-42
+                </span>
+              </div>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--success)] flex items-center gap-1">
+                <Check className="w-3 h-3" />
+                AST Verified
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: See the architecture */}
+          <div className="p-8 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-colors flex flex-col justify-between space-y-6">
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[var(--primary-soft)] border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary-hover)] mb-4">
+                <Network className="w-5 h-5" />
+              </div>
+              <h3 className="text-lg font-bold text-[var(--text)] mb-2">See the architecture</h3>
+              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+                Interactive SVG dependency graph mapping internal imports, module boundaries, and relationships.
+              </p>
+            </div>
+
+            {/* Tiny Visual: Mini graph preview */}
+            <div className="p-3.5 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] flex items-center justify-around h-16">
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded-full bg-[var(--primary)] ring-4 ring-[var(--primary-soft)]" />
+                <span className="text-[11px] font-mono text-[var(--text-muted)]">api</span>
+              </div>
+              <div className="w-8 h-[1px] bg-[var(--primary)]" />
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded-full bg-[#f7df1e] ring-4 ring-[#f7df1e]/20" />
+                <span className="text-[11px] font-mono text-[var(--text-muted)]">core</span>
+              </div>
+              <div className="w-8 h-[1px] bg-[var(--border-strong)]" />
+              <div className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full bg-[var(--text-subtle)]" />
+                <span className="text-[11px] font-mono text-[var(--text-subtle)]">utils</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Free, no sign-up */}
+          <div className="p-8 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-colors flex flex-col justify-between space-y-6">
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[var(--primary-soft)] border border-[var(--primary)]/20 flex items-center justify-center text-[var(--primary-hover)] mb-4">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <h3 className="text-lg font-bold text-[var(--text)] mb-2">Free, no sign-up</h3>
+              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+                Anonymous visitor identity via secure cookie. Explore up to 3 public repos and 15 questions per day.
+              </p>
+            </div>
+
+            {/* Tiny Visual: Usage meter pills */}
+            <div className="p-3.5 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] flex items-center justify-between">
+              <span className="text-[11px] font-mono text-[var(--text-subtle)]">Daily limits</span>
+              <div className="flex gap-2">
+                <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text)]">
+                  Repos 1/3
+                </span>
+                <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text)]">
+                  Questions 3/15
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

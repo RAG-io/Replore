@@ -17,14 +17,14 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Replore — Code Intelligence for Builders",
   description:
-    "Understand any codebase. Find your next contribution. Chat with codebases, analyze issues, explore architecture, and get guided towards impactful open source contributions.",
+    "Understand any repository. Explore its structure, languages and architecture. Paste any public GitHub repo and get an overview, answers with verified citations, a file explorer and a dependency graph — free, no sign-up.",
   keywords: [
     "code intelligence",
-    "open source",
-    "github",
-    "repository analysis",
-    "contribution guide",
+    "github repository",
+    "codebase exploration",
+    "dependency graph",
     "code understanding",
+    "developer tools",
   ],
   icons: {
     icon: [
