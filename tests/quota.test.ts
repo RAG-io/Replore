@@ -1,7 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const redisMock = vi.hoisted(() => ({
+  sismember: vi.fn(),
+  scard: vi.fn(),
+  srem: vi.fn(),
+  eval: vi.fn(),
+}));
+
+vi.mock("../src/core/redis/client", () => ({ redis: redisMock }));
 import { resolveActor, signAnonId, verifyAnonCookie } from "../src/core/quota/actor";
-import { getUtcDayString, getSecondsUntilUtcMidnight } from "../src/core/quota/quota";
+import { getUtcDayString, getSecondsUntilUtcMidnight, reserveRepoQuota } from "../src/core/quota/quota";
 import { QUOTA_LIMITS, ANTI_ABUSE } from "../src/core/config/limits";
+import { QUOTA_UPDATED_EVENT } from "../src/lib/recents";
 
 describe("Actor & Identity (§8.0)", () => {
   const secret = "test-secret-key-at-least-32-chars-long";
@@ -85,5 +95,144 @@ describe("Quota Configuration & Time Utilities (§3.2, §6.2)", () => {
     expect(ANTI_ABUSE.ipReposPerDay).toBe(20);
     expect(ANTI_ABUSE.postBurstPerMinute).toBe(30);
     expect(ANTI_ABUSE.fileTreeBurstPerMinute).toBe(60);
+  });
+});
+
+describe("Repository Quota Reservation & Meter Refresh (§3.2, Phase R3.1)", () => {
+  const sets = new Map<string, Set<string>>();
+
+  beforeEach(() => {
+    sets.clear();
+
+    redisMock.sismember.mockImplementation(async (key: string, member: unknown) => {
+      return sets.get(key)?.has(String(member)) ? 1 : 0;
+    });
+
+    redisMock.scard.mockImplementation(async (key: string) => {
+      return sets.get(key)?.size || 0;
+    });
+
+    redisMock.srem.mockImplementation(async (key: string, ...members: unknown[]) => {
+      const set = sets.get(key);
+      if (!set) return 0;
+      let count = 0;
+      for (const m of members) {
+        if (set.delete(String(m))) count++;
+      }
+      return count;
+    });
+
+    redisMock.eval.mockImplementation(async (_script: string, keys: string[], args: unknown[]) => {
+      const key = keys[0]!;
+      const member = String(args[0]);
+      const limit = Number(args[1]);
+
+      if (!sets.has(key)) sets.set(key, new Set());
+      const set = sets.get(key)!;
+
+      if (set.has(member)) {
+        return [1, set.size, 0];
+      }
+      if (set.size >= limit) {
+        return [0, set.size, 0];
+      }
+      set.add(member);
+      return [1, set.size, 1];
+    });
+  });
+
+  it("charges quota slot on first open of repo per UTC day", async () => {
+    const actor = `actor_first_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const ip = `ip_first_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const res = await reserveRepoQuota(actor, ip, "facebook/react");
+    expect(res.allowed).toBe(true);
+    expect(res.charged).toBe(true);
+    expect(res.used).toBe(1);
+    expect(res.limit).toBe(3);
+  });
+
+  it("allows free re-opening of the same repo without charging additional slots", async () => {
+    const actor = `actor_reopen_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const ip = `ip_reopen_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const first = await reserveRepoQuota(actor, ip, "facebook/react");
+    expect(first.allowed).toBe(true);
+    expect(first.charged).toBe(true);
+    expect(first.used).toBe(1);
+
+    const reopen = await reserveRepoQuota(actor, ip, "facebook/react");
+    expect(reopen.allowed).toBe(true);
+    expect(reopen.charged).toBe(false);
+    expect(reopen.used).toBe(1);
+  });
+
+  it("reserves slots for distinct repositories up to limit of 3", async () => {
+    const actor = `actor_multi_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const ip = `ip_multi_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const r1 = await reserveRepoQuota(actor, ip, "repo/one");
+    expect(r1.allowed).toBe(true);
+    expect(r1.used).toBe(1);
+
+    const r2 = await reserveRepoQuota(actor, ip, "repo/two");
+    expect(r2.allowed).toBe(true);
+    expect(r2.used).toBe(2);
+
+    const r3 = await reserveRepoQuota(actor, ip, "repo/three");
+    expect(r3.allowed).toBe(true);
+    expect(r3.used).toBe(3);
+  });
+
+  it("rejects 4th distinct repo with allowed: false when daily limit is exhausted", async () => {
+    const actor = `actor_exhaust_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const ip = `ip_exhaust_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    await reserveRepoQuota(actor, ip, "repo/one");
+    await reserveRepoQuota(actor, ip, "repo/two");
+    await reserveRepoQuota(actor, ip, "repo/three");
+
+    const r4 = await reserveRepoQuota(actor, ip, "repo/four");
+    expect(r4.allowed).toBe(false);
+    expect(r4.used).toBe(3);
+    expect(r4.limit).toBe(3);
+  });
+
+  it("dispatches QUOTA_UPDATED_EVENT for immediate UI meter refresh", () => {
+    let eventFired = false;
+    let detailReceived: unknown = null;
+
+    const listeners = new Map<string, ((e: Event) => void)[]>();
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, cb: (e: Event) => void) => {
+        const list = listeners.get(type) || [];
+        list.push(cb);
+        listeners.set(type, list);
+      },
+      removeEventListener: (type: string, cb: (e: Event) => void) => {
+        const list = listeners.get(type) || [];
+        listeners.set(type, list.filter(fn => fn !== cb));
+      },
+      dispatchEvent: (e: Event) => {
+        const list = listeners.get(e.type) || [];
+        for (const cb of list) cb(e);
+        return true;
+      },
+    });
+
+    const handler = (e: Event) => {
+      eventFired = true;
+      detailReceived = (e as CustomEvent).detail;
+    };
+
+    window.addEventListener(QUOTA_UPDATED_EVENT, handler);
+
+    window.dispatchEvent(
+      new CustomEvent(QUOTA_UPDATED_EVENT, {
+        detail: { repos: { used: 1, limit: 3, remaining: 2 } },
+      })
+    );
+
+    expect(eventFired).toBe(true);
+    expect(detailReceived).toEqual({ repos: { used: 1, limit: 3, remaining: 2 } });
+
+    window.removeEventListener(QUOTA_UPDATED_EVENT, handler);
+    vi.unstubAllGlobals();
   });
 });

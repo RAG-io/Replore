@@ -48,19 +48,20 @@ export function HeroSection() {
           </span>
         </div>
 
-        {/* H1 Heading */}
-        <h1 className="font-display text-[clamp(40px,6.5vw,80px)] text-[var(--text)] tracking-tight leading-[1.05] max-w-4xl mx-auto mb-6">
-          Understand any repository.
-          <br />
-          <span className="text-gradient-hero">
+        {/* Headline (H1 line 1 <= 2 lines, H2 line 2 soft gradient, <= 4 lines total §13.2) */}
+        <h1 className="max-w-4xl mx-auto mb-6">
+          <span className="block font-display text-[clamp(44px,7vw,84px)] text-[var(--text)] font-bold tracking-tight leading-[1.05]">
+            Understand any repository.
+          </span>
+          <span className="block font-display text-[clamp(24px,3.5vw,40px)] text-gradient-hero font-bold tracking-tight leading-[1.15] mt-3">
             Explore its structure, languages and architecture.
           </span>
         </h1>
 
         {/* Muted Paragraph */}
         <p className="text-base md:text-lg text-[var(--text-muted)] max-w-2xl mx-auto leading-relaxed mb-10">
-          Paste any public GitHub repo and get an overview, answers with verified
-          citations, a file explorer and a dependency graph — free, no sign-up.
+          Paste any public GitHub repo and get an overview, answers with citations checked
+          against source lines read, a file explorer and a dependency graph — free, no sign-up.
         </p>
 
         {/* Primary Control: Large Pill Repo Input */}

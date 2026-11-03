@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 
 const LIMITS = [
   { name: "Public Repositories", limit: "3 per UTC day", note: "Opening a repo indexes structure and symbols; re-opening cached repos is free" },
-  { name: "Chat Questions", limit: "15 per UTC day", note: "Codebase Q&A with AST-verified line citations" },
+  { name: "Chat Questions", limit: "15 per UTC day", note: "Codebase Q&A with citations checked against source lines read" },
   { name: "AI Extras", limit: "6 per UTC day", note: "Deep architectural explanations and structured summaries" },
   { name: "Digests", limit: "10 per UTC day", note: "ASCII tree and token-budget source digests" },
   { name: "Cache Writes", limit: "10 MB per UTC day", note: "Fast on-demand file and syntax highlight cache" },
@@ -48,11 +48,11 @@ export default function PricingPage() {
             </p>
           </div>
 
-          {/* Single Free Tier Card */}
+          {/* Free for everyone */}
           <div className="max-w-xl mx-auto p-8 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] shadow-xl space-y-6 mb-16">
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-6">
               <div>
-                <h2 className="text-xl font-bold text-[var(--text)]">Free Community Tier</h2>
+                <h2 className="text-xl font-bold text-[var(--text)]">Free for everyone</h2>
                 <p className="text-xs text-[var(--text-muted)] mt-1">
                   Instant exploration of any public GitHub repository
                 </p>

@@ -73,7 +73,7 @@ export default function DirectoryHubPage() {
           Explore any repository.
         </h1>
         <p className="text-sm md:text-base text-[var(--text-muted)] leading-relaxed">
-          Enter any public GitHub repository to index structure, inspect files, and chat with verified AST citations.
+          Enter any public GitHub repository to index structure, inspect files, and chat with citations checked against the source lines read.
         </p>
       </div>
 

@@ -13,7 +13,7 @@ export function FeaturesGrid() {
             Everything you need to navigate unfamiliar code.
           </h2>
           <p className="text-sm md:text-base text-[var(--text-muted)] leading-relaxed">
-            From top-level directory architecture to precise AST line citations, Replore
+            From top-level directory architecture to citations checked against the source lines read, Replore
             turns public repositories into navigable knowledge.
           </p>
         </div>
@@ -75,7 +75,7 @@ export function FeaturesGrid() {
               </div>
               <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--success)] flex items-center gap-1">
                 <Check className="w-3 h-3" />
-                AST Verified
+                Source-line checked
               </span>
             </div>
           </div>

@@ -261,7 +261,7 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
               Chat with your codebase
             </h1>
             <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-md mx-auto">
-              Ask questions about <span className="font-mono text-[var(--text)]">{owner}/{repo}</span> and get answers with verified AST citations.
+                  Ask questions about <span className="font-mono text-[var(--text)]">{owner}/{repo}</span> and get answers with citations checked against the source lines read.
             </p>
           </div>
         )}
@@ -489,9 +489,9 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
           </div>
 
           <div className="flex-1 p-3.5 rounded-[var(--radius-sm)] bg-[var(--bg-card)] border border-[var(--border)] overflow-y-auto font-mono text-xs text-[var(--text)]">
-            <div className="text-[var(--primary)] font-semibold mb-2">Verified AST Citation:</div>
+            <div className="text-[var(--primary)] font-semibold mb-2">Source-line checked citation:</div>
             <div className="text-[var(--text-muted)] text-[11px] leading-relaxed">
-              Lines {selectedCitation.start} to {selectedCitation.end} in <code className="text-[var(--text)]">{selectedCitation.path}</code> were retrieved from repository context and verified against the parsed abstract syntax tree.
+              Lines {selectedCitation.start} to {selectedCitation.end} in <code className="text-[var(--text)]">{selectedCitation.path}</code> were retrieved from repository context and checked against the source lines read.
             </div>
           </div>
 

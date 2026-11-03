@@ -12,7 +12,7 @@ export function LandingFooter() {
           <div className="flex flex-col gap-2">
             <Logo size="sm" />
             <p className="text-xs text-[var(--text-subtle)] max-w-sm">
-              Code intelligence for builders. Understand any public repository, explore structure, and chat with verified citations.
+              Code intelligence for builders. Understand any public repository, explore structure, and chat with source-line checked citations.
             </p>
           </div>
 

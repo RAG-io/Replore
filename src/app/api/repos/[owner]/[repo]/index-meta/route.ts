@@ -21,6 +21,10 @@ export async function GET(
   const [row] = await db
     .select({
       commitSha: repoIndex.commitSha,
+      fileCount: repoIndex.fileCount,
+      dirCount: repoIndex.dirCount,
+      sourceBytes: repoIndex.sourceBytes,
+      tree: repoIndex.tree,
       stats: repoIndex.stats,
       workspacePackages: repoIndex.workspacePackages,
       languages: repoIndex.languages,
@@ -44,9 +48,32 @@ export async function GET(
     );
   }
 
+  // Calculate total directories and source size from tree
+  let totalDirectories = row.dirCount;
+  let sourceBytes = row.sourceBytes;
+
+  if (Array.isArray(row.tree)) {
+    const dirSet = new Set<string>();
+    let bytesSum = 0;
+    for (const file of row.tree as { path: string; size?: number }[]) {
+      bytesSum += (file.size || 0);
+      const parts = file.path.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        dirSet.add(parts.slice(0, i).join("/"));
+      }
+    }
+    if (dirSet.size > 0) totalDirectories = dirSet.size;
+    if (bytesSum > 0) sourceBytes = bytesSum;
+  }
+
   return NextResponse.json({
     commitSha: row.commitSha,
-    stats: row.stats,
+    stats: {
+      fileCount: row.fileCount,
+      dirCount: totalDirectories,
+      sizeBytes: sourceBytes,
+      ...((row.stats as Record<string, unknown>) || {}),
+    },
     workspacePackages: (row.workspacePackages as Record<string, string>) ?? {},
     languages: row.languages ?? [],
     structure: row.structure ?? [],

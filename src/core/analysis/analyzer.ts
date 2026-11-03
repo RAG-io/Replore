@@ -123,6 +123,15 @@ export async function analyzeRepository(
   // 6. Architecture import graph topology & edges
   const graph = buildArchitectureGraph(index.tree, index.parsedFiles);
 
+  if (graph.edges.length === 0) {
+    console.info(
+      `[analysis/graph] ${owner}/${repo}: Graph generated with ${graph.nodes.length} nodes and 0 edges. ` +
+      `Reason: Directory bucketing grouped files under top-level folders ('${graph.nodes.map((n) => n.id).join("', '")}') ` +
+      `where relative imports remain within the same bucket and cross-workspace bare specifiers (monorepos) ` +
+      `are treated as external. Phase 4 resolver will map workspace packages and tsconfig paths to cross-package edges.`
+    );
+  }
+
   // Extract directory edges lookup for legacy/compatibility
   const directoryEdges: Record<string, Record<string, number>> = {};
   for (const edge of graph.edges) {

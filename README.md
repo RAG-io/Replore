@@ -1,6 +1,6 @@
 # Replore — Code Intelligence for Builders
 
-> Understand any codebase. Find your next contribution.
+> Understand any repository. Explore its structure, languages and architecture — and ask questions you can verify.
 
 Replore is a free-tier-first web application designed to help developers—especially beginners who have never contributed to open source—chat with any public GitHub repository, browse and understand its existing issues with AI guidance, and follow step-by-step contribution plans.
 

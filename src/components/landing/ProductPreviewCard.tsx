@@ -166,19 +166,17 @@ export function ProductPreviewCard() {
 
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                   React&apos;s scheduler assigns priority levels using execution lanes defined in{" "}
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary)]/30 text-[var(--primary-hover)] font-mono text-[11px] mx-0.5">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary)]/30 text-[var(--primary-hover)] font-mono text-[11px]">
                     packages/react-reconciler/src/ReactFiberLane.js:24-58
-                  </span>
-                  . The internal work loop schedules callbacks via a min-heap task queue and yields execution to the host browser when the per-frame deadline expires{" "}
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary)]/30 text-[var(--primary-hover)] font-mono text-[11px] mx-0.5">
+                  </span>. The internal work loop schedules callbacks via a min-heap task queue and yields execution to the host browser when the per-frame deadline expires{" "}
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary)]/30 text-[var(--primary-hover)] font-mono text-[11px]">
                     packages/scheduler/src/forks/Scheduler.js:142-180
-                  </span>
-                  .
+                  </span>.
                 </p>
 
                 {/* Citation Drawer Preview Chip */}
                 <div className="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border)] text-[11px] font-mono text-[var(--text-subtle)] flex items-center justify-between">
-                  <span>2 sources verified against AST</span>
+                  <span>2 sources checked against source lines</span>
                   <span className="text-[var(--primary)] hover:underline flex items-center gap-1">
                     View in drawer <ExternalLink className="w-3 h-3" />
                   </span>

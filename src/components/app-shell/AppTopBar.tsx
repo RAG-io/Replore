@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/brand/Logo";
 import { repoPath, RepoTab } from "@/lib/repo-params";
-import { getRecents, clearRecents, RecentRepo, RECENTS_UPDATED_EVENT } from "@/lib/recents";
+import { getRecents, clearRecents, RecentRepo, RECENTS_UPDATED_EVENT, QUOTA_UPDATED_EVENT } from "@/lib/recents";
 import {
   loadChatSessions,
   clearAllSessions,
@@ -122,14 +122,25 @@ export function AppTopBar({
       }
     });
 
+    const handleQuotaUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<QuotaData | undefined>;
+      if (customEvent.detail && customEvent.detail.repos) {
+        setQuota(customEvent.detail);
+      } else {
+        void refreshQuota();
+      }
+    };
+
     window.addEventListener(RECENTS_UPDATED_EVENT, updateLists);
     window.addEventListener(CHAT_UPDATED_EVENT, updateLists);
+    window.addEventListener(QUOTA_UPDATED_EVENT, handleQuotaUpdated);
     return () => {
       ignore = true;
       window.removeEventListener(RECENTS_UPDATED_EVENT, updateLists);
       window.removeEventListener(CHAT_UPDATED_EVENT, updateLists);
+      window.removeEventListener(QUOTA_UPDATED_EVENT, handleQuotaUpdated);
     };
-  }, []);
+  }, [refreshQuota]);
 
   // Close popovers on click outside or Escape
   useEffect(() => {

@@ -7,6 +7,7 @@ export interface RecentRepo {
 const STORAGE_KEY = "replore:recents";
 const MAX_RECENTS = 12;
 export const RECENTS_UPDATED_EVENT = "replore:recents-updated";
+export const QUOTA_UPDATED_EVENT = "replore:quota-updated";
 
 /**
  * Safely retrieves recent repositories from localStorage.

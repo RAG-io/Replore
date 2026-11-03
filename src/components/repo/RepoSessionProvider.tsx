@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from "react";
-import { addRecent } from "@/lib/recents";
+import { addRecent, QUOTA_UPDATED_EVENT } from "@/lib/recents";
 import { Clock, X } from "lucide-react";
 import Link from "next/link";
 
@@ -100,6 +100,9 @@ export function RepoSessionProvider({
         setStatus("failed");
         if (code === "QUOTA_REPOS_EXHAUSTED") {
           setShowQuotaModal(true);
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent(QUOTA_UPDATED_EVENT));
+          }
         }
         return;
       }
@@ -112,6 +115,13 @@ export function RepoSessionProvider({
 
       // Save to recently viewed list
       addRecent(owner, repo);
+
+      // Refresh quota meter immediately after reserving repo slot
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent(QUOTA_UPDATED_EVENT, { detail: data.quota })
+        );
+      }
     } catch (err: unknown) {
       const rawMessage = (err as Error).message || "Network error while opening repository";
       const code = "NETWORK_ERROR";

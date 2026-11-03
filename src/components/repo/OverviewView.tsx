@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRepoSession } from "@/components/repo/RepoSessionProvider";
@@ -13,14 +13,114 @@ import {
   Layers,
   ExternalLink,
   ChevronRight,
+  ChevronDown,
   Package,
   AlertTriangle,
   RotateCw,
   GitBranch,
   Scale,
   Calendar,
+  Wrench,
+  HelpCircle,
 } from "lucide-react";
 import type { RepoAnalysisResult } from "@/core/analysis/types";
+
+// GitHub linguist language colors
+const GITHUB_LANGUAGE_COLORS: Record<string, string> = {
+  JavaScript: "#f1e05a",
+  TypeScript: "#3178c6",
+  Python: "#3572A5",
+  HTML: "#e34c26",
+  CSS: "#563d7c",
+  Rust: "#dea584",
+  Go: "#00ADD8",
+  "C++": "#f34b7d",
+  C: "#555555",
+  "C#": "#178600",
+  Java: "#b07219",
+  PHP: "#4F5D95",
+  Ruby: "#701516",
+  Swift: "#F05138",
+  Kotlin: "#A97BFF",
+  Dart: "#00B4AB",
+  Shell: "#89e051",
+  Bash: "#89e051",
+  Markdown: "#083fa1",
+  JSON: "#292929",
+  YAML: "#cb171e",
+  Vue: "#41b883",
+  Svelte: "#ff3e00",
+  Lua: "#000080",
+  GraphQL: "#e10098",
+  Dockerfile: "#384d54",
+  SCSS: "#c6538c",
+  SQL: "#e38c00",
+  Makefile: "#427819",
+  Zig: "#ec915c",
+};
+
+function getLanguageColor(lang: string): string {
+  if (GITHUB_LANGUAGE_COLORS[lang]) {
+    return GITHUB_LANGUAGE_COLORS[lang];
+  }
+  let hash = 0;
+  for (let i = 0; i < lang.length; i++) {
+    hash = lang.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const hue = Math.abs(hash % 360);
+  return `hsl(${hue}, 65%, 55%)`;
+}
+
+// Largest Remainder Method: ensures percentages sum to exactly 100%
+function computeExactPercentages(items: { name: string; bytes: number }[]): { name: string; bytes: number; percentage: number }[] {
+  if (items.length === 0) return [];
+  const total = items.reduce((sum, item) => sum + (item.bytes || 0), 0);
+  if (total <= 0) return items.map(item => ({ ...item, percentage: 0 }));
+
+  const withFloors = items.map((item, idx) => {
+    const raw = ((item.bytes || 0) / total) * 100;
+    return {
+      index: idx,
+      item,
+      floor: Math.floor(raw),
+      remainder: raw - Math.floor(raw),
+    };
+  });
+
+  const allocated = withFloors.reduce((sum, x) => sum + x.floor, 0);
+  const needed = 100 - allocated;
+
+  withFloors.sort((a, b) => b.remainder - a.remainder);
+  for (let i = 0; i < needed && i < withFloors.length; i++) {
+    const target = withFloors[i];
+    if (target) {
+      target.floor += 1;
+    }
+  }
+
+  withFloors.sort((a, b) => a.index - b.index);
+
+  return withFloors.map(x => ({
+    name: x.item.name,
+    bytes: x.item.bytes,
+    percentage: x.floor,
+  }));
+}
+
+const isConfigOrToolingDir = (dir: string): boolean => {
+  const lower = dir.toLowerCase();
+  return (
+    lower.startsWith(".") ||
+    lower === "config" ||
+    lower === "scripts" ||
+    lower === "tools" ||
+    lower === "tooling" ||
+    lower === "build" ||
+    lower === "ci" ||
+    lower === "tasks" ||
+    lower === ".github"
+  );
+};
 
 interface IndexMeta {
   stats?: {
@@ -83,6 +183,8 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
     };
   }, [owner, repo, session.status]);
 
+  const [configOpen, setConfigOpen] = useState(false);
+
   // Merge facts from analysis and indexMeta
   const stars = analysis?.stars ?? 0;
   const forks = analysis?.forks ?? 0;
@@ -98,26 +200,30 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
   const dirCount =
     indexMeta?.stats?.dirCount ??
     (analysis?.structure?.length ? analysis.structure.length : 0);
-  const sizeMb = indexMeta?.stats?.sizeBytes
-    ? (indexMeta.stats.sizeBytes / (1024 * 1024)).toFixed(1)
-    : analysis?.sizeKb
-    ? (analysis.sizeKb / 1024).toFixed(1)
-    : "—";
 
-  // Languages breakdown
-  const rawLanguages = indexMeta?.languages?.length
-    ? indexMeta.languages
-    : analysis?.languages ?? [];
-  const totalBytes = rawLanguages.reduce((sum, l) => sum + (l.bytes || 0), 0) || 1;
-  const languages = rawLanguages.map((l) => ({
-    name: l.name,
-    bytes: l.bytes,
-    percentage: Math.round(((l.bytes || 0) / totalBytes) * 100) || 1,
-  }));
+  // Source size from tree vs GitHub repo size including history (tooltip)
+  const sourceSizeMb = indexMeta?.stats?.sizeBytes
+    ? (indexMeta.stats.sizeBytes / (1024 * 1024)).toFixed(1)
+    : undefined;
+  const githubSizeMb = analysis?.sizeKb
+    ? (analysis.sizeKb / 1024).toFixed(1)
+    : undefined;
+  const displaySize = sourceSizeMb ? `${sourceSizeMb} MB` : (githubSizeMb ? `${githubSizeMb} MB` : "—");
+  const githubHistoryTooltip = githubSizeMb
+    ? `Repository size on GitHub (incl. history): ${githubSizeMb} MB`
+    : "Source size of repository tree";
+
+  // Languages breakdown: GitHub-linguist colors and exact 100% sum
+  const languages = useMemo(() => {
+    const raw = indexMeta?.languages?.length
+      ? indexMeta.languages
+      : analysis?.languages ?? [];
+    return computeExactPercentages(raw);
+  }, [indexMeta, analysis]);
 
   // Structure directories
-  const structureRows =
-    indexMeta?.structure && indexMeta.structure.length > 0
+  const structureRows = useMemo(() => {
+    return indexMeta?.structure && indexMeta.structure.length > 0
       ? indexMeta.structure
       : analysis?.structure && analysis.structure.length > 0
       ? analysis.structure.map((s) => ({
@@ -126,6 +232,29 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           fileCount: undefined,
         }))
       : [];
+  }, [indexMeta, analysis]);
+
+  // Partition into standard and config/tooling, sorted by file/module count descending
+  const { standardDirs, configDirs, totalConfigCount } = useMemo(() => {
+    const standard: typeof structureRows = [];
+    const config: typeof structureRows = [];
+
+    for (const row of structureRows) {
+      if (isConfigOrToolingDir(row.directory)) {
+        config.push(row);
+      } else {
+        standard.push(row);
+      }
+    }
+
+    const getCount = (r: (typeof structureRows)[0]) => r.fileCount ?? r.moduleCount ?? 0;
+    standard.sort((a, b) => getCount(b) - getCount(a));
+    config.sort((a, b) => getCount(b) - getCount(a));
+
+    const totalConfig = config.reduce((sum, r) => sum + getCount(r), 0);
+
+    return { standardDirs: standard, configDirs: config, totalConfigCount: totalConfig };
+  }, [structureRows]);
 
   // Monorepo workspace packages
   const workspacePackages = indexMeta?.workspacePackages
@@ -239,16 +368,22 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           { label: "Stars", value: stars.toLocaleString(), icon: Star },
           { label: "Forks", value: forks.toLocaleString(), icon: GitFork },
           { label: "Files", value: fileCount ? fileCount.toLocaleString() : "—", icon: FileCode2 },
-          { label: "Directories", value: dirCount ? dirCount.toLocaleString() : "—", icon: Folder },
-          { label: "Size", value: sizeMb ? `${sizeMb} MB` : "—", icon: Layers },
+          { label: "Directories", value: dirCount ? dirCount.toLocaleString() : "—", icon: Folder, tooltip: "Total directories in repository tree" },
+          { label: "Source size", value: displaySize, icon: Layers, tooltip: githubHistoryTooltip },
         ].map((card) => (
           <div
             key={card.label}
-            className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-2"
+            className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-2 group relative"
+            title={card.tooltip}
           >
-            <div className="flex items-center gap-2 text-xs text-[var(--text-subtle)]">
-              <card.icon className="w-3.5 h-3.5 text-[var(--primary)]" />
-              <span>{card.label}</span>
+            <div className="flex items-center justify-between text-xs text-[var(--text-subtle)]">
+              <div className="flex items-center gap-2">
+                <card.icon className="w-3.5 h-3.5 text-[var(--primary)]" />
+                <span>{card.label}</span>
+              </div>
+              {card.tooltip && (
+                <HelpCircle className="w-3 h-3 text-[var(--text-subtle)] opacity-40 group-hover:opacity-100 transition-opacity" />
+              )}
             </div>
             <div className="text-xl font-bold font-mono text-[var(--text)]">
               {card.value}
@@ -257,7 +392,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
         ))}
       </div>
 
-      {/* Languages Section */}
+      {/* Languages Section: GitHub-linguist colors with name next to color and percentages summing to 100% */}
       {languages.length > 0 && (
         <div className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
           <div className="flex items-center justify-between">
@@ -269,33 +404,33 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
           {/* Stacked bar */}
           <div className="h-2 rounded-[var(--radius-pill)] overflow-hidden flex bg-[var(--bg-elevated)] w-full">
-            {languages.map((l, i) => (
+            {languages.map((l) => (
               <div
                 key={l.name}
                 style={{
                   width: `${l.percentage}%`,
-                  backgroundColor: i === 0 ? "var(--primary)" : i === 1 ? "#f7df1e" : i === 2 ? "#3776ab" : "var(--text-subtle)",
+                  backgroundColor: getLanguageColor(l.name),
                 }}
                 title={`${l.name}: ${l.percentage}%`}
               />
             ))}
           </div>
 
-          {/* Table */}
+          {/* Table / Grid: name printed next to each colour */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-2">
-            {languages.map((l, i) => (
+            {languages.map((l) => (
               <div
                 key={l.name}
                 className="flex items-center justify-between p-2 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] text-xs font-mono"
               >
                 <div className="flex items-center gap-2 truncate">
                   <span
-                    className="w-2 h-2 rounded-full shrink-0"
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{
-                      backgroundColor: i === 0 ? "var(--primary)" : i === 1 ? "#f7df1e" : i === 2 ? "#3776ab" : "var(--text-subtle)",
+                      backgroundColor: getLanguageColor(l.name),
                     }}
                   />
-                  <span className="text-[var(--text)] truncate">{l.name}</span>
+                  <span className="text-[var(--text)] truncate font-medium">{l.name}</span>
                 </div>
                 <span className="text-[var(--text-subtle)] shrink-0 ml-2">
                   {l.percentage}%
@@ -306,8 +441,8 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
         </div>
       )}
 
-      {/* Code Structure Card */}
-      {structureRows.length > 0 && (
+      {/* Code Structure Card: Sorted by count descending, Config & Tooling collapsed row, proper pluralization */}
+      {(standardDirs.length > 0 || configDirs.length > 0) && (
         <div className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -326,33 +461,102 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           </div>
 
           <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[var(--radius-sm)] overflow-hidden">
-            {structureRows.slice(0, 15).map((row) => (
-              <button
-                key={row.directory}
-                type="button"
-                onClick={() => {
-                  router.push(repoPath(owner, repo, "files", { path: row.directory }));
-                }}
-                className="w-full flex items-center justify-between p-3.5 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group"
-              >
-                <div className="flex items-center gap-3 truncate">
-                  <Folder className="w-4 h-4 text-[var(--primary)] shrink-0" />
-                  <span className="font-mono text-[var(--text)] font-medium truncate group-hover:text-[var(--primary-hover)] transition-colors">
-                    {row.directory}
-                  </span>
-                </div>
+            {/* Standard source directories (sorted descending by file/module count) */}
+            {standardDirs.map((row) => {
+              const count = row.fileCount ?? row.moduleCount ?? 0;
+              const countLabel = row.fileCount !== undefined
+                ? `${count.toLocaleString()} ${count === 1 ? "file" : "files"}`
+                : `${count.toLocaleString()} ${count === 1 ? "module" : "modules"}`;
 
-                <div className="flex items-center gap-3 text-xs font-mono text-[var(--text-subtle)] shrink-0 ml-4">
-                  {row.moduleCount !== undefined && (
-                    <span>{row.moduleCount} modules</span>
-                  )}
-                  {row.fileCount !== undefined && (
-                    <span>{row.fileCount} files</span>
-                  )}
-                  <ChevronRight className="w-3.5 h-3.5 group-hover:text-[var(--text)] group-hover:translate-x-0.5 transition-all" />
-                </div>
-              </button>
-            ))}
+              return (
+                <button
+                  key={row.directory}
+                  type="button"
+                  onClick={() => {
+                    router.push(repoPath(owner, repo, "files", { path: row.directory }));
+                  }}
+                  className="w-full flex items-center justify-between p-3.5 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3 truncate">
+                    <Folder className="w-4 h-4 text-[var(--primary)] shrink-0" />
+                    <span className="font-mono text-[var(--text)] font-medium truncate group-hover:text-[var(--primary-hover)] transition-colors">
+                      {row.directory}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs font-mono text-[var(--text-subtle)] shrink-0 ml-4">
+                    <span>{countLabel}</span>
+                    <ChevronRight className="w-3.5 h-3.5 group-hover:text-[var(--text)] group-hover:translate-x-0.5 transition-all" />
+                  </div>
+                </button>
+              );
+            })}
+
+            {/* Collapsed "Config & tooling" row grouping dot-directories and config/tooling */}
+            {configDirs.length > 0 && (
+              <div className="border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setConfigOpen((prev) => !prev)}
+                  className="w-full flex items-center justify-between p-3.5 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group bg-[var(--bg-elevated)]/40"
+                  aria-expanded={configOpen}
+                >
+                  <div className="flex items-center gap-3 truncate">
+                    <Wrench className="w-4 h-4 text-[var(--text-subtle)] shrink-0" />
+                    <span className="font-mono text-[var(--text-muted)] font-medium truncate group-hover:text-[var(--text)] transition-colors">
+                      Config &amp; tooling
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-subtle)]">
+                      {configDirs.length} {configDirs.length === 1 ? "dir" : "dirs"}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs font-mono text-[var(--text-subtle)] shrink-0 ml-4">
+                    <span>
+                      {totalConfigCount.toLocaleString()} {totalConfigCount === 1 ? "file" : "files"}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-[var(--text-subtle)] group-hover:text-[var(--text)] transition-transform duration-200 ${
+                        configOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {configOpen && (
+                  <div className="pl-6 divide-y divide-[var(--border)] bg-[var(--bg-elevated)]/20">
+                    {configDirs.map((row) => {
+                      const count = row.fileCount ?? row.moduleCount ?? 0;
+                      const countLabel = row.fileCount !== undefined
+                        ? `${count.toLocaleString()} ${count === 1 ? "file" : "files"}`
+                        : `${count.toLocaleString()} ${count === 1 ? "module" : "modules"}`;
+
+                      return (
+                        <button
+                          key={row.directory}
+                          type="button"
+                          onClick={() => {
+                            router.push(repoPath(owner, repo, "files", { path: row.directory }));
+                          }}
+                          className="w-full flex items-center justify-between p-3 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group"
+                        >
+                          <div className="flex items-center gap-2.5 truncate">
+                            <Folder className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
+                            <span className="font-mono text-[var(--text-muted)] truncate group-hover:text-[var(--primary-hover)] transition-colors">
+                              {row.directory}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5 text-xs font-mono text-[var(--text-subtle)] shrink-0 ml-4">
+                            <span>{countLabel}</span>
+                            <ChevronRight className="w-3.5 h-3.5 group-hover:text-[var(--text)] group-hover:translate-x-0.5 transition-all" />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

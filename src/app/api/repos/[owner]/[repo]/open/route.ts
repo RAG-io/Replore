@@ -50,6 +50,8 @@ export async function POST(
     const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch);
     const index = await getOrBuildRepoIndex(owner, repo, commitSha);
 
+    const usage = await getActorQuotaUsage(actor.id);
+
     const response = NextResponse.json({
       status: "ready",
       owner,
@@ -59,6 +61,7 @@ export async function POST(
       fileCount: index.tree.length,
       languages: index.languages,
       structure: index.structure,
+      quota: usage,
     });
 
     if (actor.cookieToSet) {

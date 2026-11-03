@@ -18,7 +18,7 @@ const STEPS = [
   {
     number: "03",
     title: "Explore, visualize & ask",
-    description: "Review repository facts, browse files with deep links, inspect dependency graphs, and chat with verified citations.",
+    description: "Review repository facts, browse files with deep links, inspect dependency graphs, and chat with citations checked against source lines read.",
     icon: ArrowUpRight,
   },
 ] as const;
