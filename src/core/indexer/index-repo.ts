@@ -2,7 +2,9 @@ import { getRepoTree, TreeFileEntry } from "../github/tree";
 import { streamRepoTarball } from "../github/archive";
 import { shouldIgnorePath } from "./filters";
 import { parseSourceFile, ParsedFileResult } from "./parser";
-import { getLanguageForPath, detectLanguagesFromTree } from "./languages";
+import { getLanguageForPath, detectLanguageName, detectLanguagesFromTree } from "./languages";
+import { countPhysicalLines } from "./loc";
+import { collectWorkspacePackages, type WorkspacePackageInput } from "./workspace-packages";
 import { db } from "../db/client";
 import { repoIndex } from "../db/schema";
 import { eq, and } from "drizzle-orm";
@@ -15,7 +17,11 @@ export interface RepoIndex {
   parsedFiles: ParsedFileResult[];
   metaFiles: Record<string, string>;
   languages: Record<string, number>;
-  structure: { directory: string; moduleCount: number }[];
+  loc: Record<string, number>;
+  totalLines: number;
+  dirCount: number;
+  sourceBytes: number;
+  structure: { directory: string; fileCount: number; moduleCount: number; dominantLanguage: string | null }[];
   fileMap: Map<string, ParsedFileResult>;
   workspacePackages?: Record<string, string>;
   createdAt: number;
@@ -77,7 +83,11 @@ export async function getOrBuildRepoIndex(
         parsedFiles,
         metaFiles: (row.metaFiles as Record<string, string>) || {},
         languages: (row.languages as Record<string, number>) || {},
-        structure: (row.structure as { directory: string; moduleCount: number }[]) || [],
+        loc: (row.loc as Record<string, number>) || {},
+        totalLines: row.totalLines ?? 0,
+        dirCount: row.dirCount,
+        sourceBytes: row.sourceBytes,
+        structure: (row.structure as RepoIndex["structure"]) || [],
         workspacePackages: (row.workspacePackages as Record<string, string>) || {},
         fileMap,
         createdAt: row.createdAt ? new Date(row.createdAt).getTime() : Date.now(),
@@ -117,6 +127,9 @@ export async function getOrBuildRepoIndex(
   const parsedFiles: ParsedFileResult[] = [];
   const fileMap = new Map<string, ParsedFileResult>();
   const workspacePackages: Record<string, string> = {};
+  const workspaceManifestInputs: WorkspacePackageInput[] = [];
+  const loc: Record<string, number> = {};
+  let totalLines = 0;
 
   let parsedCount = 0;
   const maxParsedTotal = 120;
@@ -132,15 +145,17 @@ export async function getOrBuildRepoIndex(
 
       // Check for workspace package names in package.json
       if (file.path.endsWith("package.json") && file.content.length <= 64 * 1024) {
-        try {
-          const pkg = JSON.parse(file.content);
-          if (pkg.name && typeof pkg.name === "string") {
-            const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
-            workspacePackages[pkg.name] = dir;
-          }
-        } catch {
-          // Ignore invalid JSON in non-essential manifests
-        }
+        workspaceManifestInputs.push({ path: file.path, content: file.content });
+      }
+
+      // The archive reader has already excluded binary, ignored, and oversized
+      // files. Count physical lines for every remaining text file with a known
+      // language, including markup and config files.
+      const languageName = detectLanguageName(file.path);
+      if (languageName) {
+        const lines = countPhysicalLines(file.content);
+        loc[languageName] = (loc[languageName] ?? 0) + lines;
+        totalLines += lines;
       }
 
       // Parse source files with directory balancing
@@ -174,20 +189,39 @@ export async function getOrBuildRepoIndex(
 
   onProgress?.("building", `Parsed ${parsedFiles.length} source files, found ${Object.keys(metaFiles).length} meta files.`);
 
+  const collectedWorkspace = collectWorkspacePackages(workspaceManifestInputs);
+  Object.assign(workspacePackages, collectedWorkspace.packages);
+
   // Compute directory structure
   const dirCounts: Record<string, number> = {};
+  const directories = new Set<string>();
+  const topLevelLanguages = new Map<string, Record<string, number>>();
   for (const entry of entries) {
     const parts = entry.path.split("/");
+    for (let index = 1; index < parts.length; index++) directories.add(parts.slice(0, index).join("/"));
     if (parts.length > 1) {
       const topDir = parts[0]!;
       dirCounts[topDir] = (dirCounts[topDir] || 0) + 1;
+      const languageName = detectLanguageName(entry.path);
+      if (languageName) {
+        const bytes = entry.size || 0;
+        const byLanguage = topLevelLanguages.get(topDir) ?? {};
+        byLanguage[languageName] = (byLanguage[languageName] ?? 0) + bytes;
+        topLevelLanguages.set(topDir, byLanguage);
+      }
     }
   }
 
-  const structure = Object.entries(dirCounts).map(([directory, moduleCount]) => ({
-    directory,
-    moduleCount,
-  }));
+  const structure = Object.entries(dirCounts).map(([directory, fileCount]) => {
+    const immediateDirectories = new Set<string>();
+    for (const entry of entries) {
+      const parts = entry.path.split("/");
+      if (parts[0] === directory && parts.length > 2) immediateDirectories.add(parts[1]!);
+    }
+    const languageBytes = topLevelLanguages.get(directory) ?? {};
+    const dominantLanguage = Object.entries(languageBytes).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return { directory, fileCount, moduleCount: immediateDirectories.size, dominantLanguage };
+  });
 
   const languages = detectLanguagesFromTree(entries);
 
@@ -199,6 +233,10 @@ export async function getOrBuildRepoIndex(
     parsedFiles,
     metaFiles,
     languages,
+    loc,
+    totalLines,
+    dirCount: directories.size,
+    sourceBytes: entries.reduce((acc, entry) => acc + (entry.size || 0), 0),
     structure,
     fileMap,
     workspacePackages,
@@ -210,7 +248,7 @@ export async function getOrBuildRepoIndex(
   // 3. Persist to Neon Postgres shared cache
   try {
     const cpuMs = Math.round((process.cpuUsage().user + process.cpuUsage().system) / 1000);
-    const sourceBytes = entries.reduce((acc, e) => acc + (e.size || 0), 0);
+    const sourceBytes = index.sourceBytes;
 
     await db
       .insert(repoIndex)
@@ -221,14 +259,16 @@ export async function getOrBuildRepoIndex(
         status: "ready",
         mode: "full",
         fileCount: entries.length,
-        dirCount: Object.keys(dirCounts).length,
+        dirCount: index.dirCount,
         sourceBytes,
+        totalLines,
         languages,
         tree: entries,
         map: parsedFiles,
         metaFiles,
         workspacePackages,
         structure,
+        loc,
         cpuMs,
         createdAt: new Date(),
         lastUsedAt: new Date(),
@@ -245,6 +285,10 @@ export async function getOrBuildRepoIndex(
           structure,
           languages,
           fileCount: entries.length,
+          dirCount: index.dirCount,
+          sourceBytes,
+          totalLines,
+          loc,
         },
       });
   } catch (dbErr) {
