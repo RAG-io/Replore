@@ -6,6 +6,7 @@ import { buildArchitectureGraph } from "./graph";
 import { evaluateRepoHealth } from "./health";
 import { generateArchitecturalInsights } from "./ai-insights";
 import { RepoAnalysisResult } from "./types";
+import { GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "../github/budget";
 
 // In-memory cache for 5 minutes per repo to prevent burning GitHub API rate limits
 interface CacheEntry {
@@ -43,6 +44,11 @@ export async function analyzeRepository(
       }
     }
   }
+
+  // One logical analysis operation may make several GitHub calls. Reserve once
+  // here rather than charging each helper independently.
+  const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.analysis, token);
+  try {
 
   // 1. Fetch live GitHub repo metadata & official language stats in parallel
   const [meta, ghLanguages] = await Promise.all([
@@ -188,4 +194,7 @@ export async function analyzeRepository(
 
   analysisCache.set(cacheKey, { data: result, timestamp: Date.now() });
   return result;
+  } finally {
+    await budget.refundUnused(GITHUB_OPERATION_ESTIMATES.analysis).catch(() => {});
+  }
 }

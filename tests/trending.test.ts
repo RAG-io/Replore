@@ -9,9 +9,9 @@ vi.mock("../src/core/trending/github-search", async (importOriginal) => ({
 }));
 
 import { reserveGitHubOperation, GitHubBusyError } from "../src/core/github/budget";
-import { buildRepositorySearchQuery } from "../src/core/trending/github-search";
+import { buildRepositorySearchQuery, GitHubSearchError } from "../src/core/trending/github-search";
 import { filterTrendingRepos } from "../src/core/trending/quality-filter";
-import { getGitHubByokToken, redactGitHubToken } from "../src/core/github/byok";
+import { GITHUB_BYOK_HEADER, getGitHubByokToken, redactGitHubToken } from "../src/core/github/byok";
 import { GET as getTrending } from "../src/app/api/trending/route";
 import { refreshTrending } from "../src/core/trending/refresh";
 import { NextRequest } from "next/server";
@@ -56,6 +56,53 @@ describe("daily repository-ranking snapshots", () => {
     expect(result.skipped).not.toHaveLength(0);
     expect(result.remaining).toEqual([]);
   });
+
+  it("aborts immediately when Search reports the unauthenticated 10 request limit", async () => {
+    redisMock.eval.mockResolvedValueOnce([1, 65]);
+    searchMock.mockResolvedValueOnce({
+      items: Array.from({ length: 5 }, (_, index) => ({ ...item, full_name: `acme/project-${index}` })),
+      rateLimit: { limit: 10, remaining: 9, reset: null, retryAfter: null },
+    });
+    const result = await refreshTrending(new Date("2026-11-05T00:00:00Z"));
+    expect(result).toMatchObject({ partial: true, authenticated: false, error: "Search requests are unauthenticated" });
+    expect(result.refreshed).toEqual([]);
+    expect(result.skipped).not.toHaveLength(0);
+  });
+
+  it("paces combinations and stops before starting new work after the time budget", async () => {
+    redisMock.eval.mockResolvedValueOnce([1, 65]);
+    let elapsed = 0;
+    const sleeps: number[] = [];
+    const result = await refreshTrending(new Date("2026-11-05T00:00:00Z"), {
+      nowMs: () => elapsed,
+      sleep: async (ms) => { sleeps.push(ms); elapsed = 241_000; },
+      search: async () => ({
+        items: Array.from({ length: 5 }, (_, index) => ({ ...item, full_name: `acme/project-${index}` })),
+        rateLimit: { limit: 30, remaining: 29, reset: null, retryAfter: null },
+      }),
+    });
+    expect(sleeps).toEqual([2500]);
+    expect(result).toMatchObject({ partial: true, refreshed: ["trending:week:All"] });
+    expect(result.remaining[0]).toBe("trending:week:JavaScript");
+  });
+
+  it("waits once for a short Search retry-after before continuing", async () => {
+    redisMock.eval.mockResolvedValueOnce([1, 65]);
+    let elapsed = 0; let calls = 0;
+    const sleeps: number[] = [];
+    const result = await refreshTrending(new Date("2026-11-05T00:00:00Z"), {
+      nowMs: () => elapsed,
+      sleep: async (ms) => { sleeps.push(ms); elapsed = 241_000; },
+      search: async () => {
+        calls++;
+        if (calls === 1) throw new GitHubSearchError("GITHUB_RATE_LIMITED", 429, { limit: 30, remaining: 0, reset: null, retryAfter: 1 });
+        return { items: Array.from({ length: 5 }, (_, index) => ({ ...item, full_name: `acme/retry-${index}` })), rateLimit: { limit: 30, remaining: 29, reset: null, retryAfter: null } };
+      },
+    });
+    expect(calls).toBe(2);
+    expect(sleeps).toEqual([1000, 2500]);
+    expect(result.refreshed).toEqual(["trending:week:All"]);
+  });
 });
 
 describe("shared GitHub operation budget", () => {
@@ -77,11 +124,18 @@ describe("shared GitHub operation budget", () => {
     expect(reservation.bypassed).toBe(true);
     expect(redisMock.eval).not.toHaveBeenCalled();
   });
+
+  it("uses a new key at the UTC hour rollover", async () => {
+    redisMock.eval.mockResolvedValueOnce([1, 1]);
+    await reserveGitHubOperation(1, undefined, new Date("2026-11-05T11:00:00Z"));
+    expect(redisMock.eval).toHaveBeenCalledWith(expect.any(String), ["g:gh:2026-11-05-11"], expect.any(Array));
+  });
 });
 
 describe("GitHub visitor-token safety", () => {
-  it("reads only the documented Bearer header and redacts tokens", () => {
-    expect(getGitHubByokToken({ get: () => "Bearer github_pat_abcdef123" })).toBe("github_pat_abcdef123");
+  it("reads only the dedicated BYOK header and redacts tokens", () => {
+    expect(getGitHubByokToken({ get: (name) => name === GITHUB_BYOK_HEADER ? "ghp_CANARY123" : null })).toBe("ghp_CANARY123");
+    expect(getGitHubByokToken({ get: (name) => name === "authorization" ? "Bearer ghp_CANARY123" : null })).toBeUndefined();
     expect(redactGitHubToken("token github_pat_abcdef123 failed")).toBe("token [REDACTED_GITHUB_TOKEN] failed");
   });
 });
@@ -93,6 +147,21 @@ describe("read-only ranking snapshot API", () => {
     expect(response.status).toBe(200);
     expect(redisMock.get).toHaveBeenCalledTimes(1);
     expect(redisMock.get).toHaveBeenCalledWith("trending:week:TypeScript");
+  });
+
+  it("marks an old snapshot stale without touching GitHub", async () => {
+    redisMock.get.mockResolvedValueOnce({ items: [], fetchedAt: new Date(Date.now() - 37 * 60 * 60 * 1000).toISOString(), snapshotDate: "2026-11-03" });
+    const response = await getTrending(new NextRequest("http://localhost/api/trending?period=week&language=All"));
+    expect(response.status).toBe(200);
+    expect((await response.json()).stale).toBe(true);
+    expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns TRENDING_UNAVAILABLE for a missing snapshot", async () => {
+    redisMock.get.mockResolvedValueOnce(null);
+    const response = await getTrending(new NextRequest("http://localhost/api/trending?period=week&language=All"));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "TRENDING_UNAVAILABLE" } });
   });
 
   it("rejects invalid period and language before Redis", async () => {

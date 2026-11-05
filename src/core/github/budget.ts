@@ -6,6 +6,7 @@ export const GITHUB_OPERATION_ESTIMATES = {
   open: 6,
   fileView: 1,
   history: 3,
+  analysis: 6,
   dailyRefresh: 65,
 } as const;
 

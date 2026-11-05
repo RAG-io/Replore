@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeRepository } from "@/core/analysis/analyzer";
 import { isRateLimitError } from "@/core/github/client";
+import { getGitHubByokToken } from "@/core/github/byok";
+import { GitHubBusyError } from "@/core/github/budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,8 +12,7 @@ export async function GET(
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
   const { owner, repo } = await params;
-  const authHeader = req.headers.get("authorization");
-  const token = authHeader?.replace(/^Bearer\s+/i, "") || undefined;
+  const token = getGitHubByokToken(req.headers);
 
   const url = new URL(req.url);
   const includeAi = url.searchParams.get("includeAi") === "true";
@@ -26,6 +27,10 @@ export async function GET(
     return NextResponse.json(analysis);
   } catch (err: unknown) {
     const msg = (err as Error).message || "";
+
+    if (err instanceof GitHubBusyError) {
+      return NextResponse.json({ error: { code: err.code, message: err.message, resetAt: err.resetAt } }, { status: 503 });
+    }
 
     if (isRateLimitError(err)) {
       return NextResponse.json(

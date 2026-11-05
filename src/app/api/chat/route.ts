@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { runChatPipeline, ChatPipelineRequest } from "@/core/chat/pipeline";
 import { resolveActor } from "@/core/quota/actor";
 import { reserveQuestionQuota, refundCounter, getActorQuotaUsage } from "@/core/quota/quota";
+import { getGeminiByokKey } from "@/core/github/byok";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { owner, repo, message, action, pinnedFiles, mode, apiKey } = body;
+  const { owner, repo, message, action, pinnedFiles, mode } = body;
 
   if (!owner || !repo) {
     return new Response(
@@ -78,7 +79,7 @@ export async function POST(req: NextRequest) {
     action,
     pinnedFiles,
     mode: mode || "lite",
-    apiKey,
+    apiKey: getGeminiByokKey(req.headers),
     signal: req.signal,
   };
 

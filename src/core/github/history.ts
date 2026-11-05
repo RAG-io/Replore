@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createOctokit, wrapGitHubError } from "./client";
+import { GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "./budget";
 
 const commitSchema = z.object({ sha: z.string(), message: z.string(), authoredAt: z.string().nullable() });
 const contributorSchema = z.object({ login: z.string(), contributions: z.number().int().nonnegative() });
@@ -17,6 +18,7 @@ export async function getHistoryMeta(owner: string, repo: string, filePath?: str
   releases: Release[];
   fileHistory: FileHistoryEntry[];
 }> {
+  const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.history, token);
   const octokit = createOctokit(token);
   try {
     const [commits, contributors, releases] = await Promise.all([
@@ -37,5 +39,7 @@ export async function getHistoryMeta(owner: string, repo: string, filePath?: str
     };
   } catch (error: unknown) {
     throw wrapGitHubError(error);
+  } finally {
+    await budget.refundUnused(GITHUB_OPERATION_ESTIMATES.history).catch(() => {});
   }
 }

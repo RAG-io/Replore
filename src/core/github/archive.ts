@@ -18,7 +18,7 @@ export async function streamRepoTarball(
   token?: string,
   onFile?: (file: StreamedFileEntry) => Promise<void> | void
 ): Promise<{ totalFiles: number; totalBytes: number }> {
-  const authToken = token || env.GITHUB_TOKEN || process.env["GITHUB_TOKEN"];
+  const authToken = token || env.GITHUB_SERVER_PAT || env.GITHUB_TOKEN;
 
   // 1. Fetch tarball endpoint with manual redirect
   const apiUrl = `https://api.github.com/repos/${owner}/${repo}/tarball/${commitSha}`;
