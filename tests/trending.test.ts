@@ -1,19 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const redisMock = vi.hoisted(() => ({ eval: vi.fn(), decrby: vi.fn(), get: vi.fn(), set: vi.fn() }));
+const searchMock = vi.hoisted(() => vi.fn());
 vi.mock("../src/core/redis/client", () => ({ redis: redisMock }));
+vi.mock("../src/core/trending/github-search", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/core/trending/github-search")>(),
+  searchRepositories: searchMock,
+}));
 
 import { reserveGitHubOperation, GitHubBusyError } from "../src/core/github/budget";
 import { buildRepositorySearchQuery } from "../src/core/trending/github-search";
 import { filterTrendingRepos } from "../src/core/trending/quality-filter";
 import { getGitHubByokToken, redactGitHubToken } from "../src/core/github/byok";
 import { GET as getTrending } from "../src/app/api/trending/route";
+import { refreshTrending } from "../src/core/trending/refresh";
 import { NextRequest } from "next/server";
 
 beforeEach(() => {
   redisMock.eval.mockReset();
   redisMock.decrby.mockReset();
   redisMock.get.mockReset();
+  searchMock.mockReset();
 });
 
 const item = {
@@ -38,6 +45,16 @@ describe("daily repository-ranking snapshots", () => {
       { ...item, full_name: "acme/archived", archived: true },
     ]);
     expect(result).toEqual([expect.objectContaining({ fullName: "acme/project" })]);
+  });
+
+  it("marks a rate-limited refresh as partial and skips remaining snapshots", async () => {
+    redisMock.eval.mockResolvedValueOnce([1, 65]);
+    searchMock.mockRejectedValueOnce(Object.assign(new Error("GITHUB_RATE_LIMITED"), { status: 429 }));
+    const result = await refreshTrending(new Date("2026-11-05T00:00:00Z"));
+    expect(result.partial).toBe(true);
+    expect(result.failed).toEqual(["trending:week:All"]);
+    expect(result.skipped).not.toHaveLength(0);
+    expect(result.remaining).toEqual([]);
   });
 });
 

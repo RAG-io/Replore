@@ -41,7 +41,7 @@ export async function refreshTrending(now = new Date()): Promise<TrendingRefresh
       }
       if (index < combinations.length - 1 && !stopped) await pause(env.TRENDING_SEARCH_DELAY_MS);
     }
-    return { partial: false, refreshed, failed, skipped, remaining: [] };
+    return { partial: failed.length > 0 || skipped.length > 0, refreshed, failed, skipped, remaining: [] };
   } finally {
     await reservation.refundUnused(requests).catch(() => {});
   }
