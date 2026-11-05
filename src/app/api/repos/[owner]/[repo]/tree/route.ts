@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRepo, resolveCommitSha } from "@/core/github/repo";
 import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
+import { getGitHubByokToken } from "@/core/github/byok";
+import { GitHubBusyError, GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "@/core/github/budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,17 +75,17 @@ export async function GET(
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
   const { owner, repo } = await params;
-  const authHeader = req.headers.get("authorization");
-  const token = authHeader?.replace(/^Bearer\s+/i, "") || undefined;
+  const token = getGitHubByokToken(req.headers);
 
   try {
+    const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);
     const meta = await getRepo(owner, repo, token);
     const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
     const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
 
     const tree = buildTreeFromEntries(index.tree);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       owner,
       repo,
       defaultBranch: meta.defaultBranch,
@@ -91,7 +93,12 @@ export async function GET(
       fileCount: index.tree.length,
       tree,
     });
+    await budget.refundUnused(GITHUB_OPERATION_ESTIMATES.open);
+    return response;
   } catch (err: unknown) {
+    if (err instanceof GitHubBusyError) {
+      return NextResponse.json({ error: { code: err.code, message: err.message, resetAt: err.resetAt } }, { status: 503 });
+    }
     const msg = (err as Error).message || "";
     const status = (err as { status?: number }).status;
     const isRateLimit =

@@ -35,9 +35,13 @@ const envSchema = z.object({
   FALLBACK_API_KEY: z.string().optional(),
   FALLBACK_MODEL: z.string().default("llama-3.3-70b-versatile"),
 
-  // Trending
-  OSSINSIGHT_BASE_URL: z.string().default("https://api.ossinsight.io"),
-  TRENDING_CACHE_TTL_SECONDS: z.coerce.number().default(21600),
+  // Daily repository-ranking snapshots (GitHub Search only)
+  TRENDING_SNAPSHOT_TTL_HOURS: z.coerce.number().int().positive().default(72),
+  TRENDING_STALE_AFTER_HOURS: z.coerce.number().int().positive().default(36),
+  TRENDING_MIN_STARS: z.coerce.number().int().nonnegative().default(20),
+  TRENDING_DENYLIST: z.string().default(""),
+  TRENDING_SEARCH_DELAY_MS: z.coerce.number().int().nonnegative().default(2500),
+  DAILY_JOB_TIME_BUDGET_SECONDS: z.coerce.number().int().positive().default(240),
 
   // Visitor quotas (defaults from Section 3.2)
   REPOS_PER_DAY: z.coerce.number().default(3),

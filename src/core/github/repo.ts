@@ -12,6 +12,11 @@ export interface RepoMetadata {
   archived: boolean;
   isFork: boolean;
   sizeKb: number;
+  license: string | null;
+  topics: string[];
+  homepage: string | null;
+  createdAt: string;
+  pushedAt: string | null;
 }
 
 export async function getRepo(owner: string, repo: string, token?: string): Promise<RepoMetadata> {
@@ -43,6 +48,11 @@ export async function getRepo(owner: string, repo: string, token?: string): Prom
       archived: data.archived,
       isFork: data.fork,
       sizeKb: data.size,
+      license: data.license?.spdx_id ?? data.license?.name ?? null,
+      topics: data.topics ?? [],
+      homepage: data.homepage,
+      createdAt: data.created_at,
+      pushedAt: data.pushed_at,
     };
   } catch (err: unknown) {
     if (err instanceof Error && err.message.startsWith("REPO_")) {
@@ -66,12 +76,16 @@ export async function resolveCommitSha(owner: string, repo: string, ref?: string
   }
 
   try {
-    const { data } = await octokit.rest.repos.getCommit({
+    const response = await octokit.request("GET /repos/{owner}/{repo}/commits/{ref}", {
       owner,
       repo,
       ref: targetRef,
+      headers: { accept: "application/vnd.github.sha" },
     });
-    return data.sha;
+    const data: unknown = response.data;
+    if (typeof data === "string") return data.trim();
+    const fallback = await octokit.rest.repos.getBranch({ owner, repo, branch: targetRef });
+    return fallback.data.commit.sha;
   } catch (err: unknown) {
     const status = (err as { status?: number }).status;
     if (status === 404) {
@@ -108,4 +122,3 @@ export async function getRepoLanguages(
     return {};
   }
 }
-

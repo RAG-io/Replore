@@ -3,6 +3,8 @@ import { getRepo, resolveCommitSha } from "@/core/github/repo";
 import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
 import { resolveActor } from "@/core/quota/actor";
 import { reserveRepoQuota, refundRepo, getActorQuotaUsage } from "@/core/quota/quota";
+import { getGitHubByokToken } from "@/core/github/byok";
+import { GitHubBusyError, GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "@/core/github/budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +16,7 @@ export async function POST(
 ) {
   const { owner, repo } = await params;
   const actor = await resolveActor(req.cookies, req.headers);
+  const token = getGitHubByokToken(req.headers);
   const repoSlug = `${owner}/${repo}`.toLowerCase();
 
   // 1. Quota reservation (idempotent for already opened repos)
@@ -46,9 +49,11 @@ export async function POST(
   }
 
   try {
-    const meta = await getRepo(owner, repo);
-    const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch);
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);
+    const meta = await getRepo(owner, repo, token);
+    const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
+    await budget.refundUnused(GITHUB_OPERATION_ESTIMATES.open);
 
     const usage = await getActorQuotaUsage(actor.id);
 
@@ -75,6 +80,9 @@ export async function POST(
       await refundRepo(actor.id, actor.ipHash, repoSlug).catch(() => {});
     }
 
+    if (err instanceof GitHubBusyError) {
+      return NextResponse.json({ error: { code: err.code, message: err.message, resetAt: err.resetAt } }, { status: 503 });
+    }
     const msg = (err as Error).message || "Failed to open repository";
     const status = msg.includes("GITHUB_RATE_LIMITED") ? 429 : 500;
 

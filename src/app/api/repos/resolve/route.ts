@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseRepoInput } from "@/core/github/validate";
 import { getRepo } from "@/core/github/repo";
+import { getGitHubByokToken } from "@/core/github/byok";
+import { GitHubBusyError, reserveGitHubOperation } from "@/core/github/budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +20,10 @@ export async function GET(req: NextRequest) {
 
   try {
     const { owner, repo } = parseRepoInput(input);
-    const metadata = await getRepo(owner, repo);
+    const token = getGitHubByokToken(req.headers);
+    const budget = await reserveGitHubOperation(1, token);
+    const metadata = await getRepo(owner, repo, token);
+    await budget.refundUnused(1);
     return NextResponse.json({ owner, repo, metadata });
   } catch (err: unknown) {
     const msg = (err as Error).message;
@@ -30,6 +35,9 @@ export async function GET(req: NextRequest) {
     }
     if (msg.startsWith("REPO_NOT_FOUND")) {
       return NextResponse.json({ error: { code: "REPO_NOT_FOUND", message: msg } }, { status: 404 });
+    }
+    if (err instanceof GitHubBusyError) {
+      return NextResponse.json({ error: { code: err.code, message: err.message, resetAt: err.resetAt } }, { status: 503 });
     }
     if (msg.startsWith("GITHUB_RATE_LIMITED")) {
       return NextResponse.json({ error: { code: "GITHUB_RATE_LIMITED", message: msg } }, { status: 429 });

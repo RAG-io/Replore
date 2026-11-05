@@ -4,11 +4,11 @@ import { env } from "../config/env";
 /**
  * Replore — GitHub Octokit Client Factory.
  * Framework-independent.
- * Section 8.0: Signed-in actors use their OAuth token, anonymous actors use shared GITHUB_TOKEN or unauthenticated.
+ * Section 8.0: visitor-supplied tokens are optional; otherwise use the shared server PAT.
  */
 
 export function createOctokit(token?: string): Octokit {
-  const authToken = token || env.GITHUB_TOKEN || process.env["GITHUB_TOKEN"];
+  const authToken = token || env.GITHUB_SERVER_PAT || env.GITHUB_TOKEN;
   return new Octokit({
     auth: authToken || undefined,
     userAgent: "Replore/1.0",
@@ -44,7 +44,7 @@ export function isRateLimitError(err: unknown): boolean {
  */
 export function wrapGitHubError(err: unknown): Error {
   if (isRateLimitError(err)) {
-    const hasToken = !!(env.GITHUB_TOKEN || process.env["GITHUB_TOKEN"]);
+    const hasToken = !!(env.GITHUB_SERVER_PAT || env.GITHUB_TOKEN);
     if (hasToken) {
       return new Error(
         "GITHUB_RATE_LIMITED: Your GitHub token's rate limit has been exceeded. Please wait a few minutes and try again."

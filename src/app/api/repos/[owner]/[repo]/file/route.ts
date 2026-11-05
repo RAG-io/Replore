@@ -7,6 +7,8 @@ import { reserveCacheBytes } from "@/core/quota/quota";
 import { db } from "@/core/db/client";
 import { fileBlobCache } from "@/core/db/schema";
 import { eq } from "drizzle-orm";
+import { getGitHubByokToken } from "@/core/github/byok";
+import { GitHubBusyError, GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "@/core/github/budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,10 +28,10 @@ export async function GET(
   }
 
   const actor = await resolveActor(req.cookies, req.headers);
-  const authHeader = req.headers.get("authorization");
-  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
+  const token = getGitHubByokToken(req.headers);
 
   try {
+    const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.fileView, token);
     const meta = await getRepo(owner, repo, token);
     const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
     const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
@@ -119,8 +121,12 @@ export async function GET(
     if (actor.cookieToSet) {
       res.headers.set("Set-Cookie", actor.cookieToSet);
     }
+    await budget.refundUnused(GITHUB_OPERATION_ESTIMATES.fileView);
     return res;
   } catch (err: unknown) {
+    if (err instanceof GitHubBusyError) {
+      return NextResponse.json({ error: { code: err.code, message: err.message, resetAt: err.resetAt } }, { status: 503 });
+    }
     const msg = (err as Error).message || "";
     const status = (err as { status?: number }).status;
     const isRateLimit =
