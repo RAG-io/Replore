@@ -122,3 +122,14 @@ export async function getRepoLanguages(
     return {};
   }
 }
+
+/** Convenience wrapper: returns { sha, defaultBranch } for use in CLI and routes. */
+export async function getDefaultBranchSha(
+  owner: string,
+  repo: string,
+  token?: string
+): Promise<{ sha: string; defaultBranch: string }> {
+  const meta = await getRepo(owner, repo, token);
+  const sha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
+  return { sha, defaultBranch: meta.defaultBranch };
+}

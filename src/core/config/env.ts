@@ -67,6 +67,7 @@ const envSchema = z.object({
   MAX_TREE_PATHS: z.coerce.number().default(20000),
   MAX_GRAPH_NODES: z.coerce.number().default(40),
   MIN_GRAPH_NODES: z.coerce.number().default(8),
+  MIN_GRAPH_EDGES: z.coerce.number().default(5),
   DIGEST_MAX_MB: z.coerce.number().default(2.5),
   DIGEST_MAX_FILES: z.coerce.number().default(1500),
   CONTEXT_CHAR_BUDGET: z.coerce.number().default(120000),

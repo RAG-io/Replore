@@ -1,7 +1,10 @@
 import path from "node:path";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import Parser from "web-tree-sitter";
 import { getLanguageForPath, detectLanguageName } from "./languages";
+
+const cjsRequire = createRequire(process.cwd() + "/package.json");
 
 export interface SymbolInfo {
   name: string;
@@ -24,33 +27,41 @@ const loadedLanguages: Map<string, Parser.Language> = new Map();
 
 export async function initParser(): Promise<void> {
   if (!isInitialized) {
-    await Parser.init();
+    try {
+      const treeSitterWasm = cjsRequire.resolve("web-tree-sitter/tree-sitter.wasm");
+      await Parser.init({
+        locateFile: () => treeSitterWasm,
+      });
+    } catch {
+      await Parser.init();
+    }
     isInitialized = true;
   }
 }
 
 /**
  * Read the WASM binary as a Buffer from disk.
- * We intentionally avoid passing a file-path string to Parser.Language.load()
- * because Turbopack (Next.js dev bundler) intercepts string paths and transforms
- * them into virtual module identifiers like `[externals]/...` that do not exist
- * on the filesystem. By reading the bytes ourselves with fs.readFileSync and
- * handing Parser.Language.load() a Buffer, we bypass Turbopack entirely.
+ * Statically traceable with createRequire.resolve(), bypassing Turbopack virtual modules.
  */
 function loadWasmBuffer(grammarName: string): Buffer {
-  const candidatePaths = [
-    path.join(process.cwd(), "node_modules", "tree-sitter-wasms", "out", `tree-sitter-${grammarName}.wasm`),
-    path.join(process.cwd(), "node_modules", ".pnpm", `tree-sitter-wasms@0.1.13`, "node_modules", "tree-sitter-wasms", "out", `tree-sitter-${grammarName}.wasm`),
-    path.join(process.cwd(), "..", "node_modules", "tree-sitter-wasms", "out", `tree-sitter-${grammarName}.wasm`),
-  ];
+  try {
+    const wasmPath = cjsRequire.resolve(`tree-sitter-wasms/out/tree-sitter-${grammarName}.wasm`);
+    return fs.readFileSync(/*turbopackIgnore: true*/ wasmPath);
+  } catch {
+    const candidatePaths = [
+      path.join(process.cwd(), "node_modules", "tree-sitter-wasms", "out", `tree-sitter-${grammarName}.wasm`),
+      path.join(process.cwd(), "node_modules", ".pnpm", `tree-sitter-wasms@0.1.13`, "node_modules", "tree-sitter-wasms", "out", `tree-sitter-${grammarName}.wasm`),
+      path.join(process.cwd(), "..", "node_modules", "tree-sitter-wasms", "out", `tree-sitter-${grammarName}.wasm`),
+    ];
 
-  for (const c of candidatePaths) {
-    if (fs.existsSync(c)) {
-      return fs.readFileSync(c);
+    for (const c of candidatePaths) {
+      if (fs.existsSync(/*turbopackIgnore: true*/ c)) {
+        return fs.readFileSync(/*turbopackIgnore: true*/ c);
+      }
     }
-  }
 
-  throw new Error(`Cannot locate tree-sitter-${grammarName}.wasm on disk. Searched:\n  ${candidatePaths.join("\n  ")}`);
+    throw new Error(`Cannot locate tree-sitter-${grammarName}.wasm on disk. Searched:\n  ${candidatePaths.join("\n  ")}`);
+  }
 }
 
 async function getLanguage(grammarName: string): Promise<Parser.Language | null> {
@@ -86,7 +97,13 @@ export async function parseSourceFile(filePath: string, content: string): Promis
     };
   }
 
-  const lang = await getLanguage(langConfig.wasmGrammar);
+  let wasmGrammar = langConfig.wasmGrammar;
+  // If JS/JSX contains Flow types or @flow, use tsx grammar so Flow types parse cleanly
+  if (wasmGrammar === "javascript" && (/@flow\b/.test(content) || /:\s*(string|number|boolean|any|void|\w+)\b/.test(content.slice(0, 1500)))) {
+    wasmGrammar = "tsx";
+  }
+
+  const lang = await getLanguage(wasmGrammar);
   if (!lang) {
     return {
       path: filePath,
@@ -182,16 +199,69 @@ export async function parseSourceFile(filePath: string, content: string): Promis
         });
       }
     }
-    // 5. Imports & Dependencies
+    // 5. Variable declarators for arrow functions & function expressions
+    else if (node.type === "variable_declarator") {
+      const nameNode = node.childForFieldName("name");
+      const valueNode = node.childForFieldName("value");
+      if (
+        nameNode &&
+        valueNode &&
+        (valueNode.type === "arrow_function" ||
+          valueNode.type === "function_expression" ||
+          valueNode.type === "function")
+      ) {
+        symbols.push({
+          name: nameNode.text,
+          kind: "function",
+          startLine: node.startPosition.row + 1,
+          endLine: node.endPosition.row + 1,
+        });
+      }
+    }
+    // 6. Imports & Dependencies
     // TS/JS/Python: import_statement, import_from_statement
     // Rust: use_declaration
     // Go: import_spec
-    else if (node.type === "import_statement" || node.type === "import_from_statement") {
+    else if (node.type === "import_statement") {
       const sourceNode = node.childForFieldName("source");
       if (sourceNode) {
         imports.push(sourceNode.text.replace(/['"]/g, ""));
       } else {
-        imports.push(node.text);
+        // Python import: import os, sys, foo as bar
+        for (let i = 0; i < node.namedChildCount; i++) {
+          const child = node.namedChild(i);
+          if (child && (child.type === "dotted_name" || child.type === "aliased_import")) {
+            const nameNode = child.type === "aliased_import" ? child.childForFieldName("name") : child;
+            if (nameNode) imports.push(nameNode.text);
+          }
+        }
+      }
+    } else if (node.type === "import_from_statement") {
+      const moduleNode = node.childForFieldName("module_name");
+      if (moduleNode) {
+        imports.push(moduleNode.text);
+      } else {
+        const sourceNode = node.childForFieldName("source");
+        if (sourceNode) {
+          imports.push(sourceNode.text.replace(/['"]/g, ""));
+        } else {
+          imports.push(node.text);
+        }
+      }
+    } else if (node.type === "call_expression") {
+      // require('...') calls in TS/JS
+      const fnNode = node.childForFieldName("function");
+      if (fnNode && fnNode.text === "require") {
+        const argsNode = node.childForFieldName("arguments");
+        if (argsNode && argsNode.namedChildCount > 0) {
+          const firstArg = argsNode.namedChild(0);
+          if (firstArg) {
+            const raw = firstArg.text.replace(/['"`]/g, "");
+            if (raw && !raw.includes("\n") && !raw.includes(" ")) {
+              imports.push(raw);
+            }
+          }
+        }
       }
     } else if (node.type === "use_declaration") {
       const argNode = node.childForFieldName("argument");

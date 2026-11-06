@@ -87,12 +87,20 @@ export async function streamRepoTarball(
     throw new Error(`ARCHIVE_FAILED: Failed to download archive from GitHub (HTTP ${codeloadRes.status})`);
   }
 
+  // Check Content-Length against compressed cap
+  const contentLength = codeloadRes.headers.get("content-length");
+  const maxArchiveBytes = env.MAX_ARCHIVE_MB * 1024 * 1024;
+  if (contentLength && parseInt(contentLength, 10) > maxArchiveBytes) {
+    throw new Error(`ARCHIVE_TOO_LARGE: Content-Length (${contentLength}) exceeds MAX_ARCHIVE_MB=${env.MAX_ARCHIVE_MB}`);
+  }
+
   return new Promise((resolve, reject) => {
     const extract = tar.extract();
     const gunzip = zlib.createGunzip();
 
     let totalEntries = 0;
     let totalBytes = 0;
+    let compressedBytes = 0;
     const maxEntries = env.MAX_TAR_ENTRIES;
     const maxBytes = env.MAX_UNCOMPRESSED_MB * 1024 * 1024;
     const maxFileBytes = env.MAX_FILE_KB * 1024;
@@ -104,6 +112,15 @@ export async function streamRepoTarball(
         extract.destroy(new Error(`ARCHIVE_TOO_LARGE: Exceeded max tar entries (${maxEntries})`));
         return;
       }
+
+      // Count every tar body, including ignored and oversized entries. Otherwise
+      // a large ignored binary could bypass the uncompressed archive cap.
+      stream.on("data", (chunk: unknown) => {
+        totalBytes += Buffer.byteLength(chunk as Uint8Array);
+        if (totalBytes > maxBytes) {
+          extract.destroy(new Error(`ARCHIVE_TOO_LARGE: Exceeded max uncompressed bytes (${maxBytes})`));
+        }
+      });
 
       // Strip top-level directory (e.g. "facebook-react-abc123/")
       const rawPath = header.name;
@@ -128,11 +145,6 @@ export async function streamRepoTarball(
 
       stream.on("data", (chunk: unknown) => {
         const buf = Buffer.from(chunk as Uint8Array);
-        totalBytes += buf.length;
-        if (totalBytes > maxBytes) {
-          extract.destroy(new Error(`ARCHIVE_TOO_LARGE: Exceeded max uncompressed bytes (${maxBytes})`));
-          return;
-        }
         chunks.push(buf);
       });
 
@@ -185,6 +197,16 @@ export async function streamRepoTarball(
             break;
           }
           if (value) {
+            compressedBytes += value.length;
+            if (compressedBytes > maxArchiveBytes) {
+              const err = new Error(
+                `ARCHIVE_TOO_LARGE: Compressed archive exceeded cap (${maxArchiveBytes} bytes)`
+              );
+              try { await reader.cancel(); } catch { /* ignore */ }
+              gunzip.destroy(err);
+              extract.destroy(err);
+              return;
+            }
             gunzip.write(Buffer.from(value));
           }
         }

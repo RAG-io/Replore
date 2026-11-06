@@ -69,3 +69,6 @@ export async function getBlobContent(
     throw wrapGitHubError(err);
   }
 }
+
+/** Alias for getBlobContent — used by light-mode meta-file fetch. */
+export const getFileBlobContent = getBlobContent;

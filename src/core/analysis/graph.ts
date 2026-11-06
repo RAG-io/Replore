@@ -2,6 +2,14 @@ import { ParsedFileResult } from "../indexer/parser";
 import { TreeFileEntry } from "../github/tree";
 import { ArchitectureGraph, ArchitectureGraphNode, ArchitectureGraphEdge } from "./types";
 
+export {
+  buildGraph,
+  buildInDegreeMap,
+  type GraphNode,
+  type GraphEdge,
+  type PersistedGraph,
+} from "./graph-builder";
+
 /**
  * Builds deterministic architecture import graph from AST parsed files and repo tree.
  * Assigns responsive 2D SVG canvas coordinates for native visualization.

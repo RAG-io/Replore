@@ -64,4 +64,88 @@ describe("web-tree-sitter parser", () => {
     expect(result.language).toBe("TypeScript");
     expect(result.symbols.some((s) => s.name === "Button" && s.kind === "function")).toBe(true);
   });
+
+  it("parses functions, classes, and imports from Python source code", async () => {
+    const pythonCode = `
+import os, sys
+from ..core import Engine
+from .utils import helper
+
+def calculate_metrics(data):
+    return len(data)
+
+class MetricCollector:
+    def collect(self):
+        return True
+`;
+    const result = await parseSourceFile("pkg/metrics.py", pythonCode);
+    expect(result.language).toBe("Python");
+    expect(result.symbols.some((s) => s.name === "calculate_metrics" && s.kind === "function")).toBe(true);
+    expect(result.symbols.some((s) => s.name === "MetricCollector" && s.kind === "class")).toBe(true);
+    expect(result.imports).toContain("os");
+    expect(result.imports).toContain("sys");
+    expect(result.imports).toContain("..core");
+    expect(result.imports).toContain(".utils");
+  });
+
+  it("parses functions, structs, and imports from Go source code", async () => {
+    const goCode = `
+package main
+
+import (
+    "fmt"
+    "net/http"
+)
+
+type ServerConfig struct {
+    Port int
+}
+
+func StartServer(cfg ServerConfig) error {
+    return nil
+}
+`;
+    const result = await parseSourceFile("cmd/server/main.go", goCode);
+    expect(result.language).toBe("Go");
+    expect(result.symbols.some((s) => s.name === "StartServer" && s.kind === "function")).toBe(true);
+    expect(result.symbols.some((s) => s.name === "ServerConfig" && s.kind === "type")).toBe(true);
+    expect(result.imports).toContain("fmt");
+    expect(result.imports).toContain("net/http");
+  });
+
+  it("extracts arrow function variable declarators and require imports in TS/JS", async () => {
+    const jsCode = `
+const path = require("path");
+const fs = require("fs");
+
+export const handleRequest = (req, res) => {
+  return res.send("ok");
+};
+
+const internalWorker = function(task) {
+  return task;
+};
+`;
+    const result = await parseSourceFile("src/handler.js", jsCode);
+    expect(result.symbols.some((s) => s.name === "handleRequest" && s.kind === "function")).toBe(true);
+    expect(result.symbols.some((s) => s.name === "internalWorker" && s.kind === "function")).toBe(true);
+    expect(result.imports).toContain("path");
+    expect(result.imports).toContain("fs");
+  });
+
+  it("parses Flow-annotated JavaScript files with tsx grammar cleanly", async () => {
+    const flowCode = `
+// @flow
+import type { Fiber } from "./ReactInternalTypes";
+import { useState } from "react";
+
+export function mountComponent(props: { id: string }): void {
+  return;
+}
+`;
+    const result = await parseSourceFile("packages/react/src/mount.js", flowCode);
+    expect(result.symbols.some((s) => s.name === "mountComponent" && s.kind === "function")).toBe(true);
+    expect(result.imports).toContain("./ReactInternalTypes");
+    expect(result.imports).toContain("react");
+  });
 });
