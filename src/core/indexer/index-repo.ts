@@ -14,7 +14,6 @@
 
 import { getRepoTree, TreeFileEntry } from "../github/tree";
 import { streamRepoTarball } from "../github/archive";
-import { shouldIgnorePath } from "./filters";
 import { parseSourceFile, ParsedFileResult } from "./parser";
 import { getLanguageForPath, detectLanguageName, detectLanguagesFromTree } from "./languages";
 import { countPhysicalLines } from "./loc";
@@ -35,12 +34,17 @@ import {
 } from "../analysis/import-resolver";
 import { buildGraph, buildInDegreeMap } from "../analysis/graph";
 import { computeStats } from "../analysis/stats";
+import { INDEX_VERSION } from "./version";
+import { buildExtractionPlan, type ExtractionPlan } from "./plan";
+
+export { INDEX_VERSION };
 
 export interface RepoIndex {
   owner: string;
   repo: string;
   commitSha: string;
   mode: "full" | "light";
+  indexVersion: number;
   tree: TreeFileEntry[];
   parsedFiles: ParsedFileResult[];
   metaFiles: Record<string, string>;
@@ -195,39 +199,46 @@ export async function getOrBuildRepoIndex(
       .limit(1);
 
     if (row && row.status === "ready") {
-      db.update(repoIndex)
-        .set({ lastUsedAt: new Date() })
-        .where(and(eq(repoIndex.owner, owner), eq(repoIndex.repo, repo), eq(repoIndex.commitSha, commitSha)))
-        .catch(() => {});
+      // Spec §8.1 step 4: Cache hit requires ready status AND index_version === INDEX_VERSION.
+      // A ready row with an older version is rebuilt in the same repo slot.
+      if (row.indexVersion === INDEX_VERSION) {
+        db.update(repoIndex)
+          .set({ lastUsedAt: new Date() })
+          .where(and(eq(repoIndex.owner, owner), eq(repoIndex.repo, repo), eq(repoIndex.commitSha, commitSha)))
+          .catch(() => {});
 
-      const parsedFiles = (row.map as ParsedFileResult[]) || [];
-      const fileMap = new Map<string, ParsedFileResult>();
-      for (const pf of parsedFiles) fileMap.set(pf.path, pf);
+        const parsedFiles = (row.map as ParsedFileResult[]) || [];
+        const fileMap = new Map<string, ParsedFileResult>();
+        for (const pf of parsedFiles) fileMap.set(pf.path, pf);
 
-      const restored: RepoIndex = {
-        owner, repo, commitSha,
-        mode: (row.mode as "full" | "light") || "full",
-        tree: row.tree as TreeFileEntry[],
-        parsedFiles,
-        metaFiles: (row.metaFiles as Record<string, string>) || {},
-        languages: (row.languages as Record<string, number>) || {},
-        loc: (row.loc as Record<string, number> | null) ?? null,
-        totalLines: row.totalLines ?? 0,
-        dirCount: row.dirCount,
-        sourceBytes: row.sourceBytes,
-        structure: (row.structure as RepoIndex["structure"]) || [],
-        fileMap,
-        workspacePackages: (row.workspacePackages as Record<string, string>) || {},
-        stack: row.stack ?? null,
-        entryPoints: row.entryPoints ?? null,
-        graph: row.graph ?? null,
-        stats: row.stats ?? null,
-        cpuMs: row.cpuMs ?? 0,
-        createdAt: row.createdAt ? new Date(row.createdAt).getTime() : Date.now(),
-      };
+        const restored: RepoIndex = {
+          owner, repo, commitSha,
+          mode: (row.mode as "full" | "light") || "full",
+          indexVersion: row.indexVersion,
+          tree: row.tree as TreeFileEntry[],
+          parsedFiles,
+          metaFiles: (row.metaFiles as Record<string, string>) || {},
+          languages: (row.languages as Record<string, number>) || {},
+          loc: (row.loc as Record<string, number> | null) ?? null,
+          totalLines: row.totalLines ?? 0,
+          dirCount: row.dirCount,
+          sourceBytes: row.sourceBytes,
+          structure: (row.structure as RepoIndex["structure"]) || [],
+          fileMap,
+          workspacePackages: (row.workspacePackages as Record<string, string>) || {},
+          stack: row.stack ?? null,
+          entryPoints: row.entryPoints ?? null,
+          graph: row.graph ?? null,
+          stats: row.stats ?? null,
+          cpuMs: row.cpuMs ?? 0,
+          createdAt: row.createdAt ? new Date(row.createdAt).getTime() : Date.now(),
+        };
 
-      indexCache.set(cacheKey, restored);
-      return restored;
+        indexCache.set(cacheKey, restored);
+        return restored;
+      } else {
+        console.info(`[indexer] ${owner}/${repo}@${commitSha}: cached index_version ${row.indexVersion} != ${INDEX_VERSION} — rebuilding`);
+      }
     }
 
     // Waiter: if status is 'building', wait for it
@@ -322,46 +333,101 @@ export async function getOrBuildRepoIndex(
     const loc: Record<string, number> = {};
     let totalLines = 0;
     let parsedCount = 0;
-    let totalSourceBytes = 0;
+
+    let extractionPlan: ExtractionPlan | null = null;
 
     if (!useLightMode) {
-      // ── 6. Full mode: stream archive ─────────────────────────────────────
-      onProgress?.("downloading", `Found ${entries.length} files. Streaming archive...`);
+      // ── 6. Full mode: compute extraction plan from tree first (§8.1 step 8) ──
+      onProgress?.("planning", "Computing extraction plan from repository tree...");
+
+      // Fetch root workspace declaration files if present in tree
+      let rootPackageJson: string | null = null;
+      let pnpmWorkspaceYaml: string | null = null;
+      let lernaJson: string | null = null;
+
+      const rootPkgEntry = entries.find((e) => e.path === "package.json");
+      const pnpmEntry = entries.find((e) => e.path === "pnpm-workspace.yaml" || e.path === "pnpm-workspace.yml");
+      const lernaEntry = entries.find((e) => e.path === "lerna.json");
+
+      if (rootPkgEntry?.blobSha) {
+        try {
+          const { getFileBlobContent } = await import("../github/tree");
+          rootPackageJson = await getFileBlobContent(owner, repo, rootPkgEntry.blobSha, token);
+          if (rootPackageJson) metaFiles["package.json"] = rootPackageJson;
+        } catch {
+          // ignore blob fetch failure; fallback discovery will be used
+        }
+      }
+      if (pnpmEntry?.blobSha) {
+        try {
+          const { getFileBlobContent } = await import("../github/tree");
+          pnpmWorkspaceYaml = await getFileBlobContent(owner, repo, pnpmEntry.blobSha, token);
+          if (pnpmWorkspaceYaml) metaFiles[pnpmEntry.path] = pnpmWorkspaceYaml;
+        } catch {
+          // ignore
+        }
+      }
+      if (lernaEntry?.blobSha) {
+        try {
+          const { getFileBlobContent } = await import("../github/tree");
+          lernaJson = await getFileBlobContent(owner, repo, lernaEntry.blobSha, token);
+          if (lernaJson) metaFiles["lerna.json"] = lernaJson;
+        } catch {
+          // ignore
+        }
+      }
+
+      extractionPlan = buildExtractionPlan(entries, {
+        maxFilesIndexed: INDEXING_LIMITS.maxFilesIndexed,
+        maxWorkspaceManifests: INDEXING_LIMITS.maxWorkspaceManifests,
+        maxFileBytes: INDEXING_LIMITS.maxFileBytes,
+        maxSourceBytes: INDEXING_LIMITS.maxSourceBytes,
+        rootPackageJson,
+        pnpmWorkspaceYaml,
+        lernaJson,
+      });
+
+      onProgress?.(
+        "downloading",
+        `Plan ready: ${extractionPlan.parseSet.size} source files (${extractionPlan.stats.eligibleFiles} eligible), ${extractionPlan.workspaceManifestSet.size} manifests. Streaming archive...`
+      );
 
       try {
-        const maxSourceBytes = INDEXING_LIMITS.maxSourceBytes;
-        const maxFilesIndexed = INDEXING_LIMITS.maxFilesIndexed;
-        let metaTotalSize = 0;
+        let metaTotalSize = Object.values(metaFiles).reduce((sum, c) => sum + c.length, 0);
 
-        await streamRepoTarball(owner, repo, commitSha, token, async (file) => {
-          // ── Meta files ────────────────────────────────────────────────────
-          if (file.isMeta && metaTotalSize < META_TOTAL_MAX && file.size <= META_FILE_MAX) {
-            metaFiles[file.path] = file.content;
-            metaTotalSize += file.size;
-          }
+        await streamRepoTarball(
+          owner,
+          repo,
+          commitSha,
+          token,
+          async (file) => {
+            // ── Meta files ────────────────────────────────────────────────────
+            if (extractionPlan!.metaSet.has(file.path) && metaTotalSize < META_TOTAL_MAX && file.size <= META_FILE_MAX) {
+              metaFiles[file.path] = file.content;
+              metaTotalSize += file.size;
+            }
 
-          // ── Workspace package manifests ───────────────────────────────────
-          if (file.path.endsWith("package.json") && file.content.length <= META_FILE_MAX) {
-            workspaceManifestInputs.push({ path: file.path, content: file.content });
-          }
+            // ── Workspace package manifests ───────────────────────────────────
+            if (extractionPlan!.workspaceManifestSet.has(file.path) && file.content.length <= META_FILE_MAX) {
+              workspaceManifestInputs.push({ path: file.path, content: file.content });
+            }
 
-          // ── LOC counting for all eligible text files ──────────────────────
-          const languageName = detectLanguageName(file.path);
-          if (languageName) {
-            const lines = countPhysicalLines(file.content);
-            loc[languageName] = (loc[languageName] ?? 0) + lines;
-            totalLines += lines;
-          }
+            // ── LOC counting for planned loc files ────────────────────────────
+            if (extractionPlan!.locSet.has(file.path)) {
+              const languageName = detectLanguageName(file.path);
+              if (languageName) {
+                const lines = countPhysicalLines(file.content);
+                loc[languageName] = (loc[languageName] ?? 0) + lines;
+                totalLines += lines;
+              }
+            }
 
-          // ── Parse source files ────────────────────────────────────────────
-          if (parsedCount < maxFilesIndexed && !shouldIgnorePath(file.path)) {
-            const isCode = Boolean(getLanguageForPath(file.path));
-            if (isCode && totalSourceBytes < maxSourceBytes) {
+            // ── Parse source files ────────────────────────────────────────────
+            if (extractionPlan!.parseSet.has(file.path)) {
               try {
                 const parsed = await parseSourceFile(file.path, file.content);
                 parsedFiles.push(parsed);
                 fileMap.set(file.path, parsed);
-                totalSourceBytes += file.size;
                 parsedCount++;
                 if (parsedCount % 50 === 0) {
                   onProgress?.("parsing", `Parsed ${parsedCount} source files...`);
@@ -370,8 +436,9 @@ export async function getOrBuildRepoIndex(
                 // Skip files that fail to parse
               }
             }
-          }
-        });
+          },
+          extractionPlan.plannedPaths
+        );
       } catch (err) {
         const msg = (err as Error).message;
         if (
@@ -525,7 +592,7 @@ export async function getOrBuildRepoIndex(
       graph = builtGraph;
 
       // Stats
-      const indexStats = computeStats(entries, parsedFiles, resolved);
+      const indexStats = computeStats(entries, parsedFiles, resolved, extractionPlan?.stats);
       stats = indexStats;
     } else {
       // Light mode: stack from meta files only, no map/graph/loc
@@ -547,6 +614,7 @@ export async function getOrBuildRepoIndex(
     const index: RepoIndex = {
       owner, repo, commitSha,
       mode: useLightMode ? "light" : "full",
+      indexVersion: INDEX_VERSION,
       tree: entries,
       parsedFiles,
       metaFiles,
@@ -594,6 +662,7 @@ export async function getOrBuildRepoIndex(
           stats,
           loc: useLightMode ? null : loc,
           cpuMs,
+          indexVersion: INDEX_VERSION,
           createdAt: new Date(),
           lastUsedAt: new Date(),
         })
@@ -620,6 +689,7 @@ export async function getOrBuildRepoIndex(
             totalLines,
             loc: useLightMode ? null : loc,
             cpuMs,
+            indexVersion: INDEX_VERSION,
           },
         });
     } catch (dbErr) {

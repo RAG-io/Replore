@@ -12,6 +12,7 @@
 import { FileEdge } from "./import-resolver";
 import { ParsedFileResult } from "../indexer/parser";
 import { TreeFileEntry } from "../github/tree";
+import { isTestPath } from "../indexer/filters";
 import { env } from "../config/env";
 
 export interface GraphNode {
@@ -359,6 +360,7 @@ function aggregateGraph(
     inWeight: inWeights.get(id) ?? 0,
     outWeight: outWeights.get(id) ?? 0,
     topFiles: files
+      .filter((f) => !isTestPath(f))
       .sort((a, b) => (fileInDegree.get(b) ?? 0) - (fileInDegree.get(a) ?? 0))
       .slice(0, 5),
   }));

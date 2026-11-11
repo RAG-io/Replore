@@ -1,12 +1,12 @@
 /**
- * Replore — Deterministic index-time stats (Phase 4, spec 8.2).
- * largestFiles, mostImported, externalTop — no LLM.
+ * Replore — Deterministic index-time stats (Phase 4 / 4.1, spec 8.1/8.2).
+ * largestFiles, mostImported, externalTop, and parse plan coverage stats.
  */
 
 import { ResolvedImports } from "./import-resolver";
 import { ParsedFileResult } from "../indexer/parser";
 import { TreeFileEntry } from "../github/tree";
-import { shouldIgnorePath } from "../indexer/filters";
+import { shouldIgnorePath, isTestPath } from "../indexer/filters";
 
 export interface FileStat {
   path: string;
@@ -27,40 +27,46 @@ export interface IndexStats {
   largestFiles: FileStat[];         // top 10 source files by size
   mostImported: ImportedFileStat[]; // top 10 by in-degree
   externalTop: ExternalModuleStat[]; // top 10 external/unresolved modules
+  parsedFiles?: number;
+  eligibleFiles?: number;
+  parseTruncated?: boolean;
 }
-
-const TEST_PATTERN = /\.(test|spec)\.|__tests__|\/tests?\/|test_|_test\./;
 
 export function computeStats(
   tree: TreeFileEntry[],
   parsedFiles: ParsedFileResult[],
-  resolved: ResolvedImports
+  resolved: ResolvedImports,
+  parseStats?: {
+    parsedFiles: number;
+    eligibleFiles: number;
+    parseTruncated: boolean;
+  }
 ): IndexStats {
   const parsedPathSet = new Set(parsedFiles.map((f) => f.path));
 
-  // Largest source files (by size in tree)
+  // Largest source files (by size in tree, excluding tests)
   const largestFiles: FileStat[] = tree
     .filter(
       (e) =>
         parsedPathSet.has(e.path) &&
         !shouldIgnorePath(e.path) &&
-        !TEST_PATTERN.test(e.path)
+        !isTestPath(e.path)
     )
     .sort((a, b) => (b.size ?? 0) - (a.size ?? 0))
     .slice(0, 10)
     .map((e) => ({ path: e.path, size: e.size ?? 0 }));
 
-  // Most imported (by in-degree from resolved edges)
+  // Most imported (by in-degree from resolved edges, excluding tests)
   const inDegree = new Map<string, number>();
   for (const { toPath } of resolved.edges) {
     inDegree.set(toPath, (inDegree.get(toPath) ?? 0) + 1);
   }
 
   const mostImported: ImportedFileStat[] = [...inDegree.entries()]
-    .filter(([p]) => parsedPathSet.has(p) && !TEST_PATTERN.test(p))
+    .filter(([p]) => parsedPathSet.has(p) && !isTestPath(p))
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
-    .map(([path, inDegree]) => ({ path, inDegree }));
+    .map(([path, deg]) => ({ path, inDegree: deg }));
 
   // External top modules
   const externalTop: ExternalModuleStat[] = [...resolved.externalModules.entries()]
@@ -68,6 +74,12 @@ export function computeStats(
     .slice(0, 10)
     .map(([name, importingFiles]) => ({ name, importingFiles }));
 
-  return { largestFiles, mostImported, externalTop };
+  return {
+    largestFiles,
+    mostImported,
+    externalTop,
+    parsedFiles: parseStats?.parsedFiles ?? parsedFiles.length,
+    eligibleFiles: parseStats?.eligibleFiles ?? parsedFiles.length,
+    parseTruncated: parseStats?.parseTruncated ?? false,
+  };
 }
-

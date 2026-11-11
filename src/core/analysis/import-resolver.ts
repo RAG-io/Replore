@@ -10,6 +10,8 @@
  * Never draws unresolved imports.
  */
 
+import { isTestPath } from "../indexer/filters";
+
 /** Raw import record from the parser. */
 export interface RawImport {
   spec: string;    // the import specifier as written
@@ -383,13 +385,16 @@ export function resolveAllImports(
   const externalFiles = new Map<string, Set<string>>(); // pkg → Set<fromPath>
 
   for (const file of parsedFiles) {
+    // Spec 8.2 / Task 3: Test files never create edges and do not contribute to in-degree.
+    if (isTestPath(file.path)) continue;
+
     for (const rawImp of file.imports) {
       const imp: RawImport = typeof rawImp === "string" ? { spec: rawImp } : rawImp;
       const result = resolveImport(file.path, imp, file.language, ctx);
 
       if (result.kind === "internal") {
-        // Skip self-edges
-        if (result.toPath !== file.path) {
+        // Skip self-edges and edges pointing to test files
+        if (result.toPath !== file.path && !isTestPath(result.toPath)) {
           edges.push({ fromPath: file.path, toPath: result.toPath });
         }
       } else if (result.kind === "external") {

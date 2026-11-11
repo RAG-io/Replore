@@ -41,6 +41,7 @@ export const repoIndex = pgTable(
     entryPoints: jsonb("entry_points"),
     loc: jsonb("loc"),
     cpuMs: integer("cpu_ms").notNull(),
+    indexVersion: integer("index_version").default(1).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }).defaultNow().notNull(),
   },

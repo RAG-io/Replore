@@ -16,9 +16,10 @@ export async function streamRepoTarball(
   repo: string,
   commitSha: string,
   token?: string,
-  onFile?: (file: StreamedFileEntry) => Promise<void> | void
+  onFile?: (file: StreamedFileEntry) => Promise<void> | void,
+  plannedPaths?: Set<string>
 ): Promise<{ totalFiles: number; totalBytes: number }> {
-  const authToken = token || env.GITHUB_SERVER_PAT || env.GITHUB_TOKEN;
+  const authToken = token || env.GITHUB_SERVER_PAT;
 
   // 1. Fetch tarball endpoint with manual redirect
   const apiUrl = `https://api.github.com/repos/${owner}/${repo}/tarball/${commitSha}`;
@@ -38,7 +39,7 @@ export async function streamRepoTarball(
 
   if (res.status === 403) {
     throw new Error(
-      "GITHUB_RATE_LIMITED: GitHub API rate limit reached (unauthenticated limit is 60 req/hr). Add a GITHUB_TOKEN in your .env.local for 5,000 req/hr."
+      "GITHUB_RATE_LIMITED: GitHub API rate limit reached (unauthenticated limit is 60 req/hr). Add a GITHUB_SERVER_PAT in your .env.local for 5,000 req/hr."
     );
   }
 
@@ -132,6 +133,20 @@ export async function streamRepoTarball(
       }
 
       const filePath = rawPath.slice(slashIdx + 1);
+
+      // Zip-slip protection: reject paths containing ".." or starting with "/"
+      if (filePath.includes("..") || filePath.startsWith("/")) {
+        stream.resume();
+        next();
+        return;
+      }
+
+      // Plan-first extraction: if planned paths set provided, only extract planned files
+      if (plannedPaths && !plannedPaths.has(filePath)) {
+        stream.resume();
+        next();
+        return;
+      }
 
       // Check filters
       if (shouldIgnorePath(filePath) || header.size > maxFileBytes) {

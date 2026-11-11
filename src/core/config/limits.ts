@@ -73,6 +73,9 @@ export const INDEXING_LIMITS = {
   get maxTreePaths() {
     return env.MAX_TREE_PATHS;
   },
+  get maxWorkspaceManifests() {
+    return env.MAX_WORKSPACE_MANIFESTS;
+  },
   get contextCharBudget() {
     return env.CONTEXT_CHAR_BUDGET;
   },

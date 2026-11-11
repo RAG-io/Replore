@@ -4,6 +4,7 @@
  */
 
 import { TreeFileEntry } from "../github/tree";
+import { isTestPath } from "../indexer/filters";
 
 export interface EntryPoint {
   path: string;
@@ -89,7 +90,7 @@ export function detectEntryPoints(
 
   function add(path: string, reason: string) {
     const resolved = resolveToExisting(path, pathSet);
-    if (resolved && !seenPaths.has(resolved)) {
+    if (resolved && !seenPaths.has(resolved) && !isTestPath(resolved)) {
       seenPaths.add(resolved);
       entries.push({ path: resolved, kind: "entry", reason });
     }
@@ -188,9 +189,8 @@ export function buildStartReadingList(
   }
 
   // 3. Most-imported source files (in-degree ≥ 3), excluding tests/generated
-  const TEST_PATTERN = /\.(test|spec)\.|__tests__|\/tests?\/|test_|_test\./;
   const topImported = [...importInDegree.entries()]
-    .filter(([p, deg]) => deg >= 3 && !TEST_PATTERN.test(p) && pathSet.has(p))
+    .filter(([p, deg]) => deg >= 3 && !isTestPath(p) && pathSet.has(p))
     .sort((a, b) => b[1] - a[1])
     .slice(0, 7);
 

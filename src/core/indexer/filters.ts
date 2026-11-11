@@ -2,6 +2,7 @@
  * Replore — Indexer path filters.
  * Section 8.1: Ignore node_modules, vendor, dist, build, .next, target, __pycache__,
  * venv, .git, third_party, minified files, lockfiles, snapshots, fixtures, testdata.
+ * Section 8.1/8.2: Test patterns and fixture/generated exclusions.
  */
 
 const IGNORED_DIRS = new Set([
@@ -50,6 +51,92 @@ export function shouldIgnorePath(path: string): boolean {
   // Check binary extension
   const ext = normalized.split(".").pop()?.toLowerCase();
   if (ext && BINARY_EXTENSIONS.has(ext)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Returns true if a path matches test file or test directory patterns.
+ * Spec 8.1 step 8 / 8.2: __tests__, *.test.*, *.spec.*, test/, tests/, e2e/.
+ * Excluded from parse plan, import edges, in-degree, mostImported, startReading.
+ */
+export function isTestPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/");
+  const segments = normalized.split("/");
+  const fileName = segments[segments.length - 1] ?? "";
+
+  // Directory segment check
+  for (let i = 0; i < segments.length - 1; i++) {
+    const seg = segments[i]!.toLowerCase();
+    if (
+      seg === "__tests__" ||
+      seg === "test" ||
+      seg === "tests" ||
+      seg === "e2e" ||
+      seg === "testdata" ||
+      seg === "__snapshots__"
+    ) {
+      return true;
+    }
+  }
+
+  // Filename check
+  const lowerFile = fileName.toLowerCase();
+  if (
+    /\.(test|spec)\.[^.]+$/.test(lowerFile) ||
+    /^test_[^.]+\.py$/.test(lowerFile) ||
+    /_test\.[^.]+$/.test(lowerFile) ||
+    lowerFile === "test.ts" ||
+    lowerFile === "test.js" ||
+    lowerFile === "test.py"
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Returns true if a path matches fixtures, generated, or vendored files.
+ * Spec 8.1 step 8: eligible source files exclude tests, fixtures, generated and vendored files.
+ */
+export function isFixtureOrGenerated(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/");
+  const segments = normalized.split("/");
+  const fileName = segments[segments.length - 1] ?? "";
+
+  for (const seg of segments) {
+    const lower = seg.toLowerCase();
+    if (
+      lower === "fixtures" ||
+      lower === "fixture" ||
+      lower === "__mocks__" ||
+      lower === "mocks" ||
+      lower === "mock" ||
+      lower === "__generated__" ||
+      lower === "generated" ||
+      lower === "examples" ||
+      lower === "example" ||
+      lower === "docs" ||
+      lower === "third_party" ||
+      lower === "vendor" ||
+      lower === "node_modules"
+    ) {
+      return true;
+    }
+  }
+
+  const lowerFile = fileName.toLowerCase();
+  if (
+    lowerFile.includes(".generated.") ||
+    lowerFile.endsWith(".min.js") ||
+    lowerFile.endsWith(".min.css") ||
+    lowerFile.endsWith(".map") ||
+    lowerFile.endsWith(".pb.go") ||
+    lowerFile.endsWith("_pb2.py")
+  ) {
     return true;
   }
 
