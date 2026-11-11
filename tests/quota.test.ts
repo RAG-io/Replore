@@ -12,6 +12,7 @@ import { resolveActor, signAnonId, verifyAnonCookie } from "../src/core/quota/ac
 import { getUtcDayString, getSecondsUntilUtcMidnight, reserveRepoQuota } from "../src/core/quota/quota";
 import { QUOTA_LIMITS, ANTI_ABUSE } from "../src/core/config/limits";
 import { QUOTA_UPDATED_EVENT } from "../src/lib/recents";
+import { envSchema } from "../src/core/config/env";
 
 describe("Actor & Identity (§8.0)", () => {
   const secret = "test-secret-key-at-least-32-chars-long";
@@ -234,5 +235,46 @@ describe("Repository Quota Reservation & Meter Refresh (§3.2, Phase R3.1)", () 
 
     window.removeEventListener(QUOTA_UPDATED_EVENT, handler);
     vi.unstubAllGlobals();
+  });
+
+  describe("COOKIE_SECRET Production Security Validation", () => {
+    it("allows default secret in development", () => {
+      const res = envSchema.safeParse({ NODE_ENV: "development" });
+      expect(res.success).toBe(true);
+    });
+
+    it("rejects short COOKIE_SECRET in production", () => {
+      const res = envSchema.safeParse({
+        NODE_ENV: "production",
+        COOKIE_SECRET: "short-secret",
+      });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        const issues = res.error.issues;
+        expect(issues.some(issue => (issue.path as unknown[]).includes("COOKIE_SECRET"))).toBe(true);
+      }
+    });
+
+    it("rejects old development placeholders in production", () => {
+      const res1 = envSchema.safeParse({
+        NODE_ENV: "production",
+        COOKIE_SECRET: "replore-development-secret-must-be-at-least-32-chars-long",
+      });
+      expect(res1.success).toBe(false);
+
+      const res2 = envSchema.safeParse({
+        NODE_ENV: "production",
+        COOKIE_SECRET: "replore-dev-secret-key-at-least-32-chars-long",
+      });
+      expect(res2.success).toBe(false);
+    });
+
+    it("accepts valid >= 32 char custom secret in production", () => {
+      const res = envSchema.safeParse({
+        NODE_ENV: "production",
+        COOKIE_SECRET: "my-super-secure-production-cookie-secret-12345",
+      });
+      expect(res.success).toBe(true);
+    });
   });
 });

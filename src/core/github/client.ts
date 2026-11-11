@@ -8,7 +8,7 @@ import { env } from "../config/env";
  */
 
 export function createOctokit(token?: string): Octokit {
-  const authToken = token || env.GITHUB_SERVER_PAT || env.GITHUB_TOKEN;
+  const authToken = token || env.GITHUB_SERVER_PAT;
   return new Octokit({
     auth: authToken || undefined,
     userAgent: "Replore/1.0",
@@ -44,14 +44,14 @@ export function isRateLimitError(err: unknown): boolean {
  */
 export function wrapGitHubError(err: unknown): Error {
   if (isRateLimitError(err)) {
-    const hasToken = !!(env.GITHUB_SERVER_PAT || env.GITHUB_TOKEN);
+    const hasToken = !!env.GITHUB_SERVER_PAT;
     if (hasToken) {
       return new Error(
         "GITHUB_RATE_LIMITED: Your GitHub token's rate limit has been exceeded. Please wait a few minutes and try again."
       );
     }
     return new Error(
-      "GITHUB_RATE_LIMITED: GitHub API rate limit reached (unauthenticated limit is 60 req/hr). Add a GITHUB_TOKEN in your .env.local for 5,000 req/hr."
+      "GITHUB_RATE_LIMITED: GitHub API rate limit reached (unauthenticated limit is 60 req/hr). Add a GITHUB_SERVER_PAT in your .env.local for 5,000 req/hr."
     );
   }
   return err instanceof Error ? err : new Error(String(err));

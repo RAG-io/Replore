@@ -140,7 +140,7 @@ export async function GET(
         {
           error: {
             code: "GITHUB_RATE_LIMITED",
-            message: "GitHub API rate limit reached. Add a GITHUB_TOKEN in your .env.local for 5,000 req/hr.",
+            message: "GitHub API rate limit reached. Add a GITHUB_SERVER_PAT in your .env.local for 5,000 req/hr.",
           },
         },
         { status: 429 }

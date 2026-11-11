@@ -6,7 +6,7 @@ import { z } from "zod";
  * Framework-independent (no next/* imports).
  */
 
-const envSchema = z.object({
+export const envSchema = z.object({
   // Security / Identity
   COOKIE_SECRET: z.string().default("replore-dev-secret-key-at-least-32-chars-long"),
 
@@ -65,6 +65,7 @@ const envSchema = z.object({
   MAX_FILE_KB: z.coerce.number().default(128),
   MAX_TAR_ENTRIES: z.coerce.number().default(20000),
   MAX_TREE_PATHS: z.coerce.number().default(20000),
+  MAX_WORKSPACE_MANIFESTS: z.coerce.number().default(200),
   MAX_GRAPH_NODES: z.coerce.number().default(40),
   MIN_GRAPH_NODES: z.coerce.number().default(8),
   MIN_GRAPH_EDGES: z.coerce.number().default(5),
@@ -77,6 +78,22 @@ const envSchema = z.object({
   NEXT_PUBLIC_DEMO_VIDEO_URL: z.string().optional(),
   NEXT_PUBLIC_APP_URL: z.string().default("http://localhost:3000"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+}).superRefine((data, ctx) => {
+  if (data.NODE_ENV === "production") {
+    const secret = data.COOKIE_SECRET;
+    const isTooShort = !secret || secret.length < 32;
+    const isPlaceholder =
+      secret === "replore-development-secret-must-be-at-least-32-chars-long" ||
+      secret === "replore-dev-secret-key-at-least-32-chars-long";
+    if (isTooShort || isPlaceholder) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["COOKIE_SECRET"],
+        message:
+          "In production, COOKIE_SECRET must be at least 32 characters and must not match the default placeholder.",
+      });
+    }
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

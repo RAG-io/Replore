@@ -20,13 +20,17 @@ import type { PersistedGraph } from "../src/core/analysis/graph-builder";
 import type { IndexStats } from "../src/core/analysis/stats";
 
 function loadLocalEnv(): void {
-  const envPath = path.join(process.cwd(), ".env.local");
-  if (!fs.existsSync(envPath)) return;
-  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
-    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
-    if (!match || process.env[match[1]!] !== undefined) continue;
-    const raw = match[2]!;
-    process.env[match[1]!] = raw.replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, "$1$2");
+  for (const name of [".env.local", ".env"]) {
+    const envPath = path.join(process.cwd(), name);
+    if (!fs.existsSync(envPath)) continue;
+    for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+      if (!match || process.env[match[1]!] !== undefined) continue;
+      const raw = match[2]!.trim();
+      process.env[match[1]!] = raw.replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, "$1$2");
+    }
   }
 }
 
@@ -48,6 +52,10 @@ function formatBytes(bytes: number): string {
 
 async function main() {
   loadLocalEnv();
+
+  if (!process.env.GITHUB_SERVER_PAT) {
+    console.warn("Notice: GITHUB_SERVER_PAT is not set; indexing will use unauthenticated GitHub limit (60 req/hr).");
+  }
 
   const { getOrBuildRepoIndex } = await import("../src/core/indexer/index-repo");
   const { parseRepoInput } = await import("../src/core/github/validate");

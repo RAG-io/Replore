@@ -3,28 +3,40 @@ import path from "node:path";
 import { sql } from "drizzle-orm";
 
 // 1. Ensure .env.local is loaded
-function loadEnv() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (fs.existsSync(envPath)) {
-    const lines = fs.readFileSync(envPath, "utf-8").split("\n");
-    for (const line of lines) {
+function loadLocalEnv(): void {
+  for (const name of [".env.local", ".env"]) {
+    const envPath = path.join(process.cwd(), name);
+    if (!fs.existsSync(envPath)) continue;
+    for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith("#")) continue;
-      const eqIdx = trimmed.indexOf("=");
-      if (eqIdx !== -1) {
-        const key = trimmed.slice(0, eqIdx).trim();
-        let val = trimmed.slice(eqIdx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        process.env[key] = val;
-      }
+      const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+      if (!match || process.env[match[1]!] !== undefined) continue;
+      const raw = match[2]!.trim();
+      process.env[match[1]!] = raw.replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, "$1$2");
     }
   }
 }
-loadEnv();
+loadLocalEnv();
 
 async function runTests() {
+  const missing: string[] = [];
+  if (!process.env.DATABASE_URL_UNPOOLED && !process.env.DATABASE_URL) {
+    missing.push("DATABASE_URL_UNPOOLED (or DATABASE_URL)");
+  }
+  if (!process.env.UPSTASH_REDIS_REST_URL) {
+    missing.push("UPSTASH_REDIS_REST_URL");
+  }
+  if (!process.env.UPSTASH_REDIS_REST_TOKEN) {
+    missing.push("UPSTASH_REDIS_REST_TOKEN");
+  }
+
+  if (missing.length > 0) {
+    console.error(`Missing required environment variable(s): ${missing.join(", ")}`);
+    console.error("Please configure these in .env.local or your environment.");
+    process.exit(1);
+  }
+
   console.log("=========================================================");
   console.log("REPLORE — PHASE R2 DATABASE & REDIS QUOTA VERIFICATION");
   console.log("=========================================================\n");
