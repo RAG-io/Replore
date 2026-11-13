@@ -39,7 +39,7 @@ export async function streamRepoTarball(
 
   if (res.status === 403) {
     throw new Error(
-      "GITHUB_RATE_LIMITED: GitHub API rate limit reached (unauthenticated limit is 60 req/hr). Add a GITHUB_SERVER_PAT in your .env.local for 5,000 req/hr."
+      "GITHUB_RATE_LIMITED: GitHub is busy right now — try again later or add your own token in Settings."
     );
   }
 

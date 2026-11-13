@@ -30,6 +30,8 @@ export interface IndexStats {
   parsedFiles?: number;
   eligibleFiles?: number;
   parseTruncated?: boolean;
+  filesWithParseErrors?: number;
+  skipReasons?: Record<string, number>;
 }
 
 export function computeStats(
@@ -40,6 +42,8 @@ export function computeStats(
     parsedFiles: number;
     eligibleFiles: number;
     parseTruncated: boolean;
+    filesWithParseErrors?: number;
+    skipReasons?: Record<string, number>;
   }
 ): IndexStats {
   const parsedPathSet = new Set(parsedFiles.map((f) => f.path));
@@ -74,6 +78,10 @@ export function computeStats(
     .slice(0, 10)
     .map(([name, importingFiles]) => ({ name, importingFiles }));
 
+  const filesWithParseErrors =
+    parseStats?.filesWithParseErrors ??
+    parsedFiles.filter((f) => f.hasParseErrors).length;
+
   return {
     largestFiles,
     mostImported,
@@ -81,5 +89,7 @@ export function computeStats(
     parsedFiles: parseStats?.parsedFiles ?? parsedFiles.length,
     eligibleFiles: parseStats?.eligibleFiles ?? parsedFiles.length,
     parseTruncated: parseStats?.parseTruncated ?? false,
+    filesWithParseErrors,
+    skipReasons: parseStats?.skipReasons,
   };
 }

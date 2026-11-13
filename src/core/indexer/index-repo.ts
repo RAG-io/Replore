@@ -433,7 +433,19 @@ export async function getOrBuildRepoIndex(
                   onProgress?.("parsing", `Parsed ${parsedCount} source files...`);
                 }
               } catch {
-                // Skip files that fail to parse
+                // Spec 8.1: A file is only "unparsed" if it was skipped by the plan or exceeded a limit.
+                const detected = detectLanguageName(file.path) || "unknown";
+                const fallback: ParsedFileResult = {
+                  path: file.path,
+                  language: detected,
+                  symbols: [],
+                  imports: [],
+                  lineCount: file.content.split("\n").length,
+                  hasParseErrors: true,
+                };
+                parsedFiles.push(fallback);
+                fileMap.set(file.path, fallback);
+                parsedCount++;
               }
             }
           },
@@ -592,7 +604,14 @@ export async function getOrBuildRepoIndex(
       graph = builtGraph;
 
       // Stats
-      const indexStats = computeStats(entries, parsedFiles, resolved, extractionPlan?.stats);
+      const filesWithParseErrors = parsedFiles.filter((f) => f.hasParseErrors).length;
+      const indexStats = computeStats(entries, parsedFiles, resolved, {
+        parsedFiles: parsedFiles.length,
+        eligibleFiles: extractionPlan?.stats.eligibleFiles ?? parsedFiles.length,
+        parseTruncated: extractionPlan?.stats.parseTruncated ?? false,
+        filesWithParseErrors,
+        skipReasons: extractionPlan?.stats.skipReasons,
+      });
       stats = indexStats;
     } else {
       // Light mode: stack from meta files only, no map/graph/loc

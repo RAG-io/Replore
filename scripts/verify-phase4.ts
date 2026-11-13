@@ -203,6 +203,9 @@ async function main() {
     parsedFiles?: number;
     eligibleFiles?: number;
     parseTruncated?: boolean;
+    filesWithParseErrors?: number;
+    skipReasons?: Record<string, number>;
+    externalTop?: Array<{ name: string; importingFiles: number }>;
   }) || {};
   const mostImported = statsObj.mostImported || [];
   const testInMostImported = mostImported.filter((m) => isTestPath(m.path));
@@ -224,7 +227,29 @@ async function main() {
       : `found test files: ${testInStartReading.map((t) => t.path).join(", ")}`
   );
 
-  // 9. Graph edges valid
+  // 9. Parse coverage checks
+  const eligibleFiles = statsObj.eligibleFiles ?? index.parsedFiles.length;
+  const parsedFilesCount = statsObj.parsedFiles ?? index.parsedFiles.length;
+  const parseTruncated = statsObj.parseTruncated ?? false;
+  const coverageRatio = eligibleFiles > 0 ? parsedFilesCount / eligibleFiles : 1;
+  const coveragePassed = parseTruncated ? true : coverageRatio >= 0.95;
+  record(
+    "Parse coverage ratio (parsedFiles/eligibleFiles >= 0.95 unless truncated)",
+    coveragePassed,
+    parseTruncated
+      ? `truncated at cap: parsed ${parsedFilesCount}/${eligibleFiles} (${(coverageRatio * 100).toFixed(1)}%)`
+      : `parsed ${parsedFilesCount}/${eligibleFiles} (${(coverageRatio * 100).toFixed(1)}%)`
+  );
+
+  // 10. External modules >= 5
+  const externalTop = statsObj.externalTop || [];
+  record(
+    ">= 5 distinct top external modules",
+    externalTop.length >= 5,
+    `${externalTop.length} external modules recorded (${externalTop.slice(0, 5).map((m) => m.name).join(", ")})`
+  );
+
+  // 11. Graph edges valid
   const nodeIds = new Set(nodes.map((n) => n.id));
   let invalidEdgesCount = 0;
   for (const edge of edges) {
@@ -238,7 +263,7 @@ async function main() {
     `${edges.length} edges checked, ${invalidEdgesCount} invalid`
   );
 
-  // 10. Deterministic cache hit on same SHA
+  // 12. Deterministic cache hit on same SHA
   const cachedRun = await getOrBuildRepoIndex(owner, repo, commitSha, token);
   const cacheHit =
     cachedRun.indexVersion === INDEX_VERSION &&
@@ -250,13 +275,19 @@ async function main() {
     `cached indexVersion=${cachedRun.indexVersion}, parsedFiles=${cachedRun.parsedFiles.length}`
   );
 
-  // 11. facebook/react-specific checks
+  // 13. facebook/react-specific checks
   const isReact = owner.toLowerCase() === "facebook" && repo.toLowerCase() === "react";
   if (isReact) {
     record(
       "React: graph mode is workspace",
       graphObj.mode === "workspace",
       `mode = "${graphObj.mode}"`
+    );
+
+    record(
+      "React: parsedFiles >= 1,000",
+      parsedFilesCount >= 1000,
+      `parsedFiles = ${parsedFilesCount} (eligible = ${eligibleFiles})`
     );
 
     const REQUIRED_REACT_PACKAGES = ["react", "react-dom", "react-reconciler", "scheduler", "shared"];
@@ -299,6 +330,7 @@ async function main() {
           commitSha,
           status: allPassed ? "PASS" : "FAIL",
           checks,
+          skipReasons: statsObj.skipReasons,
           graphSummary: {
             mode: graphObj.mode,
             nodeCount: nodes.length,
@@ -317,6 +349,14 @@ async function main() {
     for (const chk of checks) {
       const badge = chk.passed ? "PASS" : "FAIL";
       console.log(`[${badge}] ${chk.name}: ${chk.detail}`);
+    }
+
+    if (statsObj.skipReasons) {
+      console.log("\nSkip-Reason Summary:");
+      console.log("------------------------------------------------------------------");
+      for (const [reason, count] of Object.entries(statsObj.skipReasons)) {
+        console.log(`  ${reason.padEnd(25)}: ${count}`);
+      }
     }
 
     if (isReact) {

@@ -20,6 +20,8 @@ export interface ExtractionPlan {
     eligibleFiles: number;
     parsedFiles: number;
     parseTruncated: boolean;
+    filesWithParseErrors?: number;
+    skipReasons?: Record<string, number>;
   };
 }
 
@@ -123,11 +125,34 @@ export function buildExtractionPlan(
   }
 
   // 4. Parse set: eligible source files excluding tests, fixtures, generated, vendored
+  let ignoredDirCount = 0;
+  let sizeCapCount = 0;
+  let unsupportedExtCount = 0;
+  let testCount = 0;
+  let fixtureCount = 0;
+
   const eligibleEntries: TreeFileEntry[] = [];
   for (const entry of entries) {
-    if (shouldIgnorePath(entry.path) || entry.size > maxFileBytes) continue;
-    if (!getLanguageForPath(entry.path)) continue;
-    if (isTestPath(entry.path) || isFixtureOrGenerated(entry.path)) continue;
+    if (shouldIgnorePath(entry.path)) {
+      ignoredDirCount++;
+      continue;
+    }
+    if (entry.size > maxFileBytes) {
+      sizeCapCount++;
+      continue;
+    }
+    if (!getLanguageForPath(entry.path)) {
+      unsupportedExtCount++;
+      continue;
+    }
+    if (isTestPath(entry.path)) {
+      testCount++;
+      continue;
+    }
+    if (isFixtureOrGenerated(entry.path)) {
+      fixtureCount++;
+      continue;
+    }
     eligibleEntries.push(entry);
   }
 
@@ -160,6 +185,16 @@ export function buildExtractionPlan(
     plannedSourceBytes += entry.size;
   }
 
+  const planCutCount = Math.max(0, eligibleFiles - selectedToParse.length);
+  const skipReasons: Record<string, number> = {
+    test: testCount,
+    fixture_or_generated: fixtureCount,
+    ignored_directory: ignoredDirCount,
+    size_cap: sizeCapCount,
+    unsupported_extension: unsupportedExtCount,
+    plan_cut: planCutCount,
+  };
+
   const parseTruncated = selectedToParse.length < eligibleFiles;
   const parseSet = new Set<string>(selectedToParse.map((e) => e.path));
 
@@ -182,6 +217,7 @@ export function buildExtractionPlan(
       eligibleFiles,
       parsedFiles: parseSet.size,
       parseTruncated,
+      skipReasons,
     },
   };
 }

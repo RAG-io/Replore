@@ -112,7 +112,8 @@ export async function GET(
         {
           error: {
             code: "GITHUB_RATE_LIMITED",
-            message: "GitHub API rate limit reached. Add a GITHUB_SERVER_PAT in your .env.local for 5,000 req/hr.",
+            message:
+              "GitHub is busy right now — try again later or add your own token in Settings.",
           },
         },
         { status: 429 }

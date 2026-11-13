@@ -273,6 +273,35 @@ describe("Repository Quota Reservation & Meter Refresh (§3.2, Phase R3.1)", () 
       const res = envSchema.safeParse({
         NODE_ENV: "production",
         COOKIE_SECRET: "my-super-secure-production-cookie-secret-12345",
+        CRON_SECRET: "my-valid-cron-secret-123",
+      });
+      expect(res.success).toBe(true);
+    });
+
+    it("rejects missing or short CRON_SECRET in production", () => {
+      const res1 = envSchema.safeParse({
+        NODE_ENV: "production",
+        COOKIE_SECRET: "my-super-secure-production-cookie-secret-12345",
+      });
+      expect(res1.success).toBe(false);
+      if (!res1.success) {
+        expect(res1.error.issues.some((issue) => (issue.path as unknown[]).includes("CRON_SECRET"))).toBe(true);
+      }
+
+      const res2 = envSchema.safeParse({
+        NODE_ENV: "production",
+        COOKIE_SECRET: "my-super-secure-production-cookie-secret-12345",
+        CRON_SECRET: "short-cron",
+      });
+      expect(res2.success).toBe(false);
+      if (!res2.success) {
+        expect(res2.error.issues.some((issue) => (issue.path as unknown[]).includes("CRON_SECRET"))).toBe(true);
+      }
+    });
+
+    it("allows missing CRON_SECRET in development", () => {
+      const res = envSchema.safeParse({
+        NODE_ENV: "development",
       });
       expect(res.success).toBe(true);
     });

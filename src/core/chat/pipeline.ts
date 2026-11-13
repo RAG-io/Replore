@@ -337,8 +337,8 @@ function generateDeterministicAstAnswer(
 
   text += `\n---\n`;
   text += `> 💡 **Deterministic Code Analysis Mode Active**\n`;
-  text += `> This answer was generated deterministically from Replore's local Tree-sitter AST parser and codebase indexing because no \`GEMINI_API_KEY\` is currently configured.\n`;
-  text += `> To enable full natural-language streaming chat reasoning with Google Gemini, add your \`GEMINI_API_KEY\` in \`.env.local\` or in [Settings](/app/settings).\n`;
+  text += `> This answer was generated deterministically from Replore's local Tree-sitter AST parser and codebase indexing because no Gemini API key is currently configured.\n`;
+  text += `> To enable full natural-language streaming chat reasoning with Google Gemini, add your Gemini API key in [Settings](/settings).\n`;
 
   return text;
 }

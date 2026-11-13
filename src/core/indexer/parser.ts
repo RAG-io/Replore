@@ -20,6 +20,7 @@ export interface ParsedFileResult {
   symbols: SymbolInfo[];
   imports: string[];
   lineCount: number;
+  hasParseErrors?: boolean;
 }
 
 let isInitialized = false;
@@ -81,6 +82,138 @@ async function getLanguage(grammarName: string): Promise<Parser.Language | null>
   }
 }
 
+/** Strip single-line and multi-line comments from source code. */
+export function stripComments(content: string): string {
+  return content
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/[^\r\n]*/g, "$1");
+}
+
+/** Conservative regex-based import extraction over comment-stripped text. */
+export function extractRegexImports(content: string, languageName?: string): string[] {
+  const stripped = stripComments(content);
+  const results = new Set<string>();
+
+  // 1. Side-effect import: import "foo"
+  const sideEffectRegex = /\bimport\s+["']([^"']+)["']/g;
+  let m: RegExpExecArray | null;
+  while ((m = sideEffectRegex.exec(stripped)) !== null) {
+    if (m[1] && !m[1].includes("\n")) results.add(m[1].trim());
+  }
+
+  // 2. Named / default / type / typeof import: import ... from "foo"
+  const importFromRegex =
+    /\bimport\s+(?:type\s+|typeof\s+)?(?:[\w*\s{},$]+|[\w$]+\s*,\s*\{[\w\s{},$]+\})\s+from\s+["']([^"']+)["']/g;
+  while ((m = importFromRegex.exec(stripped)) !== null) {
+    if (m[1] && !m[1].includes("\n")) results.add(m[1].trim());
+  }
+
+  // 3. export ... from "foo"
+  const exportFromRegex =
+    /\bexport\s+(?:type\s+|typeof\s+)?(?:[\w*\s{},$]+)\s+from\s+["']([^"']+)["']/g;
+  while ((m = exportFromRegex.exec(stripped)) !== null) {
+    if (m[1] && !m[1].includes("\n")) results.add(m[1].trim());
+  }
+
+  // 4. require("foo")
+  const requireRegex = /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g;
+  while ((m = requireRegex.exec(stripped)) !== null) {
+    if (m[1] && !m[1].includes("\n")) results.add(m[1].trim());
+  }
+
+  // 5. dynamic import("foo")
+  const dynamicImportRegex = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  while ((m = dynamicImportRegex.exec(stripped)) !== null) {
+    if (m[1] && !m[1].includes("\n")) results.add(m[1].trim());
+  }
+
+  // 6. Python imports
+  if (languageName === "Python") {
+    const pyImport = /^\s*import\s+([\w, ]+)/gm;
+    while ((m = pyImport.exec(stripped)) !== null) {
+      if (m[1]) {
+        for (const item of m[1].split(",")) {
+          const mod = item.trim().split(/\s+as\s+/)[0]?.trim();
+          if (mod) results.add(mod);
+        }
+      }
+    }
+    const pyFrom = /^\s*from\s+([.\w]+)\s+import/gm;
+    while ((m = pyFrom.exec(stripped)) !== null) {
+      if (m[1]) results.add(m[1].trim());
+    }
+  }
+
+  return [...results];
+}
+
+/** Fallback regex-based symbol extraction for Flow components or parse-error fallbacks. */
+export function extractRegexSymbols(content: string): SymbolInfo[] {
+  const symbols: SymbolInfo[] = [];
+
+  // Flow component syntax: component Foo(...)
+  const componentRegex = /\bcomponent\s+([A-Za-z0-9_$]+)\s*\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = componentRegex.exec(content)) !== null) {
+    const name = m[1]!;
+    const charIndex = m.index;
+    const lineNumber = content.slice(0, charIndex).split("\n").length;
+    symbols.push({
+      name,
+      kind: "function",
+      startLine: lineNumber,
+      endLine: lineNumber,
+      exported: true,
+    });
+  }
+
+  // Function regex fallback: function foo(...)
+  const fnRegex = /\b(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g;
+  while ((m = fnRegex.exec(content)) !== null) {
+    const name = m[1]!;
+    const charIndex = m.index;
+    const lineNumber = content.slice(0, charIndex).split("\n").length;
+    if (!symbols.some((s) => s.name === name && s.startLine === lineNumber)) {
+      symbols.push({
+        name,
+        kind: "function",
+        startLine: lineNumber,
+        endLine: lineNumber,
+      });
+    }
+  }
+
+  // Class regex fallback: class Foo
+  const classRegex = /\b(?:export\s+)?class\s+([A-Za-z0-9_$]+)/g;
+  while ((m = classRegex.exec(content)) !== null) {
+    const name = m[1]!;
+    const charIndex = m.index;
+    const lineNumber = content.slice(0, charIndex).split("\n").length;
+    symbols.push({
+      name,
+      kind: "class",
+      startLine: lineNumber,
+      endLine: lineNumber,
+    });
+  }
+
+  // Type alias fallback: type Foo =
+  const typeRegex = /\b(?:export\s+)?(?:opaque\s+)?type\s+([A-Za-z0-9_$]+)\s*=/g;
+  while ((m = typeRegex.exec(content)) !== null) {
+    const name = m[1]!;
+    const charIndex = m.index;
+    const lineNumber = content.slice(0, charIndex).split("\n").length;
+    symbols.push({
+      name,
+      kind: "type",
+      startLine: lineNumber,
+      endLine: lineNumber,
+    });
+  }
+
+  return symbols;
+}
+
 export async function parseSourceFile(filePath: string, content: string): Promise<ParsedFileResult> {
   const langConfig = getLanguageForPath(filePath);
   const lines = content.split("\n");
@@ -97,201 +230,247 @@ export async function parseSourceFile(filePath: string, content: string): Promis
     };
   }
 
-  let wasmGrammar = langConfig.wasmGrammar;
-  // If JS/JSX contains Flow types or @flow, use tsx grammar so Flow types parse cleanly
-  if (wasmGrammar === "javascript" && (/@flow\b/.test(content) || /:\s*(string|number|boolean|any|void|\w+)\b/.test(content.slice(0, 1500)))) {
-    wasmGrammar = "tsx";
-  }
-
-  const lang = await getLanguage(wasmGrammar);
-  if (!lang) {
-    return {
-      path: filePath,
-      language: langConfig.name,
-      symbols: [],
-      imports: [],
-      lineCount,
-    };
-  }
-
-  const parser = new Parser();
-  parser.setLanguage(lang);
-
-  const tree = parser.parse(content);
-  const symbols: SymbolInfo[] = [];
-  const imports: string[] = [];
-
-  function traverse(node: Parser.SyntaxNode) {
-    // 1. Functions & Methods
-    // TS/JS: function_declaration, function_definition, method_definition
-    // Rust: function_item
-    // Go: function_declaration, method_declaration
-    // Python: function_definition
+  try {
+    let wasmGrammar = langConfig.wasmGrammar;
+    // If JS/JSX contains Flow types or @flow, use tsx grammar so Flow types parse cleanly
     if (
-      node.type === "function_declaration" ||
-      node.type === "function_definition" ||
-      node.type === "method_definition" ||
-      node.type === "function_item" ||
-      node.type === "method_declaration"
+      wasmGrammar === "javascript" &&
+      (/@flow\b/.test(content) ||
+        /:\s*(string|number|boolean|any|void|\w+)\b/.test(content.slice(0, 1500)) ||
+        /\b(?:component|opaque\s+type)\b/.test(content.slice(0, 1500)))
     ) {
-      const nameNode = node.childForFieldName("name");
-      if (nameNode) {
-        symbols.push({
-          name: nameNode.text,
-          kind: node.type.includes("method") ? "method" : "function",
-          startLine: node.startPosition.row + 1,
-          endLine: node.endPosition.row + 1,
-        });
-      }
+      wasmGrammar = "tsx";
     }
-    // 2. Classes & Structs
-    // TS/JS/Python: class_declaration, class_definition
-    // Rust: struct_item
-    // C/C++: struct_specifier, class_specifier
-    else if (
-      node.type === "class_declaration" ||
-      node.type === "class_definition" ||
-      node.type === "struct_item" ||
-      node.type === "struct_specifier" ||
-      node.type === "class_specifier"
-    ) {
-      const nameNode = node.childForFieldName("name");
-      if (nameNode) {
-        symbols.push({
-          name: nameNode.text,
-          kind: "class",
-          startLine: node.startPosition.row + 1,
-          endLine: node.endPosition.row + 1,
-        });
-      }
+
+    const lang = await getLanguage(wasmGrammar);
+    if (!lang) {
+      return {
+        path: filePath,
+        language: langConfig.name,
+        symbols: extractRegexSymbols(content),
+        imports: extractRegexImports(content, langConfig.name),
+        lineCount,
+        hasParseErrors: true,
+      };
     }
-    // 3. Interfaces & Traits
-    // TS: interface_declaration
-    // Rust: trait_item
-    else if (node.type === "interface_declaration" || node.type === "trait_item") {
-      const nameNode = node.childForFieldName("name");
-      if (nameNode) {
-        symbols.push({
-          name: nameNode.text,
-          kind: "interface",
-          startLine: node.startPosition.row + 1,
-          endLine: node.endPosition.row + 1,
-        });
-      }
-    }
-    // 4. Types & Enums
-    // TS: type_alias_declaration, enum_declaration
-    // Rust: enum_item
-    // Go: type_spec, type_declaration
-    else if (
-      node.type === "type_alias_declaration" ||
-      node.type === "enum_declaration" ||
-      node.type === "enum_item" ||
-      node.type === "type_spec"
-    ) {
-      const nameNode = node.childForFieldName("name");
-      if (nameNode) {
-        symbols.push({
-          name: nameNode.text,
-          kind: "type",
-          startLine: node.startPosition.row + 1,
-          endLine: node.endPosition.row + 1,
-        });
-      }
-    }
-    // 5. Variable declarators for arrow functions & function expressions
-    else if (node.type === "variable_declarator") {
-      const nameNode = node.childForFieldName("name");
-      const valueNode = node.childForFieldName("value");
+
+    const parser = new Parser();
+    parser.setLanguage(lang);
+
+    const tree = parser.parse(content);
+    const symbols: SymbolInfo[] = [];
+    const imports: string[] = [];
+    const hasError = tree.rootNode.hasError();
+
+    function traverse(node: Parser.SyntaxNode) {
+      // 1. Functions & Methods
+      // TS/JS: function_declaration, function_definition, method_definition
+      // Rust: function_item
+      // Go: function_declaration, method_declaration
+      // Python: function_definition
       if (
-        nameNode &&
-        valueNode &&
-        (valueNode.type === "arrow_function" ||
-          valueNode.type === "function_expression" ||
-          valueNode.type === "function")
+        node.type === "function_declaration" ||
+        node.type === "function_definition" ||
+        node.type === "method_definition" ||
+        node.type === "function_item" ||
+        node.type === "method_declaration"
       ) {
-        symbols.push({
-          name: nameNode.text,
-          kind: "function",
-          startLine: node.startPosition.row + 1,
-          endLine: node.endPosition.row + 1,
-        });
-      }
-    }
-    // 6. Imports & Dependencies
-    // TS/JS/Python: import_statement, import_from_statement
-    // Rust: use_declaration
-    // Go: import_spec
-    else if (node.type === "import_statement") {
-      const sourceNode = node.childForFieldName("source");
-      if (sourceNode) {
-        imports.push(sourceNode.text.replace(/['"]/g, ""));
-      } else {
-        // Python import: import os, sys, foo as bar
-        for (let i = 0; i < node.namedChildCount; i++) {
-          const child = node.namedChild(i);
-          if (child && (child.type === "dotted_name" || child.type === "aliased_import")) {
-            const nameNode = child.type === "aliased_import" ? child.childForFieldName("name") : child;
-            if (nameNode) imports.push(nameNode.text);
-          }
+        const nameNode = node.childForFieldName("name");
+        if (nameNode) {
+          symbols.push({
+            name: nameNode.text,
+            kind: node.type.includes("method") ? "method" : "function",
+            startLine: node.startPosition.row + 1,
+            endLine: node.endPosition.row + 1,
+          });
         }
       }
-    } else if (node.type === "import_from_statement") {
-      const moduleNode = node.childForFieldName("module_name");
-      if (moduleNode) {
-        imports.push(moduleNode.text);
-      } else {
+      // 2. Classes & Structs
+      // TS/JS/Python: class_declaration, class_definition
+      // Rust: struct_item
+      // C/C++: struct_specifier, class_specifier
+      else if (
+        node.type === "class_declaration" ||
+        node.type === "class_definition" ||
+        node.type === "struct_item" ||
+        node.type === "struct_specifier" ||
+        node.type === "class_specifier"
+      ) {
+        const nameNode = node.childForFieldName("name");
+        if (nameNode) {
+          symbols.push({
+            name: nameNode.text,
+            kind: "class",
+            startLine: node.startPosition.row + 1,
+            endLine: node.endPosition.row + 1,
+          });
+        }
+      }
+      // 3. Interfaces & Traits
+      // TS: interface_declaration
+      // Rust: trait_item
+      else if (node.type === "interface_declaration" || node.type === "trait_item") {
+        const nameNode = node.childForFieldName("name");
+        if (nameNode) {
+          symbols.push({
+            name: nameNode.text,
+            kind: "interface",
+            startLine: node.startPosition.row + 1,
+            endLine: node.endPosition.row + 1,
+          });
+        }
+      }
+      // 4. Types & Enums
+      // TS: type_alias_declaration, enum_declaration
+      // Rust: enum_item
+      // Go: type_spec, type_declaration
+      else if (
+        node.type === "type_alias_declaration" ||
+        node.type === "enum_declaration" ||
+        node.type === "enum_item" ||
+        node.type === "type_spec"
+      ) {
+        const nameNode = node.childForFieldName("name");
+        if (nameNode) {
+          symbols.push({
+            name: nameNode.text,
+            kind: "type",
+            startLine: node.startPosition.row + 1,
+            endLine: node.endPosition.row + 1,
+          });
+        }
+      }
+      // 5. Variable declarators for arrow functions & function expressions
+      else if (node.type === "variable_declarator") {
+        const nameNode = node.childForFieldName("name");
+        const valueNode = node.childForFieldName("value");
+        if (
+          nameNode &&
+          valueNode &&
+          (valueNode.type === "arrow_function" ||
+            valueNode.type === "function_expression" ||
+            valueNode.type === "function")
+        ) {
+          symbols.push({
+            name: nameNode.text,
+            kind: "function",
+            startLine: node.startPosition.row + 1,
+            endLine: node.endPosition.row + 1,
+          });
+        }
+      }
+      // 6. Imports & Dependencies
+      // TS/JS/Python: import_statement, import_from_statement, export_statement
+      // Rust: use_declaration
+      // Go: import_spec
+      else if (node.type === "import_statement") {
         const sourceNode = node.childForFieldName("source");
         if (sourceNode) {
           imports.push(sourceNode.text.replace(/['"]/g, ""));
         } else {
-          imports.push(node.text);
-        }
-      }
-    } else if (node.type === "call_expression") {
-      // require('...') calls in TS/JS
-      const fnNode = node.childForFieldName("function");
-      if (fnNode && fnNode.text === "require") {
-        const argsNode = node.childForFieldName("arguments");
-        if (argsNode && argsNode.namedChildCount > 0) {
-          const firstArg = argsNode.namedChild(0);
-          if (firstArg) {
-            const raw = firstArg.text.replace(/['"`]/g, "");
-            if (raw && !raw.includes("\n") && !raw.includes(" ")) {
-              imports.push(raw);
+          // Python import: import os, sys, foo as bar
+          for (let i = 0; i < node.namedChildCount; i++) {
+            const child = node.namedChild(i);
+            if (child && (child.type === "dotted_name" || child.type === "aliased_import")) {
+              const nameNode = child.type === "aliased_import" ? child.childForFieldName("name") : child;
+              if (nameNode) imports.push(nameNode.text);
             }
           }
         }
+      } else if (node.type === "export_statement") {
+        // export { x } from "foo" or export * from "bar"
+        const sourceNode = node.childForFieldName("source");
+        if (sourceNode) {
+          imports.push(sourceNode.text.replace(/['"]/g, ""));
+        }
+      } else if (node.type === "import_from_statement") {
+        const moduleNode = node.childForFieldName("module_name");
+        if (moduleNode) {
+          imports.push(moduleNode.text);
+        } else {
+          const sourceNode = node.childForFieldName("source");
+          if (sourceNode) {
+            imports.push(sourceNode.text.replace(/['"]/g, ""));
+          } else {
+            imports.push(node.text);
+          }
+        }
+      } else if (node.type === "call_expression") {
+        // require('...') or dynamic import('...') calls in TS/JS
+        const fnNode = node.childForFieldName("function");
+        if (fnNode && (fnNode.text === "require" || fnNode.text === "import" || fnNode.type === "import")) {
+          const argsNode = node.childForFieldName("arguments");
+          if (argsNode && argsNode.namedChildCount > 0) {
+            const firstArg = argsNode.namedChild(0);
+            if (firstArg) {
+              const raw = firstArg.text.replace(/['"`]/g, "");
+              if (raw && !raw.includes("\n") && !raw.includes(" ")) {
+                imports.push(raw);
+              }
+            }
+          }
+        }
+      } else if (node.type === "use_declaration") {
+        const argNode = node.childForFieldName("argument");
+        if (argNode) {
+          imports.push(argNode.text);
+        }
+      } else if (node.type === "import_spec") {
+        const pathNode = node.childForFieldName("path");
+        if (pathNode) {
+          imports.push(pathNode.text.replace(/['"]/g, ""));
+        }
       }
-    } else if (node.type === "use_declaration") {
-      const argNode = node.childForFieldName("argument");
-      if (argNode) {
-        imports.push(argNode.text);
-      }
-    } else if (node.type === "import_spec") {
-      const pathNode = node.childForFieldName("path");
-      if (pathNode) {
-        imports.push(pathNode.text.replace(/['"]/g, ""));
+
+      for (let i = 0; i < node.namedChildCount; i++) {
+        const child = node.namedChild(i);
+        if (child) traverse(child);
       }
     }
 
-    for (let i = 0; i < node.namedChildCount; i++) {
-      const child = node.namedChild(i);
-      if (child) traverse(child);
+    try {
+      traverse(tree.rootNode);
+    } finally {
+      tree.delete();
     }
-  }
 
-  try {
-    traverse(tree.rootNode);
-  } finally {
-    tree.delete();
-  }
+    // Spec 8.1: Error tolerance and coverage:
+    // If the tree contains ERROR nodes or misses imports, fall back to conservative regex
+    if (hasError || imports.length === 0) {
+      const regexImports = extractRegexImports(content, langConfig.name);
+      for (const imp of regexImports) {
+        if (!imports.includes(imp)) {
+          imports.push(imp);
+        }
+      }
 
-  return {
-    path: filePath,
-    language: langConfig.name,
-    symbols,
-    imports,
-    lineCount,
-  };
+      // Check for Flow components or missing symbols if errors occurred
+      const regexSymbols = extractRegexSymbols(content);
+      for (const sym of regexSymbols) {
+        if (!symbols.some((s) => s.name === sym.name && s.startLine === sym.startLine)) {
+          symbols.push(sym);
+        }
+      }
+    }
+
+    return {
+      path: filePath,
+      language: langConfig.name,
+      symbols,
+      imports,
+      lineCount,
+      hasParseErrors: hasError,
+    };
+  } catch {
+    // Spec 8.1: A file is only "unparsed" if it was skipped by the plan or exceeded a limit.
+    // Fall back to regex symbol and import extraction.
+    return {
+      path: filePath,
+      language: langConfig.name,
+      symbols: extractRegexSymbols(content),
+      imports: extractRegexImports(content, langConfig.name),
+      lineCount,
+      hasParseErrors: true,
+    };
+  }
 }

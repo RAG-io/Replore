@@ -26,11 +26,7 @@ export const envSchema = z.object({
   GEMINI_SELECTOR_MODEL: z.string().default("gemini-2.5-flash"),
   GEMINI_CHAT_MODEL: z.string().default("gemini-2.5-flash"),
 
-  // LLM — Fallback (Groq / OpenRouter)
-  GROQ_API_KEY: z.string().optional(),
-  GROQ_MODEL: z.string().default("llama-3.3-70b-versatile"),
-  OPENROUTER_API_KEY: z.string().optional(),
-  OPENROUTER_MODEL: z.string().default("meta-llama/llama-3.3-70b-instruct:free"),
+  // LLM — Fallback (OpenAI-compatible)
   FALLBACK_BASE_URL: z.string().default("https://api.groq.com/openai/v1"),
   FALLBACK_API_KEY: z.string().optional(),
   FALLBACK_MODEL: z.string().default("llama-3.3-70b-versatile"),
@@ -91,6 +87,15 @@ export const envSchema = z.object({
         path: ["COOKIE_SECRET"],
         message:
           "In production, COOKIE_SECRET must be at least 32 characters and must not match the default placeholder.",
+      });
+    }
+
+    const cronSecret = data.CRON_SECRET;
+    if (!cronSecret || cronSecret.length < 16) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["CRON_SECRET"],
+        message: "In production, CRON_SECRET must be at least 16 characters.",
       });
     }
   }
