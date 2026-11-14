@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+#vscode
+.vscode/
+
 # production
 /build
 
@@ -47,7 +50,6 @@ next-env.d.ts
 
 # Internal planning & working docs (not for distribution)
 AGENTS.md
-DECISIONS.md
 PROGRESS.md
 REPLORE_.md
 docs/

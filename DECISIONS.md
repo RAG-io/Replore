@@ -1,0 +1,158 @@
+# Replore — Technical & Architectural Decisions Log
+
+This document records all significant technical choices, validations, and deviations according to the operating rules.
+
+## Decision 1: Tree-sitter WASM Stack
+- **Choice:** `web-tree-sitter@0.20.8` + `tree-sitter-wasms@0.1.13` pinned exactly.
+- **Verification:** Verified in Node.js runtime that `web-tree-sitter@0.20.8` successfully loads grammars and parses TypeScript without the `dylink` metadata error seen in newer `web-tree-sitter` versions (0.27.x).
+
+## Decision 2: Framework-Independent `src/core`
+- **Choice:** All GitHub interactions, tree-sitter indexing, MiniSearch lexical search, LLM routing, issue parsing, and contribution plan extraction are placed inside `src/core/**` without any `next/*` imports.
+
+## Decision 3: Local Dev & Graceful Degradation
+- **Choice:** When external services (Upstash Redis, Neon Postgres, Gemini API key) are not yet configured in local environment, provide in-memory fallbacks or explicit mock/degradation responses so the application builds, runs tests, and allows UI preview without crashing.
+
+## Decision 4: Re-scope to Guest-Only Code Exploration
+- **Choice:** Re-scope Replore from an authenticated contributor workflow platform (OAuth, Issues, PRs, Playbook, Server Conversations) to a zero-login, free-tier-first exploration app (Overview, Chat, Files, Digest, Diagram, Trending).
+- **Rationale:** Aligns with guest-only exploration architecture. Eliminates accounts, user database tables, server-side chat storage, and out-of-scope GitHub API surfaces. All visitor rate limits and quotas are mapped to anonymous HMAC cookies (`rp_anon`) with IP-hash fallback.
+
+## Decision 5: Visitor-Only Identity, Quotas, and Schema Migration
+- **Choice:** Standardize visitor identity and quotas to a single-tier guest model.
+- **Identity & Quotas:**
+  - `Actor = { id, ipHash, cookieToSet? }` with HMAC-SHA256 signed `rp_anon` cookie and IP-hash fallback. Completely removed all `tier` and `users` references.
+  - Quota buckets: `repos` (3/day, distinct-set with free re-opening), `questions` (15/day, 1 unit), `aiExtras` (6/day), `digests` (10/day), `cacheBytes` (10 MB/day), and per-IP anti-abuse set (20/day).
+  - Enforced atomic Lua reservation (`RESERVE_SET_MEMBER`, `RESERVE_COUNTER`) with reserve-then-refund on failure.
+- **Database & Schema:**
+  - Created safety backups for non-empty tables and dropped deprecated tables: `users`, `user_repos`, `conversations`, `messages`, `repo_playbooks`, `issue_explanations`.
+  - Adapted `repo_index`: dropped `branch_hint`; added `dir_count`, `total_lines`, `stack`, `entry_points`, `loc`.
+  - Adapted `llm_calls`: dropped `tier`.
+  - Purged `repo_insights` of rows not in `('overview_ai', 'system_diagram')`.
+- **Environment:**
+  - Updated Zod validation in `src/core/config/env.ts` and `.env.example`. Removed all `USER_*`/`ANON_*` limits and Deep-mode variables.
+
+## Decision 6: Framer-Clean Design System, Canonical Routing & Top-Bar Shell
+- **Design Direction:** Adopted the "Framer-clean" aesthetic as the single design system: near-black background (`#050507`), Inter font with tight tracking (-0.035em), JetBrains Mono for code/eyebrows, single electric-blue accent (`--primary: #2f6bff`), pill-shaped interactive buttons (white CTA, dark secondary), thin low-contrast borders (`rgba(255,255,255,.08)`), and hero product card with a subtle blue glow. Replaced legacy cyan (`#00b4d8`) across all components.
+- **Routing & Shell:**
+  - Canonical routes: `/{owner}/{repo}` (Overview v1), `/{owner}/{repo}/chat`, `/{owner}/{repo}/files`, `/{owner}/{repo}/diagram`.
+  - Alias routes: `/r/{owner}/{repo}/...` permitting owners that collide with reserved words.
+  - Reserved words enforced via `parseRepoParams(owner, repo)`: `app`, `api`, `r`, `pricing`, `privacy`, `about`, `settings`, `_next`, `static`, etc.
+  - Path construction standardized via `repoPath(owner, repo, tab, params)`.
+  - Shell: Deleted `AppSidebar` and `repo-context.tsx`. Built sticky `AppTopBar` with repo chip, Overview/Chat/Files/Diagram underline tabs, quota meter popover, History popover, Share, GitHub link, and Settings gear.
+  - Redirects: `/app/settings` -> `/settings`; `/app/chat`, `/app/explore`, `/app/analysis`, `/app/codebase` -> `/app`.
+- **Landing Copy & Bento Features:**
+  - Aligned landing copy strictly with existing capabilities: "Understand any repository. Explore its structure, languages and architecture."
+  - Eliminated all legacy references to issues, contributions, PRs, Digest, Trending, and System design.
+  - Bento features: Explore structure, Understand code, See the architecture, Free no sign-up.
+
+## Decision 7: Honest dependency-graph fallback
+- **Choice:** Do not draw a dependencies graph until at least five cross-directory import edges are resolved. Show the ranked module-size map instead.
+- **Finding for `facebook/react`:** the graph buckets files by top-level directory (or `src/<child>`), retains only relative and `@/` imports, and treats bare workspace-package imports as external. React's package-to-package imports therefore do not become cross-node edges; relative imports commonly remain inside the same bucket. This produces zero retained edges. The server logs this condition through `analysis/analyzer.ts` without logging repository source.
+- **Follow-up:** resolve workspace package names and configured path aliases before directory aggregation.
+
+## Decision 8: Daily repository-ranking snapshots
+- **Choice:** The only ranking source is the GitHub Search API, called by the daily cron job only. The read API only returns Redis snapshots.
+- **Rejected:** OSS Insight `/v1/trends/repos/` returned empty rows with `data_quality.status: unavailable` after 2026-03-01. Scraping github.com/trending was also rejected.
+- **Honesty:** Results are described as repositories ranked by stars among recently created repositories, or most-starred active repositories. They are never called “GitHub Trending.”
+- **Operations:** Vercel Hobby cron is scheduled once daily at 01:00 UTC; it can run anywhere in that hour and only on production deployments. `CRON_SECRET` is required and the endpoint fails closed.
+
+## Decision 9: Search authentication and BYOK transport
+- **Root cause:** `scripts/refresh-trending.ts` originally ran under `tsx` without loading `.env.local`; additionally, the verified local `.env.local` currently has no `GITHUB_SERVER_PAT` or `GITHUB_TOKEN` entry. Either condition causes GitHub Search to use its unauthenticated 10 requests/minute limit.
+- **Fix:** the script now loads `.env.local` before dynamically importing the refresh core. Search captures its rate-limit headers and aborts clearly if its first response reports a limit of 10 or less. A 403/429 may be retried once only when GitHub's reset/retry wait is at most 60 seconds and the job time budget permits it. A deployment/local operator must configure `GITHUB_SERVER_PAT` for authenticated Search; this phase does not edit `.env*` files.
+- **BYOK boundary:** `Authorization` is reserved exclusively for the cron bearer secret. Visitor keys use `x-replore-github-token` and `x-replore-gemini-key`; the browser storage names remain `replore_github_token` and `replore_gemini_api_key`. Keys are validated, request-scoped, and redacted in errors.
+
+## Decision 10: Deterministic Insights, Import Resolution, Workspace Architecture Graph, and WASM Tracing
+- **WASM Bundling & Output Tracing:**
+  - Configured `outputFileTracingIncludes` in `next.config.ts` for repository API routes and chat. Dynamic App Router segments use a repository-route glob so the Open route is actually matched by Next's trace collector.
+  - Added `cjsRequire.resolve(...)` in `src/core/indexer/parser.ts` for both `web-tree-sitter/tree-sitter.wasm` and grammar binaries (`tree-sitter-wasms/out/tree-sitter-*.wasm`) with `/*turbopackIgnore: true*/` annotations.
+  - Verified with the webpack build fallback that the Open route `.nft.json` includes `web-tree-sitter/tree-sitter.wasm` and all required grammar WASM files.
+- **Import Resolution & React Graph Fix:**
+  - Extended `import-resolver.ts` to handle relative paths, `.js` -> `.ts/.tsx` TypeScript ESM mapping, tsconfig/jsconfig `baseUrl` and `paths` (with comments and trailing commas), bare specifiers matching workspace packages and subpaths, and monorepo package aliases (e.g. `shared/ReactSymbols`).
+  - Implemented Python import resolution for absolute modules and relative imports with levels (`.`, `..`).
+  - Architecture graph operates in workspace mode when >= 2 workspace packages exist, assigning parsed files to workspace packages and retaining cross-package edges.
+  - Directory mode utilizes dominant-directory descent (> 60% files, depth < 4) and folds < 1% into `(other)`.
+  - Unresolved imports are never drawn.
+- **Deterministic Insights at Index Time:**
+  - Tech stack detection with curated map of >= 100 entries across 11 categories (`stack-map.ts`, `stack-detect.ts`).
+  - Entry points mapped from `main`, `module`, `bin`, `exports["."]` + conventional files (`entry-points.ts`).
+  - "Where to start reading" (<= 10 items) ordered as README -> entry points -> top imported files.
+  - "How to run it" extracted from README fenced blocks under matching headings (100% verbatim substring), package.json scripts (`<pm> run <name>`), Makefile targets, and conventional commands (`how-to-run.ts`).
+- **Resilience, Lock & Light Mode:**
+  - Redis distributed lock `lock:index:{owner}/{repo}@{sha}` (180s PX) with Postgres status polling waiter every 1.5s (<= 120s); lock released in finally block.
+  - Process CPU delta measured via `process.cpuUsage()` and incremented in Redis `g:cpu:YYYY-MM`.
+  - Light mode triggered when monthly CPU >= 90%, archive exceeds cap, or uncompressed limit hit.
+  - Failed builds store safe error in `repo_index`; the Open route owns the already-existing charged-slot refund because it has the visitor identity and reservation result.
+
+## Decision 11: Order-Independent Plan-First Extraction, Declared Workspaces, and Test-Edge Exclusion
+- **Context & Empirical Trap (Measured on `facebook/react` archive):**
+  - The uncompressed tarball streams `compiler/` and `fixtures/` entries before `packages/`.
+  - The first 30 manifests in archive order were `compiler/*` (11) + `fixtures/*` (19). Under an archive-order cap, `packages/*` manifests were never reached, resulting in wrong nodes and ~0 useful cross-package edges.
+  - Similarly, test files in `compiler/` and `fixtures/` could consume `MAX_FILES_INDEXED` before core package code was streamed.
+- **Plan-First Extraction:**
+  - Before streaming the tarball, compute exact path sets from the repository tree: `parseSet`, `locSet`, `metaSet`, `workspaceManifestSet`.
+  - The archive is streamed exactly once, extracting only planned paths (`plannedPaths: Set<string>`). All other tar entries are skipped without buffering.
+  - Archive guards against zip-slip, entry count, and uncompressed bytes count all tar entry bodies regardless of skip status.
+- **Declared Workspaces & picomatch Matching:**
+  - Root workspace declarations are checked via tree blobs: `package.json` (`workspaces` array or object with `packages`), `pnpm-workspace.yaml` (`packages`), and `lerna.json` (`packages`).
+  - Glob matching uses `picomatch` (pinned exact version).
+  - Manifest cap `MAX_WORKSPACE_MANIFESTS` (default 200) applies across planned manifests.
+  - When no workspace declaration exists, fallback discovery searches for `package.json` at depth <= 3, excluding `fixtures/`, `examples/`, `test*/`, `docs/`, and `node_modules/`.
+- **Test-Edge Exclusion:**
+  - Test files (`isTestPath`: `__tests__`, `*.test.*`, `*.spec.*`, `test/`, `tests/`, `e2e/`, `testdata`, `__snapshots__`) are strictly excluded from:
+    1. Import resolution edges (neither importer nor importee).
+    2. In-degree calculation.
+    3. `stats.mostImported`.
+    4. `entryPoints.startReading`.
+- **Cache Invalidation & Schema Versioning (`INDEX_VERSION = 2`):**
+  - Added `INDEX_VERSION = 2` constant (`src/core/indexer/version.ts`) and `index_version` column (`integer().default(1).notNull()`) in `repo_index`.
+  - Cache lookup requires `indexVersion === INDEX_VERSION`. Rows with older versions are automatically rebuilt with the plan-first engine.
+- **Database Migration Plan (Neon):**
+  - Generated Drizzle migration `drizzle/0000_cool_absorbing_man.sql` containing `ALTER TABLE "repo_index" ADD COLUMN "index_version" integer DEFAULT 1 NOT NULL;`.
+  - Operational rule: Apply to a Neon isolated branch first, test verification script, then apply to main.
+
+## Decision 12: LLM Layer Architecture, Circuit Breakers, Daily Caps, BYOK, and Prompts
+- **Provider Ordering & Breakers:**
+  - Primary provider: Google Gemini (`GEMINI_MODEL`, e.g. `gemini-3.8-flash` or `gemini-2.5-flash`).
+  - Fallback provider: OpenAI-compatible endpoint (`FALLBACK_BASE_URL`, `FALLBACK_MODEL`, e.g. Groq with `openai/gpt-oss-120b`).
+  - Clean degradation: A missing API key disables that provider cleanly without startup or runtime crashes.
+  - Circuit breaker: Provider-specific flag `brk:{provider}` in Redis with 60s default TTL or upstream `Retry-After`. Single Redis `GET` per provider per request to minimize overhead.
+  - Mid-stream switching prohibition: If any text chunks have been yielded (`emittedAnyText === true`), provider switching is strictly forbidden to prevent corrupted completions; the router throws typed `STREAM_ERROR`.
+- **Global Daily Caps:**
+  - Uses atomic Redis Lua reservation `RESERVE_COUNTER_LUA` on `g:llm:{provider}:{day}` against `GLOBAL_LLM_DAILY_CAP_GEMINI` and `GLOBAL_LLM_DAILY_CAP_FALLBACK`.
+  - Over cap returns typed error code `GLOBAL_LLM_BUSY`.
+  - On provider call failure prior to completion/output, reserved units are automatically refunded via `redis.decrby`.
+- **Structured Output & Repair:**
+  - Provider-native JSON mode (`responseMimeType: "application/json"` or `response_format: { type: "json_object" }`) with fallback to prompt-based JSON.
+  - Mandatory Zod schema validation on all structured responses.
+  - Exactly ONE repair retry upon parse error or schema failure containing detailed Zod issues. A second failure raises `LLM_INVALID_OUTPUT`. Unvalidated data is never returned.
+- **Context-Length Handling:**
+  - Upstream token limit / context length rejections trigger an automatic one-time retry with user prompt context reduced to ~60%.
+- **Zero-Leak BYOK Isolation:**
+  - Visitor Gemini key extracted from `x-replore-gemini-key` header (never `Authorization`).
+  - Valid BYOK key bypasses question/AI-extras quotas and global daily LLM caps (burst limiter still applies).
+  - Strictly routes to Gemini with NO fallback provider (surfaces upstream Google errors).
+  - Redaction: Key and canary patterns are aggressively scrubbed from all logs, database rows, cache keys, and error messages via `redactSecrets`.
+- **Metadata-Only Telemetry:**
+  - All completed or failed calls log asynchronously to `llm_calls` table without blocking user responses.
+  - Strictly records `provider`, `model`, `purpose`, `tokens_in`, `tokens_out`, `latency_ms`, `status`.
+  - Prompts, completions, source code, and keys are NEVER written to the database.
+- **Versioned System Prompts:**
+  - Standardized prompt modules in `src/core/llm/prompts/` exporting versioned constants (`ANSWER_PROMPT_VERSION = 1`, `OVERVIEW_PROMPT_VERSION = 1`, `SYSTEM_DESIGN_PROMPT_VERSION = 1`, `SELECTOR_PROMPT_VERSION = 1`).
+  - Enforced 7-rule citation contract (`[[path:start-end]]`, outline-only, missing evidence, no ungrounded facts, no raw HTML).
+
+## Decision 13: Architecture Graph Edge Weight Sorting, Workspace Subpath Resolution, and Test Package Node Exclusion
+- **Root Cause & Edge Weight Visibility:**
+  - Verification cross-package edge output originally iterated graph edge map entries without explicit weight sorting, displaying entries in map insertion order (which yielded lower-weight sample edges like 19, 1, 2, 1, 1).
+  - Explicit descending sorting (`b.weight - a.weight`) reveals true dominant architectural edges, including `react-reconciler -> shared` (weight 105, minimum threshold 40) and `react-dom -> shared` (weight 50, exceeding the 80% threshold of measured `packages/react-dom/src` files importing `shared/*`).
+  - Graph edges in `PersistedGraph` are now deterministically stored sorted descending by weight.
+- **Workspace Subpath Resolution:**
+  - Bare specifiers equal to or under a declared workspace package name resolve inside that package directory: testing subpath as given, `<pkgdir>/<subpath>`, and `<pkgdir>/src/<subpath>` with standard extensions and `/index`.
+  - Unresolved imports are never drawn. Workspace package specifiers that fail resolution are categorized as unresolved rather than external third-party modules.
+- **Python Relative Imports Resolution:**
+  - Extended parser AST traversal and fallback regex to extract submodules imported via `from . import x`, `from .x import y`, and `from ..p import z`.
+  - Import resolution handles relative imports using directory traversal levels, resolving to submodules or fallback to `__init__.py`. Verified on `psf/requests` resulting in 84 resolved relative imports and 0 unresolved.
+- **Test-Only Package Graph Node Exclusion:**
+  - Workspace packages whose names match `internal-test-utils`, `*-test-utils`, `jest-*`, `*-testing-library`, or `react-suspense-test-utils` are excluded from graph nodes.
+  - Files within excluded test packages are kept in tree entries, parsed files, and line counts, but are excluded from graph node mapping and architecture edge aggregation.
+  - `react-test-renderer` is a consumer-facing package and is explicitly NOT excluded from graph nodes.
+- **Indexer Version Bump (`INDEX_VERSION = 3`):**
+  - Bumped `INDEX_VERSION` to 3. Cached rows with older versions are automatically detected and rebuilt upon next access.
