@@ -181,7 +181,7 @@ export function RepoSessionProvider({
     <RepoSessionContext.Provider value={value}>
       {children}
 
-      {/* Quota Exhausted Modal (§13.6, §3.2) */}
+      {/* Quota Exhausted Modal */}
       {showQuotaModal && (
         <div
           role="dialog"

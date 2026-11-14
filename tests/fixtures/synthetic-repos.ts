@@ -1,5 +1,5 @@
 /**
- * Synthetic test fixtures for Phase 4 tests:
+ * Synthetic test fixtures for indexer and analysis tests:
  * 1. TS monorepo (workspace packages, tsconfig paths, .js -> .ts imports)
  * 2. Python package (absolute + relative imports with levels)
  * 3. Sample README with fenced commands

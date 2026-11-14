@@ -38,7 +38,7 @@ export interface ExtractionPlanOptions {
 /**
  * Assigns ranking priority score to source files.
  * Higher score = prioritized earlier in parse set.
- * Spec 8.1 step 8: files under workspace package roots or src/ / lib/ first,
+ * Prioritizes files under workspace package roots or src/ / lib/ first,
  * then shallower, then smaller.
  */
 function sourcePriority(path: string, packageRoots: Set<string>): number {
@@ -62,7 +62,7 @@ function sourcePriority(path: string, packageRoots: Set<string>): number {
 
 /**
  * Computes exact plan-first extraction sets from repo tree before streaming tarball.
- * Spec 8.1 step 8:
+ * Extraction sets:
  *   - meta set (allowlist, <= 64 KB)
  *   - workspace manifest set (declared workspaces or fallback depth <= 3)
  *   - LOC set (all eligible text files including tests)

@@ -1,5 +1,5 @@
 /**
- * Replore — Deterministic index-time stats (Phase 4 / 4.1, spec 8.1/8.2).
+ * Replore — Deterministic index-time stats.
  * largestFiles, mostImported, externalTop, and parse plan coverage stats.
  */
 

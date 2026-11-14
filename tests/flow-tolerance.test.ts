@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseSourceFile, extractRegexImports, extractRegexSymbols, stripComments } from "../src/core/indexer/parser";
 
-describe("Flow Tolerance & Error-Tolerant Parser (§8.1 / Phase 4.2)", () => {
+describe("Flow Tolerance & Error-Tolerant Parser", () => {
   it("extracts imports from Flow-typed files with import typeof and import type", async () => {
     const code = `
       // @flow

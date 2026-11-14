@@ -35,7 +35,7 @@ export function HeroSection() {
 
   return (
     <section className="relative pt-32 pb-16 md:pt-40 md:pb-24 overflow-hidden text-center flex flex-col items-center justify-center">
-      {/* Background recipe: single hero glow & faint grid (§13.1) */}
+      {/* Background recipe: single hero glow & faint grid */}
       <div className="hero-glow" aria-hidden="true" />
       <div className="faint-grid" aria-hidden="true" />
 
@@ -48,7 +48,7 @@ export function HeroSection() {
           </span>
         </div>
 
-        {/* Headline (H1 line 1 <= 2 lines, H2 line 2 soft gradient, <= 4 lines total §13.2) */}
+        {/* Headline */}
         <h1 className="max-w-4xl mx-auto mb-6">
           <span className="block font-display text-[clamp(44px,7vw,84px)] text-[var(--text)] font-bold tracking-tight leading-[1.05]">
             Understand any repository.

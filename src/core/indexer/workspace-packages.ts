@@ -131,7 +131,7 @@ export function parseDeclaredWorkspacePatterns(
 
 /**
  * Checks if a directory is excluded in fallback manifest discovery.
- * Spec 8.1 step 8: excluding fixtures, examples, test*, docs and node_modules.
+ * Excludes fixtures, examples, test*, docs and node_modules.
  */
 export function isExcludedFallbackDirectory(dir: string): boolean {
   if (!dir) return false;

@@ -123,7 +123,6 @@ export async function reserveQuestionQuota(
 
 /**
  * Reserve AI extras quota (Overview summary / System diagram generations on cache miss).
- * Renamed from reserveGuideQuota per Phase R2 specification.
  */
 export async function reserveAiExtraQuota(
   actorId: string,

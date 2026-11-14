@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 /**
- * scripts/cli-llm-models.ts — Phase 5 LLM model verification.
+ * scripts/cli-llm-models.ts — LLM model verification.
  * Usage: pnpm tsx scripts/cli-llm-models.ts
  *
  * Lists usable model IDs for Gemini and Fallback provider.
@@ -31,7 +31,7 @@ async function main(): Promise<void> {
   loadLocalEnv();
 
   console.log("==================================================================");
-  console.log("Replore — LLM Model Compatibility Check (§10.1 / Phase 5)");
+  console.log("Replore — LLM Model Compatibility Check");
   console.log("==================================================================");
 
   let allValid = true;

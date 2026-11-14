@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 /**
- * scripts/verify-phase4.ts — Phase 4.1 verification script.
+ * scripts/verify-phase4.ts — Repository indexer verification script.
  * Usage: pnpm tsx scripts/verify-phase4.ts <owner/repo> [--json]
  *
  * Runs indexer on <owner/repo> (or reads fresh index) and verifies generic
@@ -70,7 +70,7 @@ async function main() {
       );
     } else {
       console.log("==================================================================");
-      console.log(`Phase 4.1 Verification  ·  ${owner}/${repo}`);
+      console.log(`Repository Indexer Verification  ·  ${owner}/${repo}`);
       console.log("==================================================================");
       console.log("STATUS: NOT RUN");
       console.log("Reason: GITHUB_SERVER_PAT is not set in environment or .env.local.");
@@ -88,7 +88,7 @@ async function main() {
 
   if (!isJson) {
     console.log("==================================================================");
-    console.log(`Phase 4.1 Verification  ·  ${owner}/${repo}`);
+    console.log(`Repository Indexer Verification  ·  ${owner}/${repo}`);
     console.log("==================================================================");
   }
 

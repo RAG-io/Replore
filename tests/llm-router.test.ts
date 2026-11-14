@@ -38,7 +38,7 @@ vi.mock("../src/core/redis/client", () => {
   };
 });
 
-describe("LLM Layer — Router, Breakers, Caps & BYOK (§10.1 / §8.10 / Phase 5)", () => {
+describe("LLM Layer — Router, Breakers, Caps & BYOK", () => {
   let router: LlmRouter;
   const Schema = z.object({ answer: z.string(), count: z.number() });
 

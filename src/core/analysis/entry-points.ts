@@ -1,5 +1,5 @@
 /**
- * Replore — Entry points detection (Phase 4, spec 8.2).
+ * Replore — Entry points detection.
  * Deterministic, no LLM. Every path in the output must exist in the tree.
  */
 

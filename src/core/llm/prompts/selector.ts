@@ -1,7 +1,7 @@
 import { GLOBAL_UNTRUSTED_RULE } from "./global";
 
 /**
- * Replore — File Selector System Prompt (§10.2).
+ * Replore — File Selector System Prompt.
  * Schema-only file selection from candidates list ({ files, intent }).
  */
 export const SELECTOR_PROMPT_VERSION = 1;

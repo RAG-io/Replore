@@ -14,7 +14,7 @@ import { QUOTA_LIMITS, ANTI_ABUSE } from "../src/core/config/limits";
 import { QUOTA_UPDATED_EVENT } from "../src/lib/recents";
 import { envSchema } from "../src/core/config/env";
 
-describe("Actor & Identity (§8.0)", () => {
+describe("Actor & Identity", () => {
   const secret = "test-secret-key-at-least-32-chars-long";
 
   it("signs and verifies anonymous actor ID with HMAC-SHA256", () => {
@@ -71,7 +71,7 @@ describe("Actor & Identity (§8.0)", () => {
   });
 });
 
-describe("Quota Configuration & Time Utilities (§3.2, §6.2)", () => {
+describe("Quota Configuration & Time Utilities", () => {
   it("formats UTC date string as YYYY-MM-DD", () => {
     const date = new Date(Date.UTC(2026, 10, 1, 15, 30, 0));
     expect(getUtcDayString(date)).toBe("2026-11-01");
@@ -99,7 +99,7 @@ describe("Quota Configuration & Time Utilities (§3.2, §6.2)", () => {
   });
 });
 
-describe("Repository Quota Reservation & Meter Refresh (§3.2, Phase R3.1)", () => {
+describe("Repository Quota Reservation & Meter Refresh", () => {
   const sets = new Map<string, Set<string>>();
 
   beforeEach(() => {

@@ -1,5 +1,5 @@
 /**
- * Replore — Stack detection (Phase 4, spec 8.2).
+ * Replore — Stack detection.
  * Deterministic, no LLM. Reuses dependency names from workspace-packages.ts
  * and file-presence signals from meta_files.
  */

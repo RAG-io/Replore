@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { validateRepoParams, repoPath, RESERVED_SEGMENTS } from "../src/lib/repo-params";
 import { getRecents, addRecent, clearRecents } from "../src/lib/recents";
 
-describe("Route Parameters Validation & Paths (§8.0, §13.3)", () => {
+describe("Route Parameters Validation & Paths", () => {
   it("validates standard owner/repo", () => {
     const res = validateRepoParams("facebook", "react");
     expect(res.valid).toBe(true);

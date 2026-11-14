@@ -1,5 +1,5 @@
 /**
- * Replore — How-to-run detection (Phase 4, spec 8.2).
+ * Replore — How-to-run detection.
  * Deterministic, no LLM. Hard rules:
  *   - verbatim: every command is a whitespace-normalised substring of its source file.
  *   - derived: cites the exact script/target.

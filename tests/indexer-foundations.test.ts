@@ -4,7 +4,7 @@ import { isMetaFile } from "../src/core/indexer/meta-files";
 import { collectWorkspacePackages } from "../src/core/indexer/workspace-packages";
 import { cpuDeltaMs, cpuMonthKey } from "../src/core/indexer/cpu-accounting";
 
-describe("Phase 4 indexer foundations", () => {
+describe("Repository indexer foundations", () => {
   it("counts physical lines without a trailing-newline phantom line", () => {
     expect(countPhysicalLines("")).toBe(0);
     expect(countPhysicalLines("one\n")).toBe(1);
@@ -19,7 +19,7 @@ describe("Phase 4 indexer foundations", () => {
     ])).toEqual({ byLanguage: { TypeScript: 2, Python: 1, Markdown: 1 }, totalLines: 4 });
   });
 
-  it("uses the Phase 4 deterministic meta-file allowlist", () => {
+  it("uses the deterministic meta-file allowlist", () => {
     for (const path of ["README.md", "LICENSE", "Pipfile", "pom.xml", "build.gradle.kts", "Dockerfile.dev", "docker-compose.local.yaml", ".github/workflows/check.yml", "tsconfig.json", ".python-version"]) {
       expect(isMetaFile(path)).toBe(true);
     }

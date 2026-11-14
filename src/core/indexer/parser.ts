@@ -434,7 +434,7 @@ export async function parseSourceFile(filePath: string, content: string): Promis
       tree.delete();
     }
 
-    // Spec 8.1: Error tolerance and coverage:
+    // Error tolerance and coverage:
     // If the tree contains ERROR nodes or misses imports, fall back to conservative regex
     if (hasError || imports.length === 0) {
       const regexImports = extractRegexImports(content, langConfig.name);
@@ -462,8 +462,7 @@ export async function parseSourceFile(filePath: string, content: string): Promis
       hasParseErrors: hasError,
     };
   } catch {
-    // Spec 8.1: A file is only "unparsed" if it was skipped by the plan or exceeded a limit.
-    // Fall back to regex symbol and import extraction.
+    // Fall back to regex symbol and import extraction if parser fails.
     return {
       path: filePath,
       language: langConfig.name,

@@ -38,7 +38,7 @@ async function runTests() {
   }
 
   console.log("=========================================================");
-  console.log("REPLORE — PHASE R2 DATABASE & REDIS QUOTA VERIFICATION");
+  console.log("REPLORE — QUOTA VERIFICATION");
   console.log("=========================================================\n");
 
   const { db } = await import("../src/core/db/client");

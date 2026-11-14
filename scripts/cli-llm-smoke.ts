@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 /**
- * scripts/cli-llm-smoke.ts — Phase 5 LLM live smoke test.
+ * scripts/cli-llm-smoke.ts — LLM live smoke test.
  * Usage: pnpm tsx scripts/cli-llm-smoke.ts
  *
  * Runs:
@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   loadLocalEnv();
 
   console.log("==================================================================");
-  console.log("Replore — LLM Smoke Test Suite (§10.1 / Phase 5)");
+  console.log("Replore — LLM Smoke Test Suite");
   console.log("==================================================================");
 
   const { GeminiProvider } = await import("../src/core/llm/gemini");

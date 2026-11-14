@@ -1,5 +1,5 @@
 /**
- * Replore — Secret and Key Redaction Utility (§8.10 / §12).
+ * Replore — Secret and Key Redaction Utility.
  *
  * Ensures BYOK keys, server keys, and token patterns never appear in:
  * - Error messages thrown to callers

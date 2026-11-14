@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 /**
- * scripts/cli-index.ts — Phase 4 indexer CLI.
+ * scripts/cli-index.ts — Repository indexer CLI.
  * Usage: pnpm tsx scripts/cli-index.ts owner/repo
  *
  * Indexes a repository and prints a comprehensive report:

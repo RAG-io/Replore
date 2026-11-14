@@ -12,7 +12,7 @@ import {
   PROMPTS_VERSION,
 } from "../src/core/llm/prompts";
 
-describe("LLM Prompt Contracts (§10.2 / Phase 5)", () => {
+describe("LLM Prompt Contracts", () => {
   it("exports valid version constants for all prompt modules", () => {
     expect(PROMPTS_VERSION).toBeGreaterThanOrEqual(1);
     expect(ANSWER_PROMPT_VERSION).toBeGreaterThanOrEqual(1);

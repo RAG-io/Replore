@@ -1,5 +1,5 @@
 /**
- * Replore — Import resolver (Phase 4, spec 8.2).
+ * Replore — Import resolver.
  * Resolves each file's imports to repo-relative paths or classifies as external.
  *
  * Supported:
@@ -385,7 +385,7 @@ export function resolveAllImports(
   const externalFiles = new Map<string, Set<string>>(); // pkg → Set<fromPath>
 
   for (const file of parsedFiles) {
-    // Spec 8.2 / Task 3: Test files never create edges and do not contribute to in-degree.
+    // Test files never create edges and do not contribute to in-degree.
     if (isTestPath(file.path)) continue;
 
     for (const rawImp of file.imports) {

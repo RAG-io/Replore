@@ -1,7 +1,7 @@
 import { GLOBAL_UNTRUSTED_RULE } from "./global";
 
 /**
- * Replore — Answer Generation System Prompt (§10.2).
+ * Replore — Answer Generation System Prompt.
  * Implements the mandatory Citation Contract as the accuracy backbone.
  */
 export const ANSWER_PROMPT_VERSION = 1;

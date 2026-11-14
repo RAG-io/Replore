@@ -10,7 +10,7 @@ import {
   SYNTHETIC_PYTHON_META,
 } from "./fixtures/synthetic-repos";
 
-describe("Phase 4 deterministic insights (§8.2)", () => {
+describe("Deterministic repository insights", () => {
   describe("stack detection", () => {
     it("has >= 100 curated entries in DEPENDENCY_STACK_MAP", () => {
       const entryCount = Object.keys(DEPENDENCY_STACK_MAP).length;

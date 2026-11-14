@@ -134,7 +134,7 @@ export async function analyzeRepository(
       `[analysis/graph] ${owner}/${repo}: Graph generated with ${graph.nodes.length} nodes and 0 edges. ` +
       `Reason: Directory bucketing grouped files under top-level folders ('${graph.nodes.map((n) => n.id).join("', '")}') ` +
       `where relative imports remain within the same bucket and cross-workspace bare specifiers (monorepos) ` +
-      `are treated as external. Phase 4 resolver will map workspace packages and tsconfig paths to cross-package edges.`
+      `are treated as external. The workspace resolver maps workspace packages and tsconfig paths to cross-package edges.`
     );
   }
 

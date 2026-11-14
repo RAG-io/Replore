@@ -1,7 +1,7 @@
 import { GLOBAL_UNTRUSTED_RULE } from "./global";
 
 /**
- * Replore — Overview AI System Prompt (§10.2).
+ * Replore — Overview AI System Prompt.
  * Schema-only overview generation ({ summary, key_areas }).
  */
 export const OVERVIEW_PROMPT_VERSION = 1;

@@ -281,7 +281,7 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
                   <span>No internal import structure could be resolved for this repository</span>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                  The dependency analyzer found {edges.length} cross-directory import {edges.length === 1 ? "edge" : "edges"} (minimum required is 5 to draw a graph). In monorepos (such as React), source files use workspace package names and alias specifiers that are kept internal or unresolved by top-level directory rules. Deep cross-package dependency resolution is scheduled for Phase 4.
+                  The dependency analyzer found {edges.length} cross-directory import {edges.length === 1 ? "edge" : "edges"} (minimum required is 5 to draw a graph). In monorepos (such as React), source files use workspace package names and alias specifiers that may be internal to individual packages.
                 </p>
               </div>
 

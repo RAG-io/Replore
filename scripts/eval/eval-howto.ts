@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 /**
- * scripts/eval/eval-howto.ts — Phase 4 evaluation script.
+ * scripts/eval/eval-howto.ts — How-to-run command extraction evaluation script.
  * Verifies that 100% of "verbatim" commands extracted by buildHowToRun()
  * are whitespace-normalized substrings of their source files.
  *

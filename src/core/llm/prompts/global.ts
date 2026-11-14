@@ -1,5 +1,5 @@
 /**
- * Replore — Global Untrusted-Data Rule Block (§10.2).
+ * Replore — Global Untrusted-Data Rule Block.
  * Prepended to every system prompt to prevent prompt injection from repo contents.
  */
 export const GLOBAL_UNTRUSTED_RULE =

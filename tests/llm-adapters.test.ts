@@ -3,7 +3,7 @@ import { z } from "zod";
 import { GeminiProvider } from "../src/core/llm/gemini";
 import { OpenAiCompatProvider } from "../src/core/llm/openai-compat";
 
-describe("LLM Providers — Structured Output & Error Handling (§10.1 / Phase 5)", () => {
+describe("LLM Providers — Structured Output & Error Handling", () => {
   const TestSchema = z.object({
     name: z.string(),
     tags: z.array(z.string()),

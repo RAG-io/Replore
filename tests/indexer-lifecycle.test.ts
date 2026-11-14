@@ -3,7 +3,7 @@ import { cpuDeltaMs, cpuMonthKey } from "../src/core/indexer/cpu-accounting";
 import { GLOBAL_BREAKERS, INDEXING_LIMITS } from "../src/core/config/limits";
 import { env } from "../src/core/config/env";
 
-describe("Phase 4 indexer lifecycle & resilience (§8.1)", () => {
+describe("Repository indexer lifecycle & resilience", () => {
   describe("CPU accounting & monthly tracking", () => {
     it("computes process CPU delta accurately in milliseconds", () => {
       const start = { user: 100_000, system: 50_000 };

@@ -142,7 +142,7 @@ export class LlmRouter {
           latencyMs: Date.now() - start,
           status: "error",
         });
-        // Spec 8.10: With BYOK, use directly, NO fallback provider, surface Google error.
+        // With BYOK, use visitor key directly without fallback provider, surfacing provider error.
         throw new Error(sanitizeErrorMessage(err, req.apiKey));
       }
     }
@@ -275,7 +275,7 @@ export class LlmRouter {
           latencyMs: Date.now() - start,
           status: "error",
         });
-        // Spec 8.10: With BYOK, use directly, NO fallback provider, surface Google error.
+        // With BYOK, use visitor key directly without fallback provider, surfacing provider error.
         throw new Error(sanitizeErrorMessage(err, req.apiKey));
       }
     }
@@ -317,7 +317,7 @@ export class LlmRouter {
           });
           return;
         } catch (err: unknown) {
-          // Spec 10.1: NEVER switch providers mid-stream after text was emitted!
+          // Never switch providers mid-stream after text was emitted to avoid corrupted output.
           if (emittedAnyText) {
             logLlmCall({
               provider: "gemini",

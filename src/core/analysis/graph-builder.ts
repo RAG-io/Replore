@@ -1,5 +1,5 @@
 /**
- * Replore — Deterministic directory/workspace import graph (Phase 4, spec 8.2).
+ * Replore — Deterministic directory/workspace import graph.
  *
  * Node selection:
  *   (a) workspace mode: ≥ 2 workspace packages → one node per package + (other)

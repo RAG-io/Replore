@@ -59,7 +59,7 @@ export function shouldIgnorePath(path: string): boolean {
 
 /**
  * Returns true if a path matches test file or test directory patterns.
- * Spec 8.1 step 8 / 8.2: __tests__, *.test.*, *.spec.*, test/, tests/, e2e/.
+ * Matches __tests__, *.test.*, *.spec.*, test/, tests/, e2e/.
  * Excluded from parse plan, import edges, in-degree, mostImported, startReading.
  */
 export function isTestPath(path: string): boolean {
@@ -100,7 +100,7 @@ export function isTestPath(path: string): boolean {
 
 /**
  * Returns true if a path matches fixtures, generated, or vendored files.
- * Spec 8.1 step 8: eligible source files exclude tests, fixtures, generated and vendored files.
+ * Eligible source files exclude tests, fixtures, generated and vendored files.
  */
 export function isFixtureOrGenerated(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");

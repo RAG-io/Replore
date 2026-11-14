@@ -1,6 +1,6 @@
 /**
- * Replore — Stack detection map (Phase 4, spec 8.2).
- * ≥ 100 curated entries mapping dependency / file-presence names to
+ * Replore — Stack detection map.
+ * Over 100 curated entries mapping dependency / file-presence names to
  * { label, category, evidence }.
  * Categories: language/runtime | framework | ui | styling | state |
  *   database/orm | testing | build | linting | infra/ci | ai/ml

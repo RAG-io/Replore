@@ -13,7 +13,7 @@ import { INDEX_VERSION } from "../src/core/indexer/version";
 import { TreeFileEntry } from "../src/core/github/tree";
 import { type ParsedFileResult } from "../src/core/indexer/parser";
 
-describe("Order Independence & Trap Regressions (§8.1 / §8.2)", () => {
+describe("Order Independence & Archive Extraction Regressions", () => {
   describe("Trap A: Manifest-order trap (React archive order)", () => {
     // In React: archive streams compiler/* and fixtures/* before packages/*.
     const treeEntries: TreeFileEntry[] = [

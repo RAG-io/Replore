@@ -1,15 +1,15 @@
 /**
- * Replore — Core repo indexer (Phase 4).
+ * Replore — Core repo indexer.
  *
- * Implements spec §8.1:
+ * Capabilities:
  *   - Index lock (SET NX PX 180000) on Redis; waiter polls Postgres every 1.5 s
  *   - CPU accounting: process.cpuUsage() delta → cpu_ms + INCRBY g:cpu:{month}
  *   - Light mode: CPU breaker ≥ 90%, archive too large, missing Content-Length → abort → restart
  *   - Archive caps from env (MAX_ARCHIVE_MB, MAX_SOURCE_MB, MAX_FILES_INDEXED, …)
  *   - LOC counting per language for all eligible text files
  *   - Workspace packages bounded (depth ≤ 3, ≤ 30 files, ≤ 64 KB each)
- *   - Meta-files per Phase 4 allowlist
- *   - Persist graph, stack, entry_points, stats, loc at index time (§8.2)
+ *   - Meta-files allowlist
+ *   - Persist graph, stack, entry_points, stats, loc at index time
  */
 
 import { getRepoTree, TreeFileEntry } from "../github/tree";
@@ -199,7 +199,7 @@ export async function getOrBuildRepoIndex(
       .limit(1);
 
     if (row && row.status === "ready") {
-      // Spec §8.1 step 4: Cache hit requires ready status AND index_version === INDEX_VERSION.
+      // Cache hit requires ready status AND index_version === INDEX_VERSION.
       // A ready row with an older version is rebuilt in the same repo slot.
       if (row.indexVersion === INDEX_VERSION) {
         db.update(repoIndex)
@@ -337,7 +337,7 @@ export async function getOrBuildRepoIndex(
     let extractionPlan: ExtractionPlan | null = null;
 
     if (!useLightMode) {
-      // ── 6. Full mode: compute extraction plan from tree first (§8.1 step 8) ──
+      // ── 6. Full mode: compute extraction plan from tree first ──
       onProgress?.("planning", "Computing extraction plan from repository tree...");
 
       // Fetch root workspace declaration files if present in tree
@@ -433,7 +433,7 @@ export async function getOrBuildRepoIndex(
                   onProgress?.("parsing", `Parsed ${parsedCount} source files...`);
                 }
               } catch {
-                // Spec 8.1: A file is only "unparsed" if it was skipped by the plan or exceeded a limit.
+                // A file is only marked unparsed if it was skipped by the plan or exceeded a limit.
                 const detected = detectLanguageName(file.path) || "unknown";
                 const fallback: ParsedFileResult = {
                   path: file.path,
@@ -564,7 +564,7 @@ export async function getOrBuildRepoIndex(
       return { directory, fileCount, moduleCount, dominantLanguage };
     }).sort((a, b) => b.fileCount - a.fileCount || a.directory.localeCompare(b.directory));
 
-    // ── 9. Deterministic analysis (§8.2) ────────────────────────────────
+    // ── 9. Deterministic analysis ────────────────────────────────
     let stack: unknown = null;
     let entryPoints: unknown = null;
     let graph: unknown = null;

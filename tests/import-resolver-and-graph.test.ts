@@ -8,7 +8,7 @@ import { buildGraph, buildInDegreeMap } from "../src/core/analysis/graph-builder
 import { ParsedFileResult } from "../src/core/indexer/parser";
 import { TreeFileEntry } from "../src/core/github/tree";
 
-describe("Phase 4 import resolver and architecture graph (§8.2)", () => {
+describe("Import resolver and architecture graph", () => {
   describe("tsconfig comment & trailing comma tolerant parser", () => {
     it("parses tsconfig with single-line comments, block comments, and trailing commas", () => {
       const tsconfigContent = `{

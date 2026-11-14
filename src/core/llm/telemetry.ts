@@ -1,5 +1,5 @@
 /**
- * Replore — LLM Call Telemetry (§10.1 / §12 / STEP 5).
+ * Replore — LLM Call Telemetry.
  *
  * Asynchronously logs metadata to `llm_calls` table without delaying client responses.
  * STRICT PRIVACY: NEVER stores prompt text, completion text, repository code, or API keys.
