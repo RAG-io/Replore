@@ -1,14 +1,35 @@
 import OpenAI from "openai";
 import { env } from "../config/env";
 import { JsonGenerateRequest, LlmProvider, StreamTextRequest, Usage } from "./types";
+import { sanitizeErrorMessage } from "./redact";
+
+function isContextLengthError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes("context length") ||
+    lower.includes("maximum context") ||
+    lower.includes("token limit") ||
+    lower.includes("too many tokens") ||
+    lower.includes("exceeds the limit") ||
+    lower.includes("prompt is too long")
+  );
+}
+
+function reduceContext(userPrompt: string, ratio = 0.6): string {
+  const targetLen = Math.floor(userPrompt.length * ratio);
+  return userPrompt.slice(0, targetLen) + "\n\n[Context truncated due to model length limit]";
+}
 
 export class OpenAiCompatProvider implements LlmProvider {
   name = "fallback" as const;
   private client: OpenAI | null = null;
 
-  private getClient(): OpenAI {
+  public getClient(): OpenAI {
+    const apiKey = env.FALLBACK_API_KEY || process.env["FALLBACK_API_KEY"];
+    if (!apiKey) {
+      throw new Error("LLM_PROVIDER_DISABLED: FALLBACK_API_KEY is not configured.");
+    }
     if (!this.client) {
-      const apiKey = env.FALLBACK_API_KEY || process.env["FALLBACK_API_KEY"] || "dummy";
       this.client = new OpenAI({
         apiKey,
         baseURL: env.FALLBACK_BASE_URL || "https://api.groq.com/openai/v1",
@@ -18,60 +39,169 @@ export class OpenAiCompatProvider implements LlmProvider {
   }
 
   async generateJson<T>(req: JsonGenerateRequest<T>): Promise<{ data: T; usage?: Usage }> {
+    if (req.signal?.aborted) {
+      throw new Error("ABORTED: Request was aborted before execution.");
+    }
+
     const openai = this.getClient();
     const model = req.model || env.FALLBACK_MODEL;
+    let userPrompt = req.user;
 
-    const completion = await openai.chat.completions.create({
-      model,
-      messages: [
-        { role: "system", content: `${req.system}\n\nIMPORTANT: Return ONLY a valid JSON object matching the requested schema. No introductory preamble or markdown code blocks.` },
-        { role: "user", content: req.user },
-      ],
-      response_format: { type: "json_object" },
-      temperature: req.temperature ?? 0.2,
-    });
+    const callApi = async (uPrompt: string, forcePromptJson = false, temp?: number) => {
+      const systemMessage = forcePromptJson
+        ? `${req.system}\n\nIMPORTANT: Return ONLY a valid JSON object matching the requested schema. Do not enclose in markdown code fences. No other text.`
+        : req.system;
 
-    const raw = completion.choices[0]?.message?.content || "{}";
+      try {
+        return await openai.chat.completions.create(
+          {
+            model,
+            messages: [
+              { role: "system", content: systemMessage },
+              { role: "user", content: uPrompt },
+            ],
+            response_format: forcePromptJson ? undefined : { type: "json_object" },
+            temperature: temp ?? req.temperature ?? 0.2,
+          },
+          { signal: req.signal }
+        );
+      } catch (err: unknown) {
+        const errMsg = (err as Error).message;
+        // If response_format is unsupported by the fallback model, retry without it using prompt-based JSON
+        if (!forcePromptJson && (errMsg.includes("response_format") || errMsg.includes("400"))) {
+          return await callApi(uPrompt, true, temp);
+        }
+        throw new Error(sanitizeErrorMessage(err));
+      }
+    };
+
+    let completion: Awaited<ReturnType<typeof callApi>>;
+    try {
+      completion = await callApi(userPrompt);
+    } catch (err: unknown) {
+      const errMsg = (err as Error).message;
+      if (isContextLengthError(errMsg)) {
+        userPrompt = reduceContext(userPrompt, 0.6);
+        completion = await callApi(userPrompt);
+      } else {
+        throw err;
+      }
+    }
+
+    const extractUsage = (comp: typeof completion): Usage | undefined => {
+      if (!comp.usage) return undefined;
+      return {
+        promptTokens: comp.usage.prompt_tokens,
+        completionTokens: comp.usage.completion_tokens,
+        totalTokens: comp.usage.total_tokens,
+      };
+    };
+
+    let raw = completion.choices[0]?.message?.content || "{}";
+    // Strip optional markdown fences if model returned them
+    raw = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
-    } catch {
-      throw new Error("LLM_INVALID_OUTPUT: Fallback model output could not be parsed as JSON");
+    } catch (parseErr: unknown) {
+      // Exactly ONE repair retry if initial JSON parse fails
+      const repairPrompt = `The previous response was not valid JSON:\n${raw}\n\nParse error: ${(parseErr as Error).message}\n\nPlease output ONLY valid JSON matching the requested schema.`;
+      const retryCompletion = await callApi(repairPrompt, true, 0.1);
+      let retryRaw = retryCompletion.choices[0]?.message?.content || "{}";
+      retryRaw = retryRaw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+      try {
+        parsed = JSON.parse(retryRaw);
+      } catch {
+        throw new Error("LLM_INVALID_OUTPUT: Fallback model output could not be parsed as JSON after repair retry.");
+      }
     }
 
     const validation = req.schema.safeParse(parsed);
     if (!validation.success) {
-      throw new Error("LLM_INVALID_OUTPUT: Schema validation failed: " + JSON.stringify(validation.error.issues));
+      // Exactly ONE repair retry with zod validation error details
+      const repairPrompt = `JSON validation failed with errors:\n${JSON.stringify(
+        validation.error.issues,
+        null,
+        2
+      )}\n\nPrevious invalid JSON:\n${JSON.stringify(parsed, null, 2)}\n\nPlease correct it to strictly match the schema. Output JSON only.`;
+
+      const retryCompletion = await callApi(repairPrompt, true, 0.1);
+      let retryRaw = retryCompletion.choices[0]?.message?.content || "{}";
+      retryRaw = retryRaw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+
+      let fixedParsed: unknown;
+      try {
+        fixedParsed = JSON.parse(retryRaw);
+      } catch {
+        throw new Error("LLM_INVALID_OUTPUT: Repair response was not valid JSON.");
+      }
+
+      const secondValidation = req.schema.safeParse(fixedParsed);
+      if (!secondValidation.success) {
+        throw new Error(
+          "LLM_INVALID_OUTPUT: Fallback schema validation failed after repair retry: " +
+            JSON.stringify(secondValidation.error.issues)
+        );
+      }
+
+      return {
+        data: secondValidation.data,
+        usage: extractUsage(retryCompletion),
+      };
     }
 
     return {
       data: validation.data,
-      usage: completion.usage
-        ? {
-            promptTokens: completion.usage.prompt_tokens,
-            completionTokens: completion.usage.completion_tokens,
-            totalTokens: completion.usage.total_tokens,
-          }
-        : undefined,
+      usage: extractUsage(completion),
     };
   }
 
   async *streamText(req: StreamTextRequest): AsyncIterable<{ text: string } | { usage: Usage }> {
+    if (req.signal?.aborted) {
+      return;
+    }
+
     const openai = this.getClient();
     const model = req.model || env.FALLBACK_MODEL;
+    let userPrompt = req.user;
 
-    const stream = await openai.chat.completions.create({
-      model,
-      messages: [
-        { role: "system", content: req.system },
-        { role: "user", content: req.user },
-      ],
-      stream: true,
-      temperature: req.temperature ?? 0.3,
-    });
+    const startStream = async (uPrompt: string) => {
+      try {
+        return await openai.chat.completions.create(
+          {
+            model,
+            messages: [
+              { role: "system", content: req.system },
+              { role: "user", content: uPrompt },
+            ],
+            stream: true,
+            temperature: req.temperature ?? 0.3,
+          },
+          { signal: req.signal }
+        );
+      } catch (err: unknown) {
+        throw new Error(sanitizeErrorMessage(err));
+      }
+    };
+
+    let stream: Awaited<ReturnType<typeof startStream>>;
+    try {
+      stream = await startStream(userPrompt);
+    } catch (err: unknown) {
+      const errMsg = (err as Error).message;
+      if (isContextLengthError(errMsg)) {
+        userPrompt = reduceContext(userPrompt, 0.6);
+        stream = await startStream(userPrompt);
+      } else {
+        throw err;
+      }
+    }
 
     for await (const chunk of stream) {
-      if (req.signal?.aborted) break;
+      if (req.signal?.aborted) {
+        break;
+      }
       const content = chunk.choices[0]?.delta?.content;
       if (content) {
         yield { text: content };

@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+export type LlmPurpose =
+  | "chat_answer"
+  | "selector"
+  | "overview_ai"
+  | "system_design"
+  | "smoke_test"
+  | "other";
+
 export interface Usage {
   promptTokens: number;
   completionTokens: number;
@@ -10,19 +18,21 @@ export interface JsonGenerateRequest<T> {
   system: string;
   user: string;
   schema: z.ZodType<T>;
-  model: string;
-  temperature?: number;
-  apiKey?: string;
+  model?: string;
+  temperature?: number; // default 0.2
   signal?: AbortSignal;
+  purpose?: LlmPurpose;
+  apiKey?: string; // BYOK visitor key
 }
 
 export interface StreamTextRequest {
   system: string;
   user: string;
-  model: string;
-  temperature?: number;
-  apiKey?: string;
+  model?: string;
+  temperature?: number; // default 0.3
   signal?: AbortSignal;
+  purpose?: LlmPurpose;
+  apiKey?: string; // BYOK visitor key
 }
 
 export interface LlmProvider {
