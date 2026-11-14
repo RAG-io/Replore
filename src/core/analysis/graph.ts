@@ -5,6 +5,7 @@ import { ArchitectureGraph, ArchitectureGraphNode, ArchitectureGraphEdge } from 
 export {
   buildGraph,
   buildInDegreeMap,
+  isTestPackageName,
   type GraphNode,
   type GraphEdge,
   type PersistedGraph,

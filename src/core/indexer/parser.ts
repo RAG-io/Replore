@@ -138,9 +138,22 @@ export function extractRegexImports(content: string, languageName?: string): str
         }
       }
     }
-    const pyFrom = /^\s*from\s+([.\w]+)\s+import/gm;
+    const pyFrom = /^\s*from\s+([.\w]+)\s+import\s+([^\r\n#]+)/gm;
     while ((m = pyFrom.exec(stripped)) !== null) {
-      if (m[1]) results.add(m[1].trim());
+      const mod = m[1]?.trim();
+      const names = m[2]?.trim();
+      if (mod) {
+        if (/^\.+$/.test(mod) && names) {
+          for (const item of names.split(",")) {
+            const cleanName = item.trim().split(/\s+as\s+/)[0]?.trim();
+            if (cleanName && !cleanName.includes("(") && !cleanName.includes(")")) {
+              results.add(`${mod}${cleanName}`);
+            }
+          }
+        } else {
+          results.add(mod);
+        }
+      }
     }
   }
 
@@ -386,7 +399,29 @@ export async function parseSourceFile(filePath: string, content: string): Promis
       } else if (node.type === "import_from_statement") {
         const moduleNode = node.childForFieldName("module_name");
         if (moduleNode) {
-          imports.push(moduleNode.text);
+          const modText = moduleNode.text;
+          if (/^\.+$/.test(modText)) {
+            let foundNames = false;
+            for (let i = 0; i < node.namedChildCount; i++) {
+              const child = node.namedChild(i);
+              if (
+                child &&
+                child !== moduleNode &&
+                (child.type === "dotted_name" || child.type === "aliased_import" || child.type === "identifier")
+              ) {
+                const nameNode = child.type === "aliased_import" ? child.childForFieldName("name") : child;
+                if (nameNode) {
+                  imports.push(`${modText}${nameNode.text}`);
+                  foundNames = true;
+                }
+              }
+            }
+            if (!foundNames) {
+              imports.push(modText);
+            }
+          } else {
+            imports.push(modText);
+          }
         } else {
           const sourceNode = node.childForFieldName("source");
           if (sourceNode) {

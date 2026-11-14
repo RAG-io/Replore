@@ -599,7 +599,12 @@ export async function getOrBuildRepoIndex(
         resolved.edges,
         resolved.unresolvedCount,
         workspacePackages,
-        (msg) => console.info(`[graph] ${owner}/${repo}: ${msg}`)
+        (msg) => console.info(`[graph] ${owner}/${repo}: ${msg}`),
+        {
+          unresolvedPrefixes: resolved.unresolvedPrefixes,
+          pythonRelativeStats: resolved.pythonRelativeStats,
+          totalResolvedEdges: resolved.edges.length,
+        }
       );
       graph = builtGraph;
 

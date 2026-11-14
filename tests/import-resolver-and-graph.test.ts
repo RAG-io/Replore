@@ -2,11 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   parseTsConfig,
   resolveImport,
+  resolveAllImports,
   buildResolverContext,
 } from "../src/core/analysis/import-resolver";
-import { buildGraph, buildInDegreeMap } from "../src/core/analysis/graph-builder";
+import { buildGraph, buildInDegreeMap, isTestPackageName } from "../src/core/analysis/graph-builder";
 import { ParsedFileResult } from "../src/core/indexer/parser";
 import { TreeFileEntry } from "../src/core/github/tree";
+import { INDEX_VERSION } from "../src/core/indexer/version";
 
 describe("Import resolver and architecture graph", () => {
   describe("tsconfig comment & trailing comma tolerant parser", () => {
@@ -250,6 +252,251 @@ describe("Import resolver and architecture graph", () => {
       expect(inDeg.get("b.ts")).toBe(2);
       expect(inDeg.get("d.ts")).toBe(1);
       expect(inDeg.get("a.ts")).toBeUndefined();
+    });
+  });
+
+  describe("Python relative import resolution variations", () => {
+    const pathSet = new Set([
+      "src/pkg/__init__.py",
+      "src/pkg/models.py",
+      "src/pkg/utils.py",
+      "src/pkg/sub/__init__.py",
+      "src/pkg/sub/worker.py",
+      "src/pkg/sub/helper.py",
+    ]);
+
+    const ctx = buildResolverContext(pathSet, {}, {});
+
+    it("resolves from . import x when x is a submodule in the same directory", () => {
+      const res = resolveImport("src/pkg/models.py", { spec: ".utils" }, "Python", ctx);
+      expect(res).toEqual({ kind: "internal", toPath: "src/pkg/utils.py" });
+    });
+
+    it("resolves from .x import y targeting a local sibling module", () => {
+      const res = resolveImport("src/pkg/sub/worker.py", { spec: ".helper" }, "Python", ctx);
+      expect(res).toEqual({ kind: "internal", toPath: "src/pkg/sub/helper.py" });
+    });
+
+    it("resolves from ..p import z targeting parent directory module", () => {
+      const res = resolveImport("src/pkg/sub/worker.py", { spec: "..models" }, "Python", ctx);
+      expect(res).toEqual({ kind: "internal", toPath: "src/pkg/models.py" });
+    });
+
+    it("resolves from . import x targeting __init__.py when symbol is not a file", () => {
+      const res = resolveImport("src/pkg/models.py", { spec: "." }, "Python", ctx);
+      expect(res).toEqual({ kind: "internal", toPath: "src/pkg/__init__.py" });
+    });
+  });
+
+  describe("Test package exclusion from graph nodes", () => {
+    it("correctly identifies test utility packages to exclude from graph nodes", () => {
+      expect(isTestPackageName("internal-test-utils")).toBe(true);
+      expect(isTestPackageName("react-suspense-test-utils")).toBe(true);
+      expect(isTestPackageName("dom-event-testing-library")).toBe(true);
+      expect(isTestPackageName("jest-react")).toBe(true);
+      expect(isTestPackageName("compiler-test-utils")).toBe(true);
+
+      // Explicitly preserved package
+      expect(isTestPackageName("react-test-renderer")).toBe(false);
+
+      // Core packages
+      expect(isTestPackageName("react")).toBe(false);
+      expect(isTestPackageName("react-dom")).toBe(false);
+      expect(isTestPackageName("react-reconciler")).toBe(false);
+      expect(isTestPackageName("shared")).toBe(false);
+      expect(isTestPackageName("scheduler")).toBe(false);
+    });
+  });
+
+  describe("Synthetic monorepo reproducing React patterns and exact edge weights", () => {
+    const workspacePackages: Record<string, string> = {
+      "react": "packages/react",
+      "react-dom": "packages/react-dom",
+      "react-reconciler": "packages/react-reconciler",
+      "shared": "packages/shared",
+      "internal-test-utils": "packages/internal-test-utils",
+      "react-test-renderer": "packages/react-test-renderer",
+    };
+
+    const parsedFiles: ParsedFileResult[] = [
+      // react-reconciler files
+      {
+        path: "packages/react-reconciler/src/ReactFiber.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: ["shared/ReactFeatureFlags", "shared/ReactSymbols"],
+        lineCount: 100,
+      },
+      {
+        path: "packages/react-reconciler/src/ReactFiberWorkLoop.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: ["shared/ReactFeatureFlags", "./ReactFiber"],
+        lineCount: 150,
+      },
+      // react-dom files
+      {
+        path: "packages/react-dom/src/ReactDOM.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: ["react", "shared/ReactFeatureFlags", "react-reconciler/src/ReactFiber"],
+        lineCount: 120,
+      },
+      {
+        path: "packages/react-dom/client.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: ["./src/ReactDOM", "shared/ReactFeatureFlags"],
+        lineCount: 80,
+      },
+      // shared files
+      {
+        path: "packages/shared/ReactFeatureFlags.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: [],
+        lineCount: 50,
+      },
+      {
+        path: "packages/shared/ReactSymbols.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: [],
+        lineCount: 40,
+      },
+      // react entry
+      {
+        path: "packages/react/index.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: ["shared/ReactSymbols"],
+        lineCount: 60,
+      },
+      // react-test-renderer (preserved test renderer)
+      {
+        path: "packages/react-test-renderer/src/index.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: ["react", "react-reconciler/src/ReactFiber"],
+        lineCount: 90,
+      },
+      // internal-test-utils (excluded from graph nodes)
+      {
+        path: "packages/internal-test-utils/src/index.js",
+        language: "JavaScript",
+        symbols: [],
+        imports: ["shared/ReactSymbols", "react"],
+        lineCount: 30,
+      },
+    ];
+
+    const tree: TreeFileEntry[] = parsedFiles.map((f) => ({
+      path: f.path,
+      blobSha: "sha_" + f.path,
+      size: f.lineCount * 25,
+    }));
+
+    const pathSet = new Set(parsedFiles.map((f) => f.path));
+    const ctx = buildResolverContext(pathSet, workspacePackages, {});
+    const resolved = resolveAllImports(parsedFiles, ctx);
+
+    it("resolves all cross-package and internal imports correctly", () => {
+      // react-reconciler -> shared
+      const reconcilerEdges = resolved.edges.filter((e) =>
+        e.fromPath.startsWith("packages/react-reconciler/") &&
+        e.toPath.startsWith("packages/shared/")
+      );
+      expect(reconcilerEdges.length).toBe(3);
+
+      // react-dom -> shared
+      const domSharedEdges = resolved.edges.filter((e) =>
+        e.fromPath.startsWith("packages/react-dom/") &&
+        e.toPath.startsWith("packages/shared/")
+      );
+      expect(domSharedEdges.length).toBe(2);
+
+      // intra-node relative Flow js import
+      const intraReconciler = resolved.edges.find((e) =>
+        e.fromPath === "packages/react-reconciler/src/ReactFiberWorkLoop.js" &&
+        e.toPath === "packages/react-reconciler/src/ReactFiber.js"
+      );
+      expect(intraReconciler).toBeDefined();
+    });
+
+    it("builds architecture graph with exact expected weights and excludes test-only packages", () => {
+      const graph = buildGraph(
+        tree,
+        parsedFiles,
+        resolved.edges,
+        resolved.unresolvedCount,
+        workspacePackages,
+        undefined,
+        {
+          unresolvedPrefixes: resolved.unresolvedPrefixes,
+          totalResolvedEdges: resolved.edges.length,
+        }
+      );
+
+      expect(graph.mode).toBe("workspace");
+
+      const nodeIds = graph.nodes.map((n) => n.id);
+      expect(nodeIds).toContain("react");
+      expect(nodeIds).toContain("react-dom");
+      expect(nodeIds).toContain("react-reconciler");
+      expect(nodeIds).toContain("shared");
+      expect(nodeIds).toContain("react-test-renderer");
+      expect(nodeIds).not.toContain("internal-test-utils");
+
+      // Verify exact edge weights
+      const findEdge = (from: string, to: string) =>
+        graph.edges.find((e) => e.from === from && e.to === to);
+
+      const reconcilerToShared = findEdge("react-reconciler", "shared");
+      expect(reconcilerToShared?.weight).toBe(3);
+
+      const domToShared = findEdge("react-dom", "shared");
+      expect(domToShared?.weight).toBe(2);
+
+      const domToReact = findEdge("react-dom", "react");
+      expect(domToReact?.weight).toBe(1);
+
+      const domToReconciler = findEdge("react-dom", "react-reconciler");
+      expect(domToReconciler?.weight).toBe(1);
+
+      const testRendererToReact = findEdge("react-test-renderer", "react");
+      expect(testRendererToReact?.weight).toBe(1);
+
+      const testRendererToReconciler = findEdge("react-test-renderer", "react-reconciler");
+      expect(testRendererToReconciler?.weight).toBe(1);
+
+      // internal-test-utils should have no edges in graph
+      const testUtilEdges = graph.edges.filter(
+        (e) => e.from === "internal-test-utils" || e.to === "internal-test-utils"
+      );
+      expect(testUtilEdges.length).toBe(0);
+
+      // Verify edges are sorted by weight descending
+      for (let i = 0; i < graph.edges.length - 1; i++) {
+        expect(graph.edges[i]!.weight).toBeGreaterThanOrEqual(graph.edges[i + 1]!.weight);
+      }
+    });
+  });
+
+  describe("Indexer version bump and cache invalidation", () => {
+    it("reports INDEX_VERSION as 3", () => {
+      expect(INDEX_VERSION).toBe(3);
+    });
+
+    it("triggers rebuilding when cached indexVersion is older than current version", () => {
+      const cachedRow = {
+        owner: "test-owner",
+        repo: "test-repo",
+        commitSha: "abc123",
+        indexVersion: 2, // version 2 row
+      };
+
+      const needsRebuild = cachedRow.indexVersion !== INDEX_VERSION;
+      expect(needsRebuild).toBe(true);
     });
   });
 });

@@ -84,6 +84,7 @@ async function main() {
   const { getDefaultBranchSha } = await import("../src/core/github/repo");
   const { getOrBuildRepoIndex, INDEX_VERSION } = await import("../src/core/indexer/index-repo");
   const { isTestPath } = await import("../src/core/indexer/filters");
+  const { isTestPackageName } = await import("../src/core/analysis/graph-builder");
   const { env } = await import("../src/core/config/env");
 
   if (!isJson) {
@@ -317,9 +318,48 @@ async function main() {
       edgeCount >= 20,
       `edgeCount = ${edgeCount}`
     );
+
+    const reconcilerToShared = edges.find((e) => e.from === "react-reconciler" && e.to === "shared");
+    const reconcilerWeight = reconcilerToShared?.weight ?? 0;
+    record(
+      "React: react-reconciler -> shared weight >= 40",
+      reconcilerWeight >= 40,
+      `weight = ${reconcilerWeight} (minimum: 40)`
+    );
+
+    const domSrcFiles = index.parsedFiles.filter((f) => f.path.startsWith("packages/react-dom/src/"));
+    const domSrcImportingShared = domSrcFiles.filter((f) =>
+      f.imports.some((imp) => imp.startsWith("shared/") || imp === "shared")
+    );
+    const measuredDomCount = domSrcImportingShared.length;
+    const requiredDomThreshold = Math.floor(measuredDomCount * 0.8);
+    const domToShared = edges.find((e) => e.from === "react-dom" && e.to === "shared");
+    const domWeight = domToShared?.weight ?? 0;
+    record(
+      `React: react-dom -> shared weight >= 80% of measured files (>= ${requiredDomThreshold})`,
+      domWeight >= requiredDomThreshold,
+      `weight = ${domWeight} (measured ${measuredDomCount} files in packages/react-dom/src importing shared/*, threshold = ${requiredDomThreshold})`
+    );
+
+    const testPkgNodes = nodes.filter((n) => isTestPackageName(n.id));
+    record(
+      "React: test-only packages excluded from graph nodes",
+      testPkgNodes.length === 0,
+      testPkgNodes.length === 0
+        ? "0 test-only packages in graph nodes"
+        : `found test package nodes: ${testPkgNodes.map((n) => n.id).join(", ")}`
+    );
   }
 
   const allPassed = checks.every((c) => c.passed);
+
+  const sortedEdges = [...edges].sort((a, b) => b.weight - a.weight);
+  const totalResolvedEdges = (graphObj as { totalResolvedEdges?: number }).totalResolvedEdges ?? 0;
+  const unresolvedCount = (graphObj as { unresolvedCount?: number }).unresolvedCount ?? 0;
+  const unresolvedPrefixes = (graphObj as { unresolvedPrefixes?: Record<string, number> }).unresolvedPrefixes ?? {};
+  const pythonRelativeStats = (graphObj as { pythonRelativeStats?: { resolved: number; unresolved: number } }).pythonRelativeStats;
+  const sourceMB = (index.sourceBytes / (1024 * 1024)).toFixed(2);
+  const top15Prefixes = Object.entries(unresolvedPrefixes).slice(0, 15);
 
   if (isJson) {
     console.log(
@@ -330,13 +370,23 @@ async function main() {
           commitSha,
           status: allPassed ? "PASS" : "FAIL",
           checks,
+          ingestionMetrics: {
+            parseTruncated,
+            eligibleFiles,
+            parsedFiles: parsedFilesCount,
+            sourceMB: Number(sourceMB),
+          },
           skipReasons: statsObj.skipReasons,
           graphSummary: {
             mode: graphObj.mode,
             nodeCount: nodes.length,
             edgeCount: edges.length,
+            totalResolvedEdges,
+            unresolvedCount,
+            pythonRelativeStats,
+            top15UnresolvedPrefixes: top15Prefixes,
             nodes: nodes.map((n) => n.id),
-            top5Edges: edges.slice(0, 5),
+            top15Edges: sortedEdges.slice(0, 15),
           },
         },
         null,
@@ -359,13 +409,62 @@ async function main() {
       }
     }
 
-    if (isReact) {
-      console.log("\nReact Graph Inspection:");
-      console.log(`  Nodes (${nodes.length}): ${nodes.map((n) => n.id).join(", ")}`);
-      console.log(`  Top 5 cross-package edges:`);
-      for (const e of edges.slice(0, 5)) {
-        console.log(`    ${e.from} ──(${e.weight})──> ${e.to}`);
+    console.log("\nParse & Ingestion Metrics:");
+    console.log("------------------------------------------------------------------");
+    console.log(`  parseTruncated : ${parseTruncated}`);
+    console.log(`  eligibleFiles  : ${eligibleFiles}`);
+    console.log(`  parsedFiles    : ${parsedFilesCount}`);
+    console.log(`  source MB read : ${sourceMB} MB`);
+
+    console.log("\nArchitecture Graph & Resolution:");
+    console.log("------------------------------------------------------------------");
+    console.log(`  Graph mode                : ${graphObj.mode ?? "directory"}`);
+    console.log(`  Nodes count               : ${nodes.length}`);
+    console.log(`  Cross-node edges          : ${edges.length}`);
+    console.log(`  Total resolved file edges : ${totalResolvedEdges}`);
+    console.log(`  Unresolved imports count  : ${unresolvedCount}`);
+
+    if (pythonRelativeStats || index.parsedFiles.some((f) => f.language === "Python")) {
+      const relResolved = pythonRelativeStats?.resolved ?? 0;
+      const relUnresolved = pythonRelativeStats?.unresolved ?? 0;
+      console.log(`  Python relative imports   : ${relResolved} resolved, ${relUnresolved} unresolved`);
+    }
+
+    if (top15Prefixes.length > 0) {
+      console.log(`\nTop 15 Unresolved Specifier Prefixes:`);
+      console.log("------------------------------------------------------------------");
+      for (const [prefix, count] of top15Prefixes) {
+        console.log(`  ${prefix.padEnd(30)}: ${count}`);
       }
+    }
+
+    console.log(`\nTop 15 Cross-Node Edges (sorted by weight DESC):`);
+    console.log("------------------------------------------------------------------");
+    if (sortedEdges.length > 0) {
+      for (const e of sortedEdges.slice(0, 15)) {
+        console.log(`  ${e.from} ──(${e.weight})──> ${e.to}`);
+        for (const s of (e.samples || []).slice(0, 2)) {
+          console.log(`    • ${s.from} -> ${s.to}`);
+        }
+      }
+    } else {
+      console.log("  0 cross-node edges (empty-state graph)");
+    }
+
+    if (isReact) {
+      const reconcilerFiles = index.parsedFiles.filter((f) => f.path.startsWith("packages/react-reconciler/src/"));
+      const reconcilerImportingShared = reconcilerFiles.filter((f) =>
+        f.imports.some((imp) => imp.startsWith("shared/") || imp === "shared")
+      );
+      const domFiles = index.parsedFiles.filter((f) => f.path.startsWith("packages/react-dom/src/"));
+      const domSrcImporting = domFiles.filter((f) =>
+        f.imports.some((imp) => imp.startsWith("shared/") || imp === "shared")
+      );
+
+      console.log("\nReact Evidence Grep:");
+      console.log("------------------------------------------------------------------");
+      console.log(`  Grep count: packages/react-reconciler/src importing shared/* -> ${reconcilerImportingShared.length} / ${reconcilerFiles.length} files`);
+      console.log(`  Grep count: packages/react-dom/src importing shared/*        -> ${domSrcImporting.length} / ${domFiles.length} files`);
     }
 
     console.log("==================================================================");

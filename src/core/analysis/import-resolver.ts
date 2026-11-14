@@ -95,6 +95,34 @@ function packageNameFromSpec(spec: string): string {
   return spec.split("/")[0] ?? spec;
 }
 
+/**
+ * Match a specifier to a declared workspace package.
+ * Matches by package name or by workspace directory basename.
+ */
+function findWorkspacePackage(
+  spec: string,
+  workspacePackages: Record<string, string>
+): { pkgName: string; pkgDir: string; subPath: string } | null {
+  const pkgName = packageNameFromSpec(spec);
+  if (pkgName in workspacePackages) {
+    const pkgDir = workspacePackages[pkgName]!;
+    const subPath = spec.length > pkgName.length ? spec.slice(pkgName.length + 1) : "";
+    return { pkgName, pkgDir, subPath };
+  }
+
+  // Also check if first path segment matches any workspace package directory basename
+  const firstSeg = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0] ?? "";
+  for (const [name, dir] of Object.entries(workspacePackages)) {
+    const dirBasename = dir.includes("/") ? dir.slice(dir.lastIndexOf("/") + 1) : dir;
+    if (dirBasename === firstSeg) {
+      const subPath = spec.length > firstSeg.length ? spec.slice(firstSeg.length + 1) : "";
+      return { pkgName: name, pkgDir: dir, subPath };
+    }
+  }
+
+  return null;
+}
+
 /** Resolve a TS/JS import. */
 function resolveJsTs(
   fromFile: string,
@@ -136,10 +164,9 @@ function resolveJsTs(
   }
 
   // 4. Workspace packages
-  const pkgName = packageNameFromSpec(spec);
-  if (pkgName in ctx.workspacePackages) {
-    const pkgDir = ctx.workspacePackages[pkgName]!;
-    const subPath = spec.length > pkgName.length ? spec.slice(pkgName.length + 1) : "";
+  const wsPkg = findWorkspacePackage(spec, ctx.workspacePackages);
+  if (wsPkg) {
+    const { pkgName, pkgDir, subPath } = wsPkg;
     if (!subPath) {
       // Try conventional package entry files
       for (const tryPath of [
@@ -159,15 +186,25 @@ function resolveJsTs(
           return { kind: "internal", toPath: p };
         }
       }
-      if (pkgDir) return { kind: "internal", toPath: pkgDir };
+      if (pkgDir && ctx.pathSet.has(pkgDir)) return { kind: "internal", toPath: pkgDir };
+      return { kind: "unresolved" };
     } else {
+      // Rule: a bare specifier equal to or under a workspace package name must resolve to a file inside that package directory.
+      // Try the subpath as given, then <pkgdir>/<subpath>, then <pkgdir>/src/<subpath>, each with extensions and /index.
+      const asGiven = tryResolve(subPath, ctx.pathSet) ?? tryJsToTs(subPath, ctx.pathSet);
+      if (asGiven && (asGiven.startsWith(pkgDir + "/") || asGiven === pkgDir || !pkgDir)) {
+        return { kind: "internal", toPath: asGiven };
+      }
+
       const candidate = joinPath(pkgDir, subPath);
       const resolved = tryResolve(candidate, ctx.pathSet) ?? tryJsToTs(candidate, ctx.pathSet);
       if (resolved) return { kind: "internal", toPath: resolved };
-      // Also try with src/ between package dir and subpath
-      const srcCandidate = joinPath(pkgDir + "/src", subPath);
+
+      const srcCandidate = joinPath(pkgDir ? pkgDir + "/src" : "src", subPath);
       const srcResolved = tryResolve(srcCandidate, ctx.pathSet) ?? tryJsToTs(srcCandidate, ctx.pathSet);
       if (srcResolved) return { kind: "internal", toPath: srcResolved };
+
+      return { kind: "unresolved" };
     }
   }
 
@@ -183,6 +220,7 @@ function resolveJsTs(
   if (underPackagesSrc) return { kind: "internal", toPath: underPackagesSrc };
 
   // 6. External
+  const pkgName = packageNameFromSpec(spec);
   return { kind: "external", packageName: pkgName };
 }
 
@@ -205,10 +243,17 @@ function resolvePython(
         `${upDir}/${modPath}.py`,
         `${upDir}/${modPath}/__init__.py`,
       ];
+      if (modPath.includes("/")) {
+        const shorter = modPath.slice(0, modPath.lastIndexOf("/"));
+        candidates.push(`${upDir}/${shorter}.py`, `${upDir}/${shorter}/__init__.py`);
+      }
       for (const c of candidates) {
         const normalised = c.replace(/^\//, "");
         if (ctx.pathSet.has(normalised)) return { kind: "internal", toPath: normalised };
       }
+      // If symbol import from __init__.py (e.g. from . import x where x is inside __init__.py)
+      const initPath = `${upDir}/__init__.py`.replace(/^\//, "");
+      if (ctx.pathSet.has(initPath)) return { kind: "internal", toPath: initPath };
     } else {
       const initPath = `${upDir}/__init__.py`.replace(/^\//, "");
       if (ctx.pathSet.has(initPath)) return { kind: "internal", toPath: initPath };
@@ -224,9 +269,11 @@ function resolvePython(
     const candidates = [
       `${prefix}${modPath}.py`,
       `${prefix}${modPath}/__init__.py`,
-      // try shorter paths too (e.g. a.b.c → a/b.py)
-      `${prefix}${modPath.slice(0, modPath.lastIndexOf("/"))}.py`,
     ];
+    if (modPath.includes("/")) {
+      const shorter = modPath.slice(0, modPath.lastIndexOf("/"));
+      candidates.push(`${prefix}${shorter}.py`, `${prefix}${shorter}/__init__.py`);
+    }
     for (const c of candidates) {
       if (ctx.pathSet.has(c)) return { kind: "internal", toPath: c };
     }
@@ -367,10 +414,17 @@ export interface FileEdge {
 }
 
 /** Summary of resolved imports across all files. */
+export interface PythonRelativeStats {
+  resolved: number;
+  unresolved: number;
+}
+
 export interface ResolvedImports {
   edges: FileEdge[];
   unresolvedCount: number;
+  unresolvedPrefixes?: Record<string, number>;
   externalModules: Map<string, number>; // packageName → distinct importing files count
+  pythonRelativeStats?: PythonRelativeStats;
 }
 
 /**
@@ -382,17 +436,28 @@ export function resolveAllImports(
 ): ResolvedImports {
   const edges: FileEdge[] = [];
   let unresolvedCount = 0;
+  const unresolvedPrefixCounts = new Map<string, number>();
   const externalFiles = new Map<string, Set<string>>(); // pkg → Set<fromPath>
+  let pythonRelResolved = 0;
+  let pythonRelUnresolved = 0;
+  let hasPython = false;
 
   for (const file of parsedFiles) {
     // Test files never create edges and do not contribute to in-degree.
     if (isTestPath(file.path)) continue;
+    const isPy = file.language === "Python";
+    if (isPy) hasPython = true;
 
     for (const rawImp of file.imports) {
       const imp: RawImport = typeof rawImp === "string" ? { spec: rawImp } : rawImp;
+      const spec = imp.spec.trim();
+      if (!spec) continue;
+
+      const isPyRel = isPy && ((imp.level !== undefined && imp.level > 0) || spec.startsWith("."));
       const result = resolveImport(file.path, imp, file.language, ctx);
 
       if (result.kind === "internal") {
+        if (isPyRel) pythonRelResolved++;
         // Skip self-edges and edges pointing to test files
         if (result.toPath !== file.path && !isTestPath(result.toPath)) {
           edges.push({ fromPath: file.path, toPath: result.toPath });
@@ -403,6 +468,11 @@ export function resolveAllImports(
         externalFiles.set(result.packageName, set);
       } else {
         unresolvedCount++;
+        if (isPyRel) pythonRelUnresolved++;
+        const prefix = spec.startsWith("@")
+          ? spec.split("/").slice(0, 2).join("/")
+          : (spec.split("/")[0] ?? spec);
+        unresolvedPrefixCounts.set(prefix, (unresolvedPrefixCounts.get(prefix) ?? 0) + 1);
       }
     }
   }
@@ -412,6 +482,19 @@ export function resolveAllImports(
     externalModules.set(pkg, files.size);
   }
 
-  return { edges, unresolvedCount, externalModules };
+  const sortedUnresolved = [...unresolvedPrefixCounts.entries()].sort((a, b) => b[1] - a[1]);
+  const unresolvedPrefixes = Object.fromEntries(sortedUnresolved);
+
+  const pythonRelativeStats: PythonRelativeStats | undefined = hasPython
+    ? { resolved: pythonRelResolved, unresolved: pythonRelUnresolved }
+    : undefined;
+
+  return {
+    edges,
+    unresolvedCount,
+    unresolvedPrefixes,
+    externalModules,
+    pythonRelativeStats,
+  };
 }
 

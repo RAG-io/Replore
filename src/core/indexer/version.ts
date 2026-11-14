@@ -6,6 +6,7 @@
  * History:
  *   - Version 1: Initial baseline (AST parser, LOC, stack detection, graph).
  *   - Version 2: Plan-first extraction, declared workspaces, test-edge exclusion.
+ *   - Version 3: Workspace subpath resolution, Python relative import resolution, test package graph exclusion.
  */
-export const INDEX_VERSION = 2;
+export const INDEX_VERSION = 3;
 

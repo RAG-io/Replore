@@ -9,7 +9,7 @@
  *   (c) Cap at MAX_GRAPH_NODES; fold remainder into (other).
  */
 
-import { FileEdge } from "./import-resolver";
+import { FileEdge, PythonRelativeStats } from "./import-resolver";
 import { ParsedFileResult } from "../indexer/parser";
 import { TreeFileEntry } from "../github/tree";
 import { isTestPath } from "../indexer/filters";
@@ -38,9 +38,26 @@ export interface PersistedGraph {
   edges: GraphEdge[];
   edgeCount: number;
   unresolvedCount: number;
+  totalResolvedEdges?: number;
+  unresolvedPrefixes?: Record<string, number>;
+  pythonRelativeStats?: PythonRelativeStats;
 }
 
 const OTHER_NODE = "(other)";
+
+/**
+ * Test packages excluded from graph nodes.
+ * Matches internal-test-utils, *-test-utils, jest-*, *-testing-library, react-suspense-test-utils.
+ * Note: react-test-renderer is explicitly NOT excluded.
+ */
+export function isTestPackageName(name: string): boolean {
+  if (name === "react-test-renderer") return false;
+  if (name === "internal-test-utils" || name === "react-suspense-test-utils") return true;
+  if (name.endsWith("-test-utils")) return true;
+  if (name.startsWith("jest-")) return true;
+  if (name.endsWith("-testing-library")) return true;
+  return false;
+}
 
 /** Get the containing directory for a file at a given depth. */
 function dirAtDepth(filePath: string, depth: number): string {
@@ -69,7 +86,12 @@ export function buildGraph(
   resolvedEdges: FileEdge[],
   unresolvedCount: number,
   workspacePackages: Record<string, string>,
-  logWhy?: (msg: string) => void
+  logWhy?: (msg: string) => void,
+  graphMeta?: {
+    unresolvedPrefixes?: Record<string, number>;
+    pythonRelativeStats?: PythonRelativeStats;
+    totalResolvedEdges?: number;
+  }
 ): PersistedGraph {
   const MAX_GRAPH_NODES = env.MAX_GRAPH_NODES;
   const MIN_GRAPH_NODES = env.MIN_GRAPH_NODES;
@@ -79,16 +101,26 @@ export function buildGraph(
   const langMap = new Map<string, string>(parsedFiles.map((f) => [f.path, f.language]));
 
   // Workspace mode?
-  const pkgEntries = Object.entries(workspacePackages); // [name, dir]
+  // Filter out test-only packages from graph nodes
+  const activeWorkspacePackages: Record<string, string> = {};
+  for (const [name, dir] of Object.entries(workspacePackages)) {
+    if (!isTestPackageName(name)) {
+      activeWorkspacePackages[name] = dir;
+    }
+  }
+
+  const pkgEntries = Object.entries(activeWorkspacePackages);
   if (pkgEntries.length >= 2) {
     return buildWorkspaceGraph(
       parsedFiles,
       resolvedEdges,
       unresolvedCount,
-      workspacePackages,
+      activeWorkspacePackages,
       langMap,
       MAX_GRAPH_NODES,
-      logWhy
+      logWhy,
+      workspacePackages,
+      graphMeta
     );
   }
 
@@ -103,7 +135,8 @@ export function buildGraph(
     MAX_GRAPH_NODES,
     MIN_GRAPH_NODES,
     MIN_GRAPH_EDGES,
-    logWhy
+    logWhy,
+    graphMeta
   );
 }
 
@@ -114,10 +147,26 @@ function buildWorkspaceGraph(
   workspacePackages: Record<string, string>,
   langMap: Map<string, string>,
   maxNodes: number,
-  logWhy?: (msg: string) => void
+  logWhy?: (msg: string) => void,
+  allWorkspacePackages?: Record<string, string>,
+  graphMeta?: {
+    unresolvedPrefixes?: Record<string, number>;
+    pythonRelativeStats?: PythonRelativeStats;
+    totalResolvedEdges?: number;
+  }
 ): PersistedGraph {
   // Map file → package id
   const fileToNode = new Map<string, string>();
+
+  // Any packages in allWorkspacePackages that were filtered out (test-only packages)
+  const testPackageDirs: string[] = [];
+  if (allWorkspacePackages) {
+    for (const [name, dir] of Object.entries(allWorkspacePackages)) {
+      if (isTestPackageName(name) && dir) {
+        testPackageDirs.push(dir);
+      }
+    }
+  }
 
   // Sort packages by dir length descending so deeper dirs match first
   const pkgsSorted = Object.entries(workspacePackages).sort(
@@ -125,6 +174,11 @@ function buildWorkspaceGraph(
   );
 
   for (const file of parsedFiles) {
+    // Files inside test-only packages are excluded from graph nodes
+    if (testPackageDirs.some((dir) => file.path.startsWith(dir + "/") || file.path === dir)) {
+      continue;
+    }
+
     let assigned = false;
     for (const [name, dir] of pkgsSorted) {
       const matches = dir
@@ -148,7 +202,8 @@ function buildWorkspaceGraph(
     "workspace",
     1, // depth is package-level
     maxNodes,
-    logWhy
+    logWhy,
+    graphMeta
   );
 }
 
@@ -162,12 +217,27 @@ function buildDirectoryGraph(
   maxNodes: number,
   minNodes: number,
   minEdges: number,
-  logWhy?: (msg: string) => void
+  logWhy?: (msg: string) => void,
+  graphMeta?: {
+    unresolvedPrefixes?: Record<string, number>;
+    pythonRelativeStats?: PythonRelativeStats;
+    totalResolvedEdges?: number;
+  }
 ): PersistedGraph {
   const totalSourceFiles = parsedFiles.length;
   if (totalSourceFiles === 0) {
     logWhy?.("No parsed source files found — empty graph.");
-    return { depth: 0, mode: "directory", nodes: [], edges: [], edgeCount: 0, unresolvedCount };
+    return {
+      depth: 0,
+      mode: "directory",
+      nodes: [],
+      edges: [],
+      edgeCount: 0,
+      unresolvedCount,
+      totalResolvedEdges: graphMeta?.totalResolvedEdges ?? 0,
+      unresolvedPrefixes: graphMeta?.unresolvedPrefixes,
+      pythonRelativeStats: graphMeta?.pythonRelativeStats,
+    };
   }
 
   let depth = 1;
@@ -248,7 +318,8 @@ function buildDirectoryGraph(
     "directory",
     depth,
     maxNodes,
-    logWhy
+    logWhy,
+    graphMeta
   );
 }
 
@@ -289,7 +360,12 @@ function aggregateGraph(
   mode: "workspace" | "directory",
   depth: number,
   maxNodes: number,
-  logWhy?: (msg: string) => void
+  logWhy?: (msg: string) => void,
+  graphMeta?: {
+    unresolvedPrefixes?: Record<string, number>;
+    pythonRelativeStats?: PythonRelativeStats;
+    totalResolvedEdges?: number;
+  }
 ): PersistedGraph {
   // Collect nodes
   const nodeFiles = new Map<string, string[]>();
@@ -365,10 +441,12 @@ function aggregateGraph(
       .slice(0, 5),
   }));
 
-  const edges: GraphEdge[] = [...edgeMap.entries()].map(([key, { weight, samples }]) => {
-    const [from, to] = key.split("→");
-    return { from: from!, to: to!, weight, samples };
-  });
+  const edges: GraphEdge[] = [...edgeMap.entries()]
+    .map(([key, { weight, samples }]) => {
+      const [from, to] = key.split("→");
+      return { from: from!, to: to!, weight, samples };
+    })
+    .sort((a, b) => b.weight - a.weight);
 
   return {
     depth,
@@ -377,6 +455,9 @@ function aggregateGraph(
     edges,
     edgeCount: edges.length,
     unresolvedCount,
+    totalResolvedEdges: graphMeta?.totalResolvedEdges ?? resolvedEdges.length,
+    unresolvedPrefixes: graphMeta?.unresolvedPrefixes,
+    pythonRelativeStats: graphMeta?.pythonRelativeStats,
   };
 }
 
