@@ -358,7 +358,9 @@ async function main() {
   const unresolvedCount = (graphObj as { unresolvedCount?: number }).unresolvedCount ?? 0;
   const unresolvedPrefixes = (graphObj as { unresolvedPrefixes?: Record<string, number> }).unresolvedPrefixes ?? {};
   const pythonRelativeStats = (graphObj as { pythonRelativeStats?: { resolved: number; unresolved: number } }).pythonRelativeStats;
-  const sourceMB = (index.sourceBytes / (1024 * 1024)).toFixed(2);
+  const treeSizeMap = new Map(index.tree.map((e) => [e.path, e.size || 0]));
+  const parsedSourceBytes = index.parsedFiles.reduce((acc, f) => acc + (treeSizeMap.get(f.path) || 0), 0);
+  const sourceMB = (parsedSourceBytes / (1024 * 1024)).toFixed(2);
   const top15Prefixes = Object.entries(unresolvedPrefixes).slice(0, 15);
 
   if (isJson) {
@@ -435,6 +437,33 @@ async function main() {
       console.log("------------------------------------------------------------------");
       for (const [prefix, count] of top15Prefixes) {
         console.log(`  ${prefix.padEnd(30)}: ${count}`);
+      }
+    }
+
+    // Top unresolved relative specifiers
+    const { buildResolverContext, resolveImport } = await import("../src/core/analysis/import-resolver");
+    const pathSet = new Set(index.tree.map((e) => e.path));
+    const resolverCtx = buildResolverContext(pathSet, index.workspacePackages, index.metaFiles);
+    const relMap = new Map<string, { spec: string; fromFile: string; count: number }>();
+    for (const file of index.parsedFiles) {
+      if (isTestPath(file.path)) continue;
+      for (const rawImp of file.imports) {
+        const spec = typeof rawImp === "string" ? rawImp.trim() : (rawImp as { spec: string }).spec.trim();
+        if (!spec.startsWith(".")) continue;
+        const res = resolveImport(file.path, { spec }, file.language, resolverCtx);
+        if (res.kind === "unresolved") {
+          const existing = relMap.get(spec) ?? { spec, fromFile: file.path, count: 0 };
+          existing.count++;
+          relMap.set(spec, existing);
+        }
+      }
+    }
+    const top20UnresolvedRel = [...relMap.values()].sort((a, b) => b.count - a.count).slice(0, 20);
+    if (top20UnresolvedRel.length > 0) {
+      console.log("\nTop 20 Unresolved Relative Specifiers:");
+      console.log("------------------------------------------------------------------");
+      for (const item of top20UnresolvedRel) {
+        console.log(`  ${item.count.toString().padStart(3)}x  ${item.spec.padEnd(35)} (sample: ${item.fromFile})`);
       }
     }
 

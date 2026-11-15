@@ -482,9 +482,82 @@ describe("Import resolver and architecture graph", () => {
     });
   });
 
+  describe("Distinct file-pair edge weight and in-degree accounting", () => {
+    it("one file importing 'react' twice and via two specifiers yields weight 1", () => {
+      const workspacePackages: Record<string, string> = {
+        react: "packages/react",
+        consumer: "packages/consumer",
+      };
+
+      const tree: TreeFileEntry[] = [
+        { path: "packages/react/package.json", size: 50, blobSha: "b1" },
+        { path: "packages/react/index.js", size: 200, blobSha: "b2" },
+        { path: "packages/consumer/package.json", size: 50, blobSha: "b3" },
+        { path: "packages/consumer/src/index.ts", size: 300, blobSha: "b4" },
+      ];
+
+      const pathSet = new Set(tree.map((e) => e.path));
+      const resolverCtx = buildResolverContext(pathSet, workspacePackages, {
+        "packages/react/package.json": JSON.stringify({ name: "react", main: "index.js" }),
+        "packages/consumer/package.json": JSON.stringify({ name: "consumer" }),
+      });
+
+      const parsedFiles: ParsedFileResult[] = [
+        {
+          path: "packages/react/index.js",
+          language: "JavaScript",
+          symbols: [{ name: "createElement", kind: "function", startLine: 1, endLine: 10 }],
+          imports: [],
+          lineCount: 20,
+        },
+        {
+          path: "packages/consumer/src/index.ts",
+          language: "TypeScript",
+          symbols: [{ name: "renderApp", kind: "function", startLine: 1, endLine: 15 }],
+          // One file importing 'react' twice and via two specifiers
+          imports: [
+            "react",
+            "react",
+            "react/index.js",
+          ],
+          lineCount: 30,
+        },
+      ];
+
+      const resolved = resolveAllImports(parsedFiles, resolverCtx);
+      // Even with 3 import statements pointing to the same file, exactly 1 file edge exists
+      expect(resolved.edges.length).toBe(1);
+      expect(resolved.edges[0]).toEqual({
+        fromPath: "packages/consumer/src/index.ts",
+        toPath: "packages/react/index.js",
+      });
+
+      const graph = buildGraph(
+        tree,
+        parsedFiles,
+        resolved.edges,
+        resolved.unresolvedCount,
+        workspacePackages
+      );
+
+      const edge = graph.edges.find((e) => e.from === "consumer" && e.to === "react");
+      expect(edge).toBeDefined();
+      expect(edge?.weight).toBe(1);
+      expect(edge?.samples.length).toBe(1);
+      expect(edge?.samples[0]).toEqual({
+        from: "packages/consumer/src/index.ts",
+        to: "packages/react/index.js",
+      });
+
+      // In-degree for packages/react/index.js should be 1 (distinct importing file)
+      const inDeg = buildInDegreeMap(resolved.edges);
+      expect(inDeg.get("packages/react/index.js")).toBe(1);
+    });
+  });
+
   describe("Indexer version bump and cache invalidation", () => {
-    it("reports INDEX_VERSION as 3", () => {
-      expect(INDEX_VERSION).toBe(3);
+    it("reports INDEX_VERSION as 4", () => {
+      expect(INDEX_VERSION).toBe(4);
     });
 
     it("triggers rebuilding when cached indexVersion is older than current version", () => {
@@ -492,7 +565,7 @@ describe("Import resolver and architecture graph", () => {
         owner: "test-owner",
         repo: "test-repo",
         commitSha: "abc123",
-        indexVersion: 2, // version 2 row
+        indexVersion: 3, // version 3 row
       };
 
       const needsRebuild = cachedRow.indexVersion !== INDEX_VERSION;

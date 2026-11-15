@@ -401,16 +401,23 @@ function aggregateGraph(
     for (const f of files) finalFileToNode.set(f, n);
   }
 
-  // Build edge map
-  const edgeMap = new Map<string, { weight: number; samples: Array<{ from: string; to: string }> }>();
+  // Build edge map keyed by distinct (fromPath, toPath) file pairs
+  const edgeMap = new Map<
+    string,
+    { weight: number; samples: Array<{ from: string; to: string }>; seenPairs: Set<string> }
+  >();
   for (const { fromPath, toPath } of resolvedEdges) {
     const from = finalFileToNode.get(fromPath);
     const to = finalFileToNode.get(toPath);
     if (!from || !to || from === to) continue;
     const key = `${from}→${to}`;
-    const existing = edgeMap.get(key) ?? { weight: 0, samples: [] };
-    existing.weight++;
-    if (existing.samples.length < 3) existing.samples.push({ from: fromPath, to: toPath });
+    const pairKey = `${fromPath}|${toPath}`;
+    const existing = edgeMap.get(key) ?? { weight: 0, samples: [], seenPairs: new Set<string>() };
+    if (!existing.seenPairs.has(pairKey)) {
+      existing.seenPairs.add(pairKey);
+      existing.weight++;
+      if (existing.samples.length < 3) existing.samples.push({ from: fromPath, to: toPath });
+    }
     edgeMap.set(key, existing);
   }
 
@@ -423,10 +430,19 @@ function aggregateGraph(
     inWeights.set(to!, (inWeights.get(to!) ?? 0) + weight);
   }
 
-  // Build in-degree by file (for topFiles)
+  // Build in-degree by file using distinct importers (for topFiles)
+  const fileImporters = new Map<string, Set<string>>();
+  for (const { fromPath, toPath } of resolvedEdges) {
+    let set = fileImporters.get(toPath);
+    if (!set) {
+      set = new Set<string>();
+      fileImporters.set(toPath, set);
+    }
+    set.add(fromPath);
+  }
   const fileInDegree = new Map<string, number>();
-  for (const { toPath } of resolvedEdges) {
-    fileInDegree.set(toPath, (fileInDegree.get(toPath) ?? 0) + 1);
+  for (const [to, set] of fileImporters) {
+    fileInDegree.set(to, set.size);
   }
 
   const nodes: GraphNode[] = usedNodes.map(([id, files]) => ({
@@ -461,11 +477,20 @@ function aggregateGraph(
   };
 }
 
-/** Build an import in-degree map (path → count of importing files). */
+/** Build an import in-degree map (path → count of distinct importing files). */
 export function buildInDegreeMap(resolvedEdges: FileEdge[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const { toPath } of resolvedEdges) {
-    map.set(toPath, (map.get(toPath) ?? 0) + 1);
+  const map = new Map<string, Set<string>>();
+  for (const { fromPath, toPath } of resolvedEdges) {
+    let set = map.get(toPath);
+    if (!set) {
+      set = new Set<string>();
+      map.set(toPath, set);
+    }
+    set.add(fromPath);
   }
-  return map;
+  const result = new Map<string, number>();
+  for (const [to, set] of map) {
+    result.set(to, set.size);
+  }
+  return result;
 }

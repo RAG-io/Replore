@@ -60,17 +60,22 @@ export function computeStats(
     .slice(0, 10)
     .map((e) => ({ path: e.path, size: e.size ?? 0 }));
 
-  // Most imported (by in-degree from resolved edges, excluding tests)
-  const inDegree = new Map<string, number>();
-  for (const { toPath } of resolved.edges) {
-    inDegree.set(toPath, (inDegree.get(toPath) ?? 0) + 1);
+  // Most imported (by in-degree from resolved edges using distinct importers, excluding tests)
+  const inDegreeMap = new Map<string, Set<string>>();
+  for (const { fromPath, toPath } of resolved.edges) {
+    let set = inDegreeMap.get(toPath);
+    if (!set) {
+      set = new Set<string>();
+      inDegreeMap.set(toPath, set);
+    }
+    set.add(fromPath);
   }
 
-  const mostImported: ImportedFileStat[] = [...inDegree.entries()]
+  const mostImported: ImportedFileStat[] = [...inDegreeMap.entries()]
     .filter(([p]) => parsedPathSet.has(p) && !isTestPath(p))
-    .sort((a, b) => b[1] - a[1])
+    .sort((a, b) => b[1].size - a[1].size)
     .slice(0, 10)
-    .map(([path, deg]) => ({ path, inDegree: deg }));
+    .map(([path, set]) => ({ path, inDegree: set.size }));
 
   // External top modules
   const externalTop: ExternalModuleStat[] = [...resolved.externalModules.entries()]

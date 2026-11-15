@@ -343,16 +343,22 @@ export function detectPythonSourceRoots(pathSet: Set<string>): string[] {
 
 /** Build a resolver context from the index. */
 export function buildResolverContext(
-  pathSet: Set<string>,
-  workspacePackages: Record<string, string>,
-  metaFiles: Record<string, string>
+  pathSet: Set<string> | { path: string }[],
+  workspacePackages: Record<string, string> = {},
+  metaFiles: Record<string, string> = {}
 ): ResolverContext {
+  const actualPathSet =
+    pathSet instanceof Set
+      ? pathSet
+      : new Set(pathSet.map((item) => (typeof item === "string" ? item : item.path)));
+
   let baseUrl: string | undefined;
   let aliases: PathAliases = {};
 
+  const safeMeta = metaFiles || {};
   for (const configPath of ["tsconfig.json", "jsconfig.json"]) {
-    if (metaFiles[configPath]) {
-      const parsed = parseTsConfig(metaFiles[configPath]!);
+    if (safeMeta[configPath]) {
+      const parsed = parseTsConfig(safeMeta[configPath]!);
       if (parsed.baseUrl) baseUrl = parsed.baseUrl;
       if (Object.keys(parsed.aliases).length > 0) aliases = parsed.aliases;
       break;
@@ -360,36 +366,37 @@ export function buildResolverContext(
   }
 
   let goModuleName: string | undefined;
-  if (metaFiles["go.mod"]) {
-    const moduleMatch = metaFiles["go.mod"]!.match(/^module\s+(\S+)/m);
+  if (safeMeta["go.mod"]) {
+    const moduleMatch = safeMeta["go.mod"]!.match(/^module\s+(\S+)/m);
     if (moduleMatch?.[1]) goModuleName = moduleMatch[1];
   }
 
   return {
-    pathSet,
-    workspacePackages,
+    pathSet: actualPathSet,
+    workspacePackages: workspacePackages || {},
     baseUrl,
     aliases,
     goModuleName,
-    pythonSourceRoots: detectPythonSourceRoots(pathSet),
+    pythonSourceRoots: detectPythonSourceRoots(actualPathSet),
   };
 }
 
 /** Resolve one import for a given file. */
 export function resolveImport(
   fromFile: string,
-  imp: RawImport,
+  imp: RawImport | string,
   language: string,
   ctx: ResolverContext
 ): ResolvedImport {
-  const spec = imp.spec.trim();
+  const rawImp: RawImport = typeof imp === "string" ? { spec: imp } : imp;
+  const spec = (rawImp.spec || "").trim();
   if (!spec) return { kind: "unresolved" };
 
   if (language === "TypeScript" || language === "JavaScript") {
     return resolveJsTs(fromFile, spec, ctx);
   }
   if (language === "Python") {
-    let level = imp.level ?? 0;
+    let level = rawImp.level ?? 0;
     let cleanSpec = spec;
     if (level === 0 && spec.startsWith(".")) {
       const dotMatch = spec.match(/^(\.+)(.*)/);
@@ -435,6 +442,7 @@ export function resolveAllImports(
   ctx: ResolverContext
 ): ResolvedImports {
   const edges: FileEdge[] = [];
+  const seenEdgeKeys = new Set<string>();
   let unresolvedCount = 0;
   const unresolvedPrefixCounts = new Map<string, number>();
   const externalFiles = new Map<string, Set<string>>(); // pkg → Set<fromPath>
@@ -460,7 +468,11 @@ export function resolveAllImports(
         if (isPyRel) pythonRelResolved++;
         // Skip self-edges and edges pointing to test files
         if (result.toPath !== file.path && !isTestPath(result.toPath)) {
-          edges.push({ fromPath: file.path, toPath: result.toPath });
+          const edgeKey = `${file.path}→${result.toPath}`;
+          if (!seenEdgeKeys.has(edgeKey)) {
+            seenEdgeKeys.add(edgeKey);
+            edges.push({ fromPath: file.path, toPath: result.toPath });
+          }
         }
       } else if (result.kind === "external") {
         const set = externalFiles.get(result.packageName) ?? new Set();
