@@ -13,6 +13,9 @@
 # testing
 /coverage
 
+# eval output
+eval/results/
+
 # next.js
 /.next/
 /out/
