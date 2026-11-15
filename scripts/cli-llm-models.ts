@@ -56,9 +56,11 @@ async function main(): Promise<void> {
         .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
         .map((m) => m.name.replace(/^models\//, ""));
 
-      const flashModels = contentModels.filter((m) => m.toLowerCase().includes("flash") || m.includes("gemini"));
-      console.log(`Available Gemini models (${flashModels.length} candidates):`);
-      for (const m of flashModels.slice(0, 10)) {
+      const flashModels = contentModels.filter(
+        (m) => m.toLowerCase().includes("flash") || m.toLowerCase().includes("flash-lite")
+      );
+      console.log(`Available Gemini Flash & Flash-Lite models (${flashModels.length} reported):`);
+      for (const m of flashModels) {
         const isCurrent = m === configuredGeminiModel;
         console.log(`  ${isCurrent ? "✓ [ACTIVE]" : "  "} ${m}`);
       }
@@ -68,7 +70,9 @@ async function main(): Promise<void> {
       );
 
       if (found) {
-        console.log(`Result: PASS — Configured GEMINI_MODEL="${configuredGeminiModel}" is verified.`);
+        console.log(
+          `Result: PASS — Configured GEMINI_MODEL="${configuredGeminiModel}" exists (free-tier eligibility: unknown (check AI Studio)).`
+        );
       } else {
         console.warn(
           `Result: FAIL — Configured GEMINI_MODEL="${configuredGeminiModel}" was not found in available models.`

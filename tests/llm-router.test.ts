@@ -297,4 +297,67 @@ describe("LLM Layer — Router, Breakers, Caps & BYOK", () => {
       })
     ).rejects.toThrow();
   });
+
+  it("fast-fails on 503/429 before the first token and falls back to secondary provider", async () => {
+    vi.spyOn(router.gemini, "streamText").mockImplementation(async function* () {
+      throw new Error("HTTP 503 Service Unavailable");
+    });
+
+    vi.spyOn(router.fallback, "streamText").mockImplementation(async function* () {
+      yield { text: "Fallback streamed answer" };
+    });
+
+    const stream = router.streamText({
+      system: "sys",
+      user: "query",
+    });
+
+    const chunks: string[] = [];
+    for await (const chunk of stream) {
+      if ("text" in chunk) {
+        chunks.push(chunk.text);
+      }
+    }
+
+    expect(chunks.join("")).toBe("Fallback streamed answer");
+    expect(redis.set).toHaveBeenCalledWith("brk:gemini", "1", expect.objectContaining({ ex: expect.any(Number) }));
+  });
+
+  it("maps timeouts to LLM_TIMEOUT, trips breaker for 60s and falls back", async () => {
+    vi.spyOn(router.gemini, "generateJson").mockImplementation(async () => {
+      throw new Error("LLM_TIMEOUT: Call exceeded 30000ms timeout.");
+    });
+
+    vi.spyOn(router.fallback, "generateJson").mockResolvedValue({
+      data: { answer: "fallback response", count: 42 },
+    });
+
+    const res = await router.generateJson({
+      system: "sys",
+      user: "query",
+      schema: Schema,
+    });
+
+    expect(res.data.answer).toBe("fallback response");
+    expect(redis.set).toHaveBeenCalledWith("brk:gemini", "1", { ex: 60 });
+    expect(redis.decrby).toHaveBeenCalledTimes(1);
+  });
+
+  it("asserts exact Redis command lifecycle on failure (flag check, cap reserve, refund, breaker trip)", async () => {
+    vi.spyOn(router.gemini, "generateJson").mockRejectedValue(new Error("503 Service Unavailable"));
+    vi.spyOn(router.fallback, "generateJson").mockResolvedValue({
+      data: { answer: "recovered", count: 1 },
+    });
+
+    await router.generateJson({
+      system: "sys",
+      user: "query",
+      schema: Schema,
+    });
+
+    expect(vi.mocked(redis.get)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(redis.eval)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(redis.decrby)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(redis.set)).toHaveBeenCalledWith("brk:gemini", "1", expect.anything());
+  });
 });

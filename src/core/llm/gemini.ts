@@ -179,20 +179,24 @@ export class GeminiProvider implements LlmProvider {
     }
 
     let lastUsage: Usage | undefined;
-    for await (const chunk of stream) {
-      if (req.signal?.aborted) {
-        break;
+    try {
+      for await (const chunk of stream) {
+        if (req.signal?.aborted) {
+          break;
+        }
+        if (chunk.usageMetadata) {
+          lastUsage = {
+            promptTokens: chunk.usageMetadata.promptTokenCount ?? 0,
+            completionTokens: chunk.usageMetadata.candidatesTokenCount ?? 0,
+            totalTokens: chunk.usageMetadata.totalTokenCount ?? 0,
+          };
+        }
+        if (chunk.text) {
+          yield { text: chunk.text };
+        }
       }
-      if (chunk.usageMetadata) {
-        lastUsage = {
-          promptTokens: chunk.usageMetadata.promptTokenCount ?? 0,
-          completionTokens: chunk.usageMetadata.candidatesTokenCount ?? 0,
-          totalTokens: chunk.usageMetadata.totalTokenCount ?? 0,
-        };
-      }
-      if (chunk.text) {
-        yield { text: chunk.text };
-      }
+    } catch (err: unknown) {
+      throw new Error(sanitizeErrorMessage(err, req.apiKey));
     }
 
     if (lastUsage) {

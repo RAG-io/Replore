@@ -50,10 +50,117 @@ function shouldTripBreaker(err: unknown): boolean {
     lower.includes("503") ||
     lower.includes("504") ||
     lower.includes("timeout") ||
+    lower.includes("llm_timeout") ||
     lower.includes("econnreset") ||
     lower.includes("econnrefused") ||
     lower.includes("overloaded")
   );
+}
+
+const FIRST_TOKEN_TIMEOUT_MS = 15000;
+
+async function withTimeout<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  parentSignal?: AbortSignal
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onParentAbort = () => {
+    controller.abort();
+  };
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
+
+  try {
+    return await fn(controller.signal);
+  } catch (err: unknown) {
+    if (timedOut) {
+      throw new Error(`LLM_TIMEOUT: Call exceeded ${timeoutMs}ms timeout.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (parentSignal) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+  }
+}
+
+async function* withStreamTimeouts(
+  streamFactory: (signal: AbortSignal) => AsyncIterable<{ text: string } | { usage: Usage }>,
+  callTimeoutMs: number,
+  firstTokenTimeoutMs: number,
+  parentSignal?: AbortSignal
+): AsyncIterable<{ text: string } | { usage: Usage }> {
+  const controller = new AbortController();
+  let callTimedOut = false;
+  let firstTokenTimedOut = false;
+  let hasReceivedFirstToken = false;
+
+  const callTimer = setTimeout(() => {
+    callTimedOut = true;
+    controller.abort();
+  }, callTimeoutMs);
+
+  let firstTokenTimer: NodeJS.Timeout | null = setTimeout(() => {
+    if (!hasReceivedFirstToken) {
+      firstTokenTimedOut = true;
+      controller.abort();
+    }
+  }, firstTokenTimeoutMs);
+
+  const onParentAbort = () => {
+    controller.abort();
+  };
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      clearTimeout(callTimer);
+      if (firstTokenTimer) clearTimeout(firstTokenTimer);
+      controller.abort();
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
+
+  try {
+    const stream = streamFactory(controller.signal);
+    for await (const chunk of stream) {
+      if (!hasReceivedFirstToken && "text" in chunk && chunk.text.length > 0) {
+        hasReceivedFirstToken = true;
+        if (firstTokenTimer) {
+          clearTimeout(firstTokenTimer);
+          firstTokenTimer = null;
+        }
+      }
+      yield chunk;
+    }
+  } catch (err: unknown) {
+    if (firstTokenTimedOut) {
+      throw new Error(`LLM_TIMEOUT: Time to first token exceeded ${firstTokenTimeoutMs}ms.`);
+    }
+    if (callTimedOut) {
+      throw new Error(`LLM_TIMEOUT: Stream call exceeded ${callTimeoutMs}ms timeout.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(callTimer);
+    if (firstTokenTimer) clearTimeout(firstTokenTimer);
+    if (parentSignal) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+  }
 }
 
 export class LlmRouter {
@@ -119,11 +226,17 @@ export class LlmRouter {
     const purpose = req.purpose || "other";
 
     // ── 1. BYOK Mode (Visitor Gemini Key) ──────────────────────────────────
+    const callTimeoutMs = env.LLM_TIMEOUT_MS || 30000;
+
     if (req.apiKey) {
       const start = Date.now();
       const model = req.model || env.GEMINI_MODEL;
       try {
-        const result = await this.gemini.generateJson(req);
+        const result = await withTimeout(
+          (sig) => this.gemini.generateJson({ ...req, signal: sig }),
+          callTimeoutMs,
+          req.signal
+        );
         logLlmCall({
           provider: "gemini",
           model,
@@ -157,7 +270,11 @@ export class LlmRouter {
         const start = Date.now();
         const model = req.model || env.GEMINI_MODEL;
         try {
-          const result = await this.gemini.generateJson(req);
+          const result = await withTimeout(
+            (sig) => this.gemini.generateJson({ ...req, signal: sig }),
+            callTimeoutMs,
+            req.signal
+          );
           logLlmCall({
             provider: "gemini",
             model,
@@ -196,12 +313,16 @@ export class LlmRouter {
       }
 
       const start = Date.now();
-      const model = req.model || env.FALLBACK_MODEL;
+      const fallbackModel = env.FALLBACK_MODEL;
       try {
-        const result = await this.fallback.generateJson(req);
+        const result = await withTimeout(
+          (sig) => this.fallback.generateJson({ ...req, model: fallbackModel, signal: sig }),
+          callTimeoutMs,
+          req.signal
+        );
         logLlmCall({
           provider: "fallback",
-          model,
+          model: fallbackModel,
           purpose,
           tokensIn: result.usage?.promptTokens,
           tokensOut: result.usage?.completionTokens,
@@ -217,7 +338,7 @@ export class LlmRouter {
         }
         logLlmCall({
           provider: "fallback",
-          model,
+          model: fallbackModel,
           purpose,
           latencyMs: Date.now() - start,
           status: shouldTripBreaker(err) ? "rate_limited" : "error",
@@ -240,6 +361,7 @@ export class LlmRouter {
 
   async *streamText(req: StreamTextRequest): AsyncIterable<{ text: string } | { usage: Usage }> {
     const purpose = req.purpose || "other";
+    const callTimeoutMs = env.LLM_TIMEOUT_MS || 30000;
 
     // ── 1. BYOK Mode (Visitor Gemini Key) ──────────────────────────────────
     if (req.apiKey) {
@@ -249,7 +371,12 @@ export class LlmRouter {
       let totalTokensOut: number | undefined;
 
       try {
-        const stream = this.gemini.streamText(req);
+        const stream = withStreamTimeouts(
+          (sig) => this.gemini.streamText({ ...req, signal: sig }),
+          callTimeoutMs,
+          FIRST_TOKEN_TIMEOUT_MS,
+          req.signal
+        );
         for await (const chunk of stream) {
           if ("usage" in chunk) {
             totalTokensIn = chunk.usage.promptTokens;
@@ -294,7 +421,12 @@ export class LlmRouter {
         let totalTokensOut: number | undefined;
 
         try {
-          const stream = this.gemini.streamText(req);
+          const stream = withStreamTimeouts(
+            (sig) => this.gemini.streamText({ ...req, signal: sig }),
+            callTimeoutMs,
+            FIRST_TOKEN_TIMEOUT_MS,
+            req.signal
+          );
           for await (const chunk of stream) {
             if ("text" in chunk && chunk.text.length > 0) {
               emittedAnyText = true;
@@ -359,13 +491,18 @@ export class LlmRouter {
       }
 
       const start = Date.now();
-      const model = req.model || env.FALLBACK_MODEL;
+      const fallbackModel = env.FALLBACK_MODEL;
       let emittedAnyText = false;
       let totalTokensIn: number | undefined;
       let totalTokensOut: number | undefined;
 
       try {
-        const stream = this.fallback.streamText(req);
+        const stream = withStreamTimeouts(
+          (sig) => this.fallback.streamText({ ...req, model: fallbackModel, signal: sig }),
+          callTimeoutMs,
+          FIRST_TOKEN_TIMEOUT_MS,
+          req.signal
+        );
         for await (const chunk of stream) {
           if ("text" in chunk && chunk.text.length > 0) {
             emittedAnyText = true;
@@ -379,7 +516,7 @@ export class LlmRouter {
 
         logLlmCall({
           provider: "fallback",
-          model,
+          model: fallbackModel,
           purpose,
           tokensIn: totalTokensIn,
           tokensOut: totalTokensOut,
@@ -397,7 +534,7 @@ export class LlmRouter {
         }
         logLlmCall({
           provider: "fallback",
-          model,
+          model: fallbackModel,
           purpose,
           latencyMs: Date.now() - start,
           status: shouldTripBreaker(err) ? "rate_limited" : "error",

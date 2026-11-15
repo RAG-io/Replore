@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { llmRouter } from "../llm/router";
-import { SELECTOR_SYSTEM_PROMPT } from "../llm/prompts/system";
-import { env } from "../config/env";
 import type { RepoIndex } from "../indexer/index-repo";
+import { isHistoryIntent } from "./history-meta";
 
 export const SelectorOutputSchema = z.object({
   files: z.array(z.string()),
@@ -11,6 +9,41 @@ export const SelectorOutputSchema = z.object({
 
 export type SelectorOutput = z.infer<typeof SelectorOutputSchema>;
 
+export function detectIntent(
+  question: string
+): "code_logic" | "architecture" | "setup_usage" | "history_meta" | "other" {
+  const q = question.toLowerCase();
+  if (isHistoryIntent(question)) {
+    return "history_meta";
+  }
+  if (
+    q.includes("architecture") ||
+    q.includes("diagram") ||
+    q.includes("design") ||
+    q.includes("structure") ||
+    q.includes("components") ||
+    q.includes("subsystems")
+  ) {
+    return "architecture";
+  }
+  if (
+    q.includes("setup") ||
+    q.includes("install") ||
+    q.includes("how to run") ||
+    q.includes("build") ||
+    q.includes("deploy") ||
+    q.includes("test")
+  ) {
+    return "setup_usage";
+  }
+  return "code_logic";
+}
+
+/**
+ * Deterministically select up to 25 relevant files for the query.
+ * Combines pinned files, direct matches, MiniSearch BM25 results, and import neighbours.
+ * Enforces tree path validation and keeps pipeline at <= 1 LLM call on a cache miss.
+ */
 export async function selectFilesForQuery(
   question: string,
   candidates: string[],
@@ -18,44 +51,11 @@ export async function selectFilesForQuery(
   limit = 25
 ): Promise<SelectorOutput> {
   const treePathSet = new Set(index.tree.map((f) => f.path));
+  const validCandidates = candidates.filter((p) => treePathSet.has(p));
+  const intent = detectIntent(question);
 
-  // If candidate count is already small, return directly without extra LLM call
-  if (candidates.length <= limit && candidates.length > 0) {
-    return {
-      files: candidates.filter((p) => treePathSet.has(p)),
-      intent: "code_logic",
-    };
-  }
-
-  const promptUser = `Repository: ${index.owner}/${index.repo}
-Candidates:
-${candidates.slice(0, 150).map((c) => `- ${c}`).join("\n")}
-
-User Query: "${question}"
-
-Select up to ${limit} files strictly from the list above. Return JSON only.`;
-
-  try {
-    const result = await llmRouter.generateJson({
-      system: SELECTOR_SYSTEM_PROMPT,
-      user: promptUser,
-      schema: SelectorOutputSchema,
-      model: env.GEMINI_SELECTOR_MODEL,
-      temperature: 0.2,
-    });
-
-    // Validate that every selected path actually exists in tree
-    const validFiles = result.data.files.filter((f) => treePathSet.has(f));
-
-    return {
-      files: validFiles.length > 0 ? validFiles.slice(0, limit) : candidates.slice(0, limit),
-      intent: result.data.intent,
-    };
-  } catch {
-    // Graceful fallback to top candidates if selector LLM is unavailable
-    return {
-      files: candidates.filter((p) => treePathSet.has(p)).slice(0, limit),
-      intent: "code_logic",
-    };
-  }
+  return {
+    files: validCandidates.slice(0, limit),
+    intent,
+  };
 }

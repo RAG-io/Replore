@@ -156,3 +156,27 @@ This document records all significant technical choices, validations, and deviat
   - `react-test-renderer` is a consumer-facing package and is explicitly NOT excluded from graph nodes.
 - **Indexer Version Bump (`INDEX_VERSION = 3`):**
   - Bumped `INDEX_VERSION` to 3. Cached rows with older versions are automatically detected and rebuilt upon next access.
+
+## Decision 14: Chat Pipeline Architecture, NDJSON Event Protocol, Deterministic Chips, and Citation Normalization
+- **NDJSON Event Protocol & Shared Contracts:**
+  - Exported discriminated union of events (`status`, `files`, `delta`, `block`, `citations`, `meta`, `quota`, `done`, `error`) and `ChatRequestSchema` in `src/core/chat/events.ts` for reuse across backend route and frontend components.
+  - Enforced strict request limits: `message <= 4,000` chars (default `""` when action is supplied), `pinnedFiles <= 5`, `history <= 6` messages and `<= 6,000` characters total.
+- **Deterministic Chips (Zero Question Quota):**
+  - `action="start_reading"`: Emits structured block from `index.entryPoints.startReading` with 0 LLM calls and 0 question units charged.
+  - `action="how_to_run"`: Emits structured block from `index.entryPoints.howToRun` with 0 LLM calls and 0 question units charged.
+  - `action="overview"`: Emits structured block with `overview_ai` summary and key areas. Cached in `repo_insights` table and shared across visitors; on cache miss consumes 1 `ai_extras` quota unit (never a question unit).
+- **File Selection & Deterministic Retrieval:**
+  - File selection combines metadata files, symbol matches, MiniSearch lexical search (path-only in light mode), and memoized direct import neighbours into a ranked list of up to 25 files validated against the tree.
+  - Evaluated on `eval-retrieval.ts`: Achieved 100.0% Recall@25 (27/27) and 0.664 MRR with 9.4 ms average latency. Because retrieval recall is well above target, the deterministic retriever is retained without adding an extra LLM selector call, keeping normal queries at <= 1 LLM call on a cache miss.
+- **Answer Cache & Question Unit Refund:**
+  - Answer cache key: `cache:ans:${ANSWER_PROMPT_VERSION}:${commitSha}:${hash(normalizedQuestion)}` with 24-hour TTL in Redis.
+  - Active only when history is empty, nothing pinned, and no action. Never includes BYOK secrets or actor identifiers.
+  - Requires 100% citation validity to cache. On cache hit, replays cached stream with `cached: true` and refunds the reserved question unit.
+  - Early disconnects (`request.signal` abort) and stream failures before the first output token automatically refund the question unit.
+- **Citation Normalization & Verification:**
+  - Normalizes canonical `[[path:start-end]]`, `L` prefix forms `[[path:L10-L25]]`, single lines `[[path:12]]`, and en-dash variants `[[path:10–25]]`.
+  - Verifies loaded status, line bounds (`1 <= start <= end <= lineCount`), and symbol ranges for `OUTLINE_ONLY` files.
+  - Invalid citations are replaced with plain text plus `(could not verify citation)` marker, never rendered as links. Citations event includes permalinks with commit SHA.
+- **Distinct File-Pair Edge Weights & Index Version Bump (`INDEX_VERSION = 4`):**
+  - Edge weights and sample pairs are keyed by distinct `(fromFile, toFile)` pairs, preventing multiple specifiers in a single file from inflating edge weights. Import in-degree also uses distinct importing files.
+  - Bumped `INDEX_VERSION` to 4.

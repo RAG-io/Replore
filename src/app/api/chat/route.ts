@@ -1,97 +1,157 @@
 import { NextRequest } from "next/server";
 import { runChatPipeline, ChatPipelineRequest } from "@/core/chat/pipeline";
+import { ChatRequestSchema } from "@/core/chat/events";
 import { resolveActor } from "@/core/quota/actor";
+import { checkBurstLimit } from "@/core/quota/burst";
 import { reserveQuestionQuota, refundCounter, getActorQuotaUsage } from "@/core/quota/quota";
 import { getGeminiByokKey } from "@/core/github/byok";
+import { env } from "@/core/config/env";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export async function POST(req: NextRequest) {
-  let body: {
-    owner?: string;
-    repo?: string;
-    message?: string;
-    action?: "overview" | "bugs" | "explain_file" | "architecture" | "contribute";
-    pinnedFiles?: string[];
-    mode?: "lite" | "deep";
-    apiKey?: string;
-  };
-
+function checkOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return true; // Non-browser clients (CLI, curl, tests)
   try {
-    body = await req.json();
+    const originHost = new URL(origin).host;
+    const appUrl = env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const appHost = new URL(appUrl).host;
+    const hostHeader = req.headers.get("host");
+    return originHost === appHost || (hostHeader ? originHost === hostHeader : false);
+  } catch {
+    return false;
+  }
+}
+
+export async function POST(req: NextRequest) {
+  // 1. Origin check
+  if (!checkOrigin(req)) {
+    return new Response(
+      JSON.stringify({ error: { code: "FORBIDDEN", message: "Cross-origin requests are blocked." } }),
+      { status: 403, headers: { "Content-Type": "application/json" } }
+    );
+  }
+
+  // 2. Parse JSON
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
   } catch {
     return new Response(
       JSON.stringify({ error: { code: "INVALID_JSON", message: "Malformed JSON body" } }),
-      {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      }
+      { status: 400, headers: { "Content-Type": "application/json" } }
     );
   }
 
-  const { owner, repo, message, action, pinnedFiles, mode } = body;
-
-  if (!owner || !repo) {
-    return new Response(
-      JSON.stringify({ error: { code: "INVALID_INPUT", message: "owner and repo are required" } }),
-      {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
-  }
-
-  const actor = await resolveActor(req.cookies, req.headers);
-
-  // Reserve question units (1 unit per question)
-  let reservation;
-  try {
-    reservation = await reserveQuestionQuota(actor.id, 1);
-  } catch (err: unknown) {
-    return new Response(
-      JSON.stringify({
-        error: { code: "QUOTA_BACKEND_DOWN", message: (err as Error).message },
-      }),
-      { status: 503, headers: { "Content-Type": "application/json" } }
-    );
-  }
-
-  if (!reservation.allowed) {
-    const usage = await getActorQuotaUsage(actor.id);
+  // 3. Schema validation
+  const parseResult = ChatRequestSchema.safeParse(rawBody);
+  if (!parseResult.success) {
     return new Response(
       JSON.stringify({
         error: {
-          code: "QUOTA_QUESTIONS_EXHAUSTED",
-          message: "You have reached your daily question quota. Quota resets at UTC midnight.",
-          resetAt: usage.resetAt,
+          code: "INVALID_INPUT",
+          message: "Invalid chat request format",
+          details: parseResult.error.flatten(),
         },
       }),
-      { status: 429, headers: { "Content-Type": "application/json" } }
+      { status: 400, headers: { "Content-Type": "application/json" } }
     );
   }
 
+  const { owner, repo, message, action, pinnedFiles, history } = parseResult.data;
+
+  // 4. Resolve visitor identity
+  const actor = await resolveActor(req.cookies, req.headers);
+
+  // 5. Burst limiter (30/min on chat POSTs)
+  const burst = await checkBurstLimit(actor.id, "chat", 30);
+  if (!burst.allowed) {
+    return new Response(
+      JSON.stringify({
+        error: {
+          code: "BURST_LIMIT_EXCEEDED",
+          message: "Too many chat requests. Please slow down.",
+          retryAfterSec: burst.resetSec,
+        },
+      }),
+      {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          "Retry-After": String(burst.resetSec),
+        },
+      }
+    );
+  }
+
+  // 6. Quota check
+  const byokKey = getGeminiByokKey(req.headers);
+  const isZeroChargeAction = action === "start_reading" || action === "how_to_run" || action === "overview";
+  const shouldReserveQuestionQuota = !byokKey && !isZeroChargeAction;
+  let didReserveQuestionQuota = false;
+
+  if (shouldReserveQuestionQuota) {
+    let reservation;
+    try {
+      reservation = await reserveQuestionQuota(actor.id, 1);
+    } catch (err: unknown) {
+      return new Response(
+        JSON.stringify({
+          error: { code: "QUOTA_BACKEND_DOWN", message: (err as Error).message },
+        }),
+        { status: 503, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    if (!reservation.allowed) {
+      const usage = await getActorQuotaUsage(actor.id);
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "QUOTA_QUESTIONS_EXHAUSTED",
+            message: "You have reached your daily question quota. Quota resets at UTC midnight.",
+            resetAt: usage.resetAt,
+          },
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    didReserveQuestionQuota = true;
+  }
+
+  // 7. Pipeline Request
   const pipelineReq: ChatPipelineRequest = {
     owner,
     repo,
     message: message || (action ? `Execute action: ${action}` : "Summarize this repository"),
     action,
     pinnedFiles,
-    mode: mode || "lite",
-    apiKey: getGeminiByokKey(req.headers),
+    history,
+    apiKey: byokKey,
+    actorId: actor.id,
     signal: req.signal,
   };
 
   const stream = new ReadableStream({
     async start(controller) {
       const encoder = new TextEncoder();
-      let hadError = false;
+      let emittedAnyDelta = false;
+      let wasCached = false;
+      let hadStreamError = false;
 
       try {
         for await (const event of runChatPipeline(pipelineReq)) {
           if (req.signal.aborted) {
             break;
+          }
+
+          if (event.type === "delta") {
+            emittedAnyDelta = true;
+          }
+          if (event.type === "meta" && event.cached) {
+            wasCached = true;
           }
 
           const line = JSON.stringify(event) + "\n";
@@ -104,9 +164,7 @@ export async function POST(req: NextRequest) {
           controller.enqueue(encoder.encode(JSON.stringify({ type: "quota", quota: snapshot }) + "\n"));
         }
       } catch (err: unknown) {
-        hadError = true;
-        await refundCounter(actor.id, "questions", 1).catch(() => {});
-
+        hadStreamError = true;
         const errorLine =
           JSON.stringify({
             type: "error",
@@ -115,9 +173,11 @@ export async function POST(req: NextRequest) {
           }) + "\n";
         controller.enqueue(encoder.encode(errorLine));
       } finally {
-        if (req.signal.aborted && !hadError) {
-          // If aborted early before full generation, refund question unit
-          await refundCounter(actor.id, "questions", 1).catch(() => {});
+        // Refund question unit on: cache hit, early error before first delta, or abort before output
+        if (didReserveQuestionQuota) {
+          if (wasCached || !emittedAnyDelta || req.signal.aborted || hadStreamError) {
+            await refundCounter(actor.id, "questions", 1).catch(() => {});
+          }
         }
         controller.close();
       }

@@ -30,6 +30,7 @@ export const envSchema = z.object({
   FALLBACK_BASE_URL: z.string().default("https://api.groq.com/openai/v1"),
   FALLBACK_API_KEY: z.string().optional(),
   FALLBACK_MODEL: z.string().default("llama-3.3-70b-versatile"),
+  LLM_TIMEOUT_MS: z.coerce.number().default(30000),
 
   // Daily repository-ranking snapshots (GitHub Search only)
   TRENDING_SNAPSHOT_TTL_HOURS: z.coerce.number().int().positive().default(72),

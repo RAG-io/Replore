@@ -1,31 +1,60 @@
-import { getBlobContent } from "../github/tree";
-import { getOrBuildRepoIndex, RepoIndex } from "../indexer/index-repo";
+import crypto from "crypto";
+import { eq } from "drizzle-orm";
+import { db } from "../db/client";
+import { fileBlobCache } from "../db/schema";
+import { redis } from "../redis/client";
+import { reserveCacheBytes } from "../quota/quota";
+import { env } from "../config/env";
+import { ANSWER_SYSTEM_PROMPT, ANSWER_PROMPT_VERSION } from "../llm/prompts/answer";
+import { getOrGenerateOverviewAi } from "../analysis/overview-ai";
+import { fetchHistoryMeta, isHistoryIntent } from "./history-meta";
 import { generateCandidates } from "./candidates";
 import { selectFilesForQuery } from "./select-files";
 import { buildPromptContext, LoadedFileContext } from "./context-builder";
 import { extractAndValidateCitations } from "./citations";
 import { llmRouter } from "../llm/router";
-import { CHAT_SYSTEM_PROMPT } from "../llm/prompts/system";
-import { env } from "../config/env";
-import { ChatEvent } from "./events";
+import { getBlobContent } from "../github/tree";
+import { getOrBuildRepoIndex, RepoIndex } from "../indexer/index-repo";
+import { ChatEvent, CitationItem } from "./events";
 
 export interface ChatPipelineRequest {
   owner: string;
   repo: string;
   message: string;
-  action?: "overview" | "bugs" | "explain_file" | "architecture" | "contribute";
+  action?: "overview" | "explain_file" | "start_reading" | "how_to_run";
   pinnedFiles?: string[];
-  mode?: "lite" | "deep";
+  history?: { role: "user" | "assistant"; content: string }[];
+  mode?: "full" | "lite" | "deep";
   token?: string;
   apiKey?: string;
+  actorId?: string;
   signal?: AbortSignal;
+}
+
+interface CachedAnswerPayload {
+  files: { path: string; lines: number }[];
+  text: string;
+  citations: CitationItem[];
+  suggestDiagram?: boolean;
 }
 
 export async function* runChatPipeline(
   req: ChatPipelineRequest
 ): AsyncIterable<ChatEvent> {
-  const { owner, repo, message, action, pinnedFiles = [], token, signal } = req;
+  const {
+    owner,
+    repo,
+    message,
+    action,
+    pinnedFiles = [],
+    history = [],
+    token,
+    apiKey,
+    actorId,
+    signal,
+  } = req;
 
+  // 1. Stage: Indexing
   yield {
     type: "status",
     stage: "indexing",
@@ -44,7 +73,79 @@ export async function* runChatPipeline(
     return;
   }
 
-  // 1. Structured intent: overview ("Summarize this repository")
+  // 2. Structured chips (Deterministic, zero question units)
+  if (action === "start_reading") {
+    yield {
+      type: "status",
+      stage: "reading",
+      detail: "Resolving where to start reading...",
+    };
+
+    const ep = index.entryPoints as {
+      startReading?: { path: string; kind: string; reason: string }[];
+    } | null;
+
+    const items = (ep?.startReading || []).map((it) => ({
+      path: it.path,
+      kind: it.kind,
+      reason: it.reason,
+    }));
+
+    yield {
+      type: "block",
+      block: {
+        type: "start_reading",
+        data: { items },
+      },
+    };
+
+    yield { type: "done" };
+    return;
+  }
+
+  if (action === "how_to_run") {
+    yield {
+      type: "status",
+      stage: "reading",
+      detail: "Resolving run and build instructions...",
+    };
+
+    const ep = index.entryPoints as {
+      howToRun?: {
+        sections: {
+          title: string;
+          items: {
+            kind: string;
+            command: string;
+            description?: string;
+            source?: { path: string; hint?: string };
+          }[];
+        }[];
+      };
+    } | null;
+
+    const sections = (ep?.howToRun?.sections || []).map((sec) => ({
+      title: sec.title,
+      items: sec.items.map((it) => ({
+        kind: it.kind,
+        command: it.command,
+        description: it.description,
+        source: it.source ? { path: it.source.path } : undefined,
+      })),
+    }));
+
+    yield {
+      type: "block",
+      block: {
+        type: "how_to_run",
+        data: { sections },
+      },
+    };
+
+    yield { type: "done" };
+    return;
+  }
+
   if (action === "overview") {
     yield {
       type: "status",
@@ -52,28 +153,32 @@ export async function* runChatPipeline(
       detail: "Building repository overview...",
     };
 
-    const readmeContent = Object.entries(index.metaFiles).find(([k]) =>
-      k.toLowerCase().startsWith("readme")
-    )?.[1];
+    const overviewAi = await getOrGenerateOverviewAi({
+      owner,
+      repo,
+      commitSha: index.commitSha,
+      index,
+      actorId,
+      apiKey,
+      signal,
+    });
 
-    const keyAreas = index.structure.slice(0, 6).map((s) => ({
-      path: s.directory,
-      description: `${s.moduleCount} modules / files`,
-    }));
+    const language = Object.keys(index.languages)[0] || null;
 
     yield {
       type: "block",
       block: {
         type: "overview",
         data: {
-          summary: readmeContent
-            ? readmeContent.slice(0, 300).replace(/[#*`]/g, "").trim()
-            : `Repository ${owner}/${repo} containing ${index.tree.length} files.`,
+          summary: overviewAi.summary,
           stars: 0,
           forks: 0,
-          language: Object.keys(index.languages)[0] || "Unknown",
+          language,
           defaultBranch: "main",
-          keyAreas,
+          keyAreas: overviewAi.keyAreas.map((k) => ({
+            path: k.path,
+            description: k.description,
+          })),
           explore: [
             "Explore repository architecture and key modules",
             "Explore repository files and symbols",
@@ -86,7 +191,71 @@ export async function* runChatPipeline(
     return;
   }
 
-  // 2. Regular question / code inquiry pipeline
+  // 3. Explain file action validation
+  if (action === "explain_file") {
+    if (pinnedFiles.length === 0) {
+      yield {
+        type: "error",
+        code: "INVALID_REQUEST",
+        message: "Explain file requires exactly one pinned file.",
+      };
+      return;
+    }
+  }
+
+  // 4. Answer Cache check (only when history empty, nothing pinned, and no action)
+  const isCacheEligible =
+    (!history || history.length === 0) &&
+    (!pinnedFiles || pinnedFiles.length === 0) &&
+    !action;
+
+  const normalizedQ = message.trim().toLowerCase();
+  const qHash = crypto.createHash("sha256").update(normalizedQ).digest("hex").slice(0, 16);
+  const cacheKey = `cache:ans:${ANSWER_PROMPT_VERSION}:${index.commitSha}:${qHash}`;
+
+  if (isCacheEligible) {
+    try {
+      const cached = await redis.get<CachedAnswerPayload>(cacheKey);
+      if (cached && cached.text) {
+        yield {
+          type: "files",
+          files: cached.files,
+          mode: index.mode === "light" ? "lite" : "full",
+        };
+
+        const chunkSize = 40;
+        for (let i = 0; i < cached.text.length; i += chunkSize) {
+          if (signal?.aborted) return;
+          yield {
+            type: "delta",
+            text: cached.text.slice(i, i + chunkSize),
+          };
+        }
+
+        yield {
+          type: "citations",
+          items: cached.citations,
+        };
+
+        yield {
+          type: "meta",
+          messageId: `msg_${Date.now()}`,
+          cached: true,
+          provider: "cache",
+          model: "cache",
+          commitSha: index.commitSha,
+          suggestDiagram: cached.suggestDiagram,
+        };
+
+        yield { type: "done" };
+        return;
+      }
+    } catch {
+      // Redis cache check fail-soft
+    }
+  }
+
+  // 5. Candidate Generation
   yield {
     type: "status",
     stage: "selecting",
@@ -94,56 +263,162 @@ export async function* runChatPipeline(
   };
 
   const candidates = generateCandidates(message, index, pinnedFiles);
-  const selectorResult = await selectFilesForQuery(message, candidates, index, 15);
+  const selectorResult = await selectFilesForQuery(message, candidates, index, 25);
+  const intent = selectorResult.intent;
 
+  // 6. History Meta facts
+  let historyMetaBlocks: { title: string; content: string }[] = [];
+  if (intent === "history_meta" || isHistoryIntent(message)) {
+    historyMetaBlocks = await fetchHistoryMeta(owner, repo, message, index.tree, token);
+  }
+
+  // 7. File Loading + Cache Bytes Budget
   yield {
     type: "status",
     stage: "reading",
     detail: `Loading ${selectorResult.files.length} files...`,
   };
 
-  // Load files content
   const loadedFiles: LoadedFileContext[] = [];
   const treeMap = new Map(index.tree.map((f) => [f.path, f.blobSha]));
+  const maxFileBytes = env.MAX_FILE_KB * 1024;
 
   for (const filePath of selectorResult.files) {
     const blobSha = treeMap.get(filePath);
     if (!blobSha) continue;
 
+    let content: string | null = null;
+
+    // Check DB fileBlobCache
     try {
-      const content = await getBlobContent(owner, repo, blobSha, token);
+      const [row] = await db
+        .select()
+        .from(fileBlobCache)
+        .where(eq(fileBlobCache.blobSha, blobSha))
+        .limit(1);
+
+      if (row?.content) {
+        content = row.content;
+      }
+    } catch {
+      // DB cache fail-soft
+    }
+
+    if (!content) {
+      try {
+        content = await getBlobContent(owner, repo, blobSha, token);
+
+        // Reserve cache bytes quota if actorId and not BYOK
+        if (actorId && !apiKey) {
+          const res = await reserveCacheBytes(actorId, content.length).catch(() => ({ allowed: false }));
+          if (res.allowed) {
+            await db
+              .insert(fileBlobCache)
+              .values({
+                blobSha,
+                size: content.length,
+                content,
+                lastUsedAt: new Date(),
+              })
+              .onConflictDoNothing()
+              .catch(() => {});
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    if (!content) continue;
+
+    // Skip binary files
+    if (content.includes("\0")) continue;
+
+    // Files > MAX_FILE_KB -> outline only
+    if (content.length > maxFileBytes) {
+      const parsed = index.fileMap?.get(filePath);
+      const symbolRanges = (parsed?.symbols || []).map((s) => ({
+        start: s.startLine,
+        end: s.endLine,
+      }));
+
+      let outlineContent = `// File exceeds size limit (${Math.round(content.length / 1024)} KB > ${env.MAX_FILE_KB} KB). Outline only.\n`;
+      if (parsed && parsed.symbols.length > 0) {
+        for (const sym of parsed.symbols) {
+          outlineContent += `// Lines ${sym.startLine}-${sym.endLine}: ${sym.kind} ${sym.name}\n`;
+        }
+      } else {
+        outlineContent += `// Symbol outline unavailable\n`;
+      }
+
+      loadedFiles.push({
+        path: filePath,
+        blobSha,
+        content: outlineContent,
+        lineCount: outlineContent.split("\n").length,
+        outlineOnly: true,
+        symbolRanges,
+      });
+    } else {
       loadedFiles.push({
         path: filePath,
         blobSha,
         content,
         lineCount: content.split("\n").length,
+        outlineOnly: false,
       });
-    } catch {
-      // Skip if single blob fails
     }
   }
 
   yield {
     type: "files",
     files: loadedFiles.map((f) => ({ path: f.path, lines: f.lineCount })),
-    mode: req.mode || "lite",
+    mode: index.mode === "light" ? "lite" : "full",
   };
 
-  // Build context
+  // 8. Evidence-missing and Context Building
+  let evidenceNote: string | undefined;
+  if (loadedFiles.length === 0) {
+    evidenceNote =
+      "No matching code implementation files were found or loaded for this query. If specific implementation details are needed, explicitly state what is missing and which files/directories would be required rather than guessing.";
+  } else if (index.mode === "light") {
+    evidenceNote =
+      "The repository is indexed in light mode (no AST symbol maps). Only file paths and repository metadata are available. State clearly what is missing rather than guessing.";
+  }
+
   const metaBlocks: { title: string; content: string }[] = [];
   for (const [mPath, mContent] of Object.entries(index.metaFiles)) {
     metaBlocks.push({ title: mPath, content: mContent.slice(0, 2000) });
   }
+  for (const hBlock of historyMetaBlocks) {
+    metaBlocks.push(hBlock);
+  }
 
-  const { contextText, loadedFilesMap } = buildPromptContext(loadedFiles, metaBlocks);
+  const { contextText, loadedFilesMap } = buildPromptContext(
+    loadedFiles,
+    metaBlocks,
+    evidenceNote
+  );
 
+  // 9. Answer Generation (Streamed)
   yield {
     type: "status",
     stage: "writing",
     detail: "Streaming verified answer...",
   };
 
-  const userPrompt = `Repository: ${owner}/${repo}
+  // Build history context if present
+  let conversationHistory = "";
+  if (history && history.length > 0) {
+    conversationHistory =
+      "Previous Conversation:\n" +
+      history
+        .map((h) => `${h.role === "user" ? "User" : "Assistant"}: ${h.content}`)
+        .join("\n") +
+      "\n\n";
+  }
+
+  const userPrompt = `${conversationHistory}Repository: ${owner}/${repo}
 User Question: "${message}"
 
 ${contextText}
@@ -151,17 +426,20 @@ ${contextText}
 Answer the user question following the strict citation rules: [[path:startLine-endLine]].`;
 
   let accumulatedText = "";
+  let streamFailedBeforeFirstToken = true;
+
   try {
     const stream = llmRouter.streamText({
-      system: CHAT_SYSTEM_PROMPT,
+      system: ANSWER_SYSTEM_PROMPT,
       user: userPrompt,
       model: env.GEMINI_MODEL,
-      apiKey: req.apiKey,
+      apiKey,
       signal,
     });
 
     for await (const chunk of stream) {
       if ("text" in chunk) {
+        streamFailedBeforeFirstToken = false;
         accumulatedText += chunk.text;
         yield {
           type: "delta",
@@ -171,32 +449,51 @@ Answer the user question following the strict citation rules: [[path:startLine-e
     }
   } catch (err: unknown) {
     const errMsg = (err as Error).message || "";
-    if (errMsg.includes("LLM_UNAVAILABLE") || errMsg.includes("GEMINI_API_KEY")) {
-      // Deterministic AST synthesis fallback
-      const fallbackText = generateDeterministicAstAnswer(message, owner, repo, index, loadedFiles);
-      accumulatedText = fallbackText;
+    if (streamFailedBeforeFirstToken) {
+      // Deterministic fallback if LLM is unavailable
+      if (
+        errMsg.includes("LLM_UNAVAILABLE") ||
+        errMsg.includes("GEMINI_API_KEY") ||
+        errMsg.includes("GLOBAL_LLM_BUSY")
+      ) {
+        const fallbackText = generateDeterministicAstAnswer(
+          message,
+          owner,
+          repo,
+          index,
+          loadedFiles
+        );
+        accumulatedText = fallbackText;
 
-      const chunkSize = 50;
-      for (let i = 0; i < fallbackText.length; i += chunkSize) {
-        if (signal?.aborted) break;
-        const slice = fallbackText.slice(i, i + chunkSize);
+        const chunkSize = 50;
+        for (let i = 0; i < fallbackText.length; i += chunkSize) {
+          if (signal?.aborted) break;
+          yield {
+            type: "delta",
+            text: fallbackText.slice(i, i + chunkSize),
+          };
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      } else {
         yield {
-          type: "delta",
-          text: slice,
+          type: "error",
+          code: "LLM_ERROR",
+          message: errMsg,
         };
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        return;
       }
     } else {
+      // Failed mid-stream: do not switch provider, terminate gracefully
       yield {
         type: "error",
-        code: "LLM_ERROR",
-        message: errMsg,
+        code: "LLM_STREAM_ERROR",
+        message: "Stream interrupted before completion.",
       };
       return;
     }
   }
 
-  // 4. Citation verification post-stream
+  // 10. Citation Verification
   yield {
     type: "status",
     stage: "verifying",
@@ -216,13 +513,35 @@ Answer the user question following the strict citation rules: [[path:startLine-e
     items: citations,
   };
 
+  const suggestDiagram = intent === "architecture";
+
+  // 11. Answer Cache Write (only if eligible and 100% of citations valid)
+  if (
+    isCacheEligible &&
+    (citations.length === 0 || citations.every((c) => c.valid)) &&
+    accumulatedText.length > 0
+  ) {
+    try {
+      const payload: CachedAnswerPayload = {
+        files: loadedFiles.map((f) => ({ path: f.path, lines: f.lineCount })),
+        text: accumulatedText,
+        citations,
+        suggestDiagram,
+      };
+      await redis.set(cacheKey, payload, { ex: 24 * 3600 });
+    } catch {
+      // Redis write fail-soft
+    }
+  }
+
   yield {
     type: "meta",
     messageId: `msg_${Date.now()}`,
     cached: false,
     provider: "gemini",
-    model: env.GEMINI_CHAT_MODEL,
+    model: env.GEMINI_MODEL,
     commitSha: index.commitSha,
+    suggestDiagram,
   };
 
   yield { type: "done" };
@@ -247,10 +566,10 @@ function generateDeterministicAstAnswer(
   let text = "";
 
   if (isArchitectureQuery) {
-    text += `### 🏛️ Architecture & Component Overview: ${owner}/${repo}\n\n`;
+    text += `### Architecture & Component Overview: ${owner}/${repo}\n\n`;
 
     const readme = Object.entries(index.metaFiles).find(([k]) =>
-      k.toLowerCase().startsWith("readme")
+      /^readme/i.test(k)
     )?.[1];
 
     if (readme) {
@@ -265,7 +584,7 @@ function generateDeterministicAstAnswer(
       }
     }
 
-    text += `#### 📁 Core System Modules & Directory Breakdown\n`;
+    text += `#### Core System Modules & Directory Breakdown\n`;
     text += `The repository is organized into **${index.structure.length} primary directories**:\n\n`;
     for (const mod of index.structure.slice(0, 8)) {
       text += `- **\`${mod.directory}\`** (${mod.moduleCount} modules/files): Core subsystem for \`${mod.directory}\`.\n`;
@@ -273,9 +592,9 @@ function generateDeterministicAstAnswer(
     text += `\n`;
 
     if (loadedFiles.length > 0) {
-      text += `#### 🔍 Key Entry Points & Identified AST Symbols\n`;
+      text += `#### Key Entry Points & Identified AST Symbols\n`;
       for (const file of loadedFiles.slice(0, 6)) {
-        const parsed = index.fileMap.get(file.path);
+        const parsed = index.fileMap?.get(file.path);
         const topSymbols = parsed?.symbols.slice(0, 4) || [];
         const symStr =
           topSymbols.length > 0
@@ -291,37 +610,18 @@ function generateDeterministicAstAnswer(
       .slice(0, 4)
       .map(([l]) => l)
       .join(", ");
-    text += `#### ⚡ Technology Stack\n`;
+    text += `#### Technology Stack\n`;
     text += `- **Primary Languages**: ${topLangs || "TypeScript / JavaScript / Python"}\n`;
-
-    if (index.metaFiles["package.json"]) {
-      try {
-        const pkg = JSON.parse(index.metaFiles["package.json"]);
-        const deps = Object.keys(pkg.dependencies || {}).slice(0, 6).join(", ");
-        if (deps) text += `- **Dependencies**: \`${deps}\`\n`;
-      } catch {
-        // ignore
-      }
-    } else if (index.metaFiles["requirements.txt"]) {
-      const deps = index.metaFiles["requirements.txt"]
-        .split("\n")
-        .map((l) => (l.trim().split("=")[0] || "").split("<")[0] || "")
-        .filter((l) => l && !l.startsWith("#"))
-        .slice(0, 6)
-        .join(", ");
-      if (deps) text += `- **Python Dependencies**: \`${deps}\`\n`;
-    }
-    text += `\n`;
   } else {
-    text += `### 🔎 AST Code Analysis for: "${message}" in \`${owner}/${repo}\`\n\n`;
+    text += `### Code Analysis for: "${message}" in \`${owner}/${repo}\`\n\n`;
 
     if (loadedFiles.length > 0) {
       text += `Matched **${loadedFiles.length} relevant files** across the repository index:\n\n`;
       for (const file of loadedFiles) {
-        const parsed = index.fileMap.get(file.path);
+        const parsed = index.fileMap?.get(file.path);
         const symList = parsed?.symbols.slice(0, 5) || [];
-        text += `#### 📄 [[${file.path}:1-${Math.min(file.lineCount, 40)}]]\n`;
-        text += `- **Size / Lines**: ${file.lineCount} lines (${parsed?.language || "Source code"})\n`;
+        text += `#### [[${file.path}:1-${Math.min(file.lineCount, 40)}]]\n`;
+        text += `- **Size / Lines**: ${file.lineCount} lines\n`;
         if (symList.length > 0) {
           text += `- **Key Symbols**: ${symList.map((s) => `\`${s.name}\` (${s.kind}, lines ${s.startLine}-${s.endLine})`).join(", ")}\n`;
         }
@@ -336,9 +636,8 @@ function generateDeterministicAstAnswer(
   }
 
   text += `\n---\n`;
-  text += `> 💡 **Deterministic Code Analysis Mode Active**\n`;
-  text += `> This answer was generated deterministically from Replore's local Tree-sitter AST parser and codebase indexing because no Gemini API key is currently configured.\n`;
-  text += `> To enable full natural-language streaming chat reasoning with Google Gemini, add your Gemini API key in [Settings](/settings).\n`;
+  text += `> **Deterministic Code Analysis Mode Active**\n`;
+  text += `> Generated deterministically from repository structure and local syntax parsing.\n`;
 
   return text;
 }
