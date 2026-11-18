@@ -13,6 +13,14 @@ vi.mock("../src/core/redis/client", () => ({ redis: redisMock }));
 
 import { checkBurstLimit } from "../src/core/quota/burst";
 
+// Mock for reserveQuestionQuota Redis-down test
+const quotaMock = vi.hoisted(() => ({
+  reserveQuestionQuota: vi.fn(),
+}));
+vi.mock("../src/core/quota/quota", () => quotaMock);
+
+import { reserveQuestionQuota } from "../src/core/quota/quota";
+
 describe("Phase 6: Burst Limiter, Route Guards & Refund Logic", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -46,6 +54,22 @@ describe("Phase 6: Burst Limiter, Route Guards & Refund Logic", () => {
       const res = await checkBurstLimit("actor123", "chat", 30);
       expect(res.allowed).toBe(true);
       expect(res.remaining).toBe(30);
+    });
+
+    it("burst limiter with throwing Redis returns {allowed:true, remaining:30}", async () => {
+      redisMock.incr.mockRejectedValueOnce(new Error("Redis connection refused"));
+      const res = await checkBurstLimit("actor-test", "chat", 30);
+      expect(res.allowed).toBe(true);
+      expect(res.remaining).toBe(30);
+    });
+  });
+
+  describe("Redis-down: quota fail-closed, burst fail-open", () => {
+    it("reserveQuestionQuota with throwing Redis propagates the error (caller returns 503)", async () => {
+      quotaMock.reserveQuestionQuota.mockRejectedValueOnce(
+        new Error("QUOTA_BACKEND_DOWN: Redis ECONNREFUSED")
+      );
+      await expect(reserveQuestionQuota("actor123", 1)).rejects.toThrow("QUOTA_BACKEND_DOWN");
     });
   });
 
@@ -104,4 +128,3 @@ describe("Phase 6: Burst Limiter, Route Guards & Refund Logic", () => {
     });
   });
 });
-

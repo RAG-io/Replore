@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ChatRequestSchema } from "../src/core/chat/events";
+import { ChatRequestSchema, type ChatRequest } from "../src/core/chat/events";
 import {
   formatFileWithLineNumbers,
   buildPromptContext,
@@ -95,10 +95,28 @@ describe("Phase 6: Chat Pipeline & Protocol Guards", () => {
         owner: "facebook",
         repo: "react",
         message: "Hello",
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        action: "unsupported_action" as any,
+        action: "unsupported_action" as unknown as ChatRequest["action"],
       });
       expect(res.success).toBe(false);
+    });
+
+    it("rejects empty message with no action", () => {
+      const res = ChatRequestSchema.safeParse({
+        owner: "facebook",
+        repo: "react",
+        message: "",
+      });
+      expect(res.success).toBe(false);
+    });
+
+    it("accepts empty message when action is provided", () => {
+      const res = ChatRequestSchema.safeParse({
+        owner: "facebook",
+        repo: "react",
+        message: "",
+        action: "overview" as const,
+      });
+      expect(res.success).toBe(true);
     });
   });
 
@@ -159,6 +177,18 @@ describe("Phase 6: Chat Pipeline & Protocol Guards", () => {
       expect(loadedFilesMap.has("f2.ts")).toBe(true);
       expect(loadedFilesMap.has("f3.ts")).toBe(false);
     });
+
+    it("skips an oversized file without starving later small files", () => {
+      const files = [
+        { path: "huge.ts", blobSha: "b1", content: "a".repeat(5000), lineCount: 1 },
+        { path: "small.ts", blobSha: "b2", content: "const ok = true;", lineCount: 1 },
+      ];
+
+      const { loadedFilesMap, contextText } = buildPromptContext(files, [], undefined, 1200);
+      expect(loadedFilesMap.has("huge.ts")).toBe(false);
+      expect(loadedFilesMap.has("small.ts")).toBe(true);
+      expect(contextText).toContain("=== FILE: small.ts");
+    });
   });
 
   describe("History Meta Intent Detection", () => {
@@ -188,7 +218,7 @@ describe("Phase 6: Chat Pipeline & Protocol Guards", () => {
       const qHash = "d41d8cd98f00b204";
       const cacheKey = `cache:ans:${ANSWER_PROMPT_VERSION}:${commitSha}:${qHash}`;
 
-      expect(cacheKey).toBe(`cache:ans:1:abc1234567890:d41d8cd98f00b204`);
+      expect(cacheKey).toBe(`cache:ans:${ANSWER_PROMPT_VERSION}:abc1234567890:d41d8cd98f00b204`);
       expect(cacheKey).not.toContain("AIza");
       expect(cacheKey).not.toContain("ghp_");
       expect(cacheKey).not.toContain("actor");

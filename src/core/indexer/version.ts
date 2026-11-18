@@ -8,6 +8,7 @@
  *   - Version 2: Plan-first extraction, declared workspaces, test-edge exclusion.
  *   - Version 3: Workspace subpath resolution, Python relative import resolution, test package graph exclusion.
  *   - Version 4: Distinct file-pair edge weights, distinct sample pairs, and distinct importer in-degree accounting.
+ *   - Version 5: Start-reading excludes benchmark/example/doc/script paths and always lists the root README when present.
  */
-export const INDEX_VERSION = 4;
+export const INDEX_VERSION = 5;
 

@@ -177,8 +177,11 @@ export function buildStartReadingList(
     }
   }
 
-  // 1. README
-  const readmePath = Object.keys(metaFiles).find((p) => /^README(\..+)?$/i.test(p));
+  // 1. README: prefer a loaded meta file, otherwise still list the root path
+  // from the tree so large READMEs are not silently omitted.
+  const readmePath =
+    Object.keys(metaFiles).find((p) => /^README(\..+)?$/i.test(p)) ||
+    tree.find((entry) => /^README(\..+)?$/i.test(entry.path))?.path;
   if (readmePath && pathSet.has(readmePath)) {
     add({ path: readmePath, kind: "readme", reason: "project README" });
   }
@@ -188,9 +191,15 @@ export function buildStartReadingList(
     add({ ...ep, kind: "entry" });
   }
 
-  // 3. Most-imported source files (in-degree ≥ 3), excluding tests/generated
+  // 3. Most-imported source files (in-degree ≥ 3), excluding tests/generated/bench/examples
+  const STARTREADING_EXCLUDE = /\/bench\/|\/benchmarks\/|\/benchmark\/|\/examples\/|\/docs\/|\/scripts\//;
   const topImported = [...importInDegree.entries()]
-    .filter(([p, deg]) => deg >= 3 && !isTestPath(p) && pathSet.has(p))
+    .filter(([p, deg]) =>
+      deg >= 3 &&
+      !isTestPath(p) &&
+      pathSet.has(p) &&
+      !STARTREADING_EXCLUDE.test("/" + p + "/")
+    )
     .sort((a, b) => b[1] - a[1])
     .slice(0, 7);
 

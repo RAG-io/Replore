@@ -11,7 +11,10 @@ function isContextLengthError(msg: string): boolean {
     lower.includes("token limit") ||
     lower.includes("too many tokens") ||
     lower.includes("exceeds the limit") ||
-    lower.includes("prompt is too long")
+    lower.includes("prompt is too long") ||
+    lower.includes("request too large") ||
+    lower.includes("tokens per minute") ||
+    lower.includes("tpm")
   );
 }
 

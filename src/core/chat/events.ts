@@ -4,26 +4,31 @@ import { z } from "zod";
  * Request schema for chat pipeline requests.
  * Enforces: message <= 4000 chars, pinnedFiles <= 5, history <= 6 messages (<= 6000 chars combined).
  */
-export const ChatRequestSchema = z.object({
-  owner: z.string().min(1),
-  repo: z.string().min(1),
-  message: z.string().max(4000).default(""),
-  action: z.enum(["overview", "explain_file", "start_reading", "how_to_run"]).optional(),
-  pinnedFiles: z.array(z.string()).max(5).optional(),
-  history: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        content: z.string(),
-      })
-    )
-    .max(6)
-    .optional()
-    .refine(
-      (items) => !items || items.reduce((acc, i) => acc + i.content.length, 0) <= 6000,
-      { message: "Combined chat history exceeds 6,000 characters limit." }
-    ),
-});
+export const ChatRequestSchema = z
+  .object({
+    owner: z.string().min(1),
+    repo: z.string().min(1),
+    message: z.string().max(4000).default(""),
+    action: z.enum(["overview", "explain_file", "start_reading", "how_to_run"]).optional(),
+    pinnedFiles: z.array(z.string()).max(5).optional(),
+    history: z
+      .array(
+        z.object({
+          role: z.enum(["user", "assistant"]),
+          content: z.string(),
+        })
+      )
+      .max(6)
+      .optional()
+      .refine(
+        (items) => !items || items.reduce((acc, i) => acc + i.content.length, 0) <= 6000,
+        { message: "Combined chat history exceeds 6,000 characters limit." }
+      ),
+  })
+  .refine((data) => data.action !== undefined || data.message.trim().length > 0, {
+    message: "Either a non-empty message or an action must be provided.",
+    path: ["message"],
+  });
 
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 

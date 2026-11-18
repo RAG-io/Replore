@@ -3,7 +3,7 @@ export interface LoadedFileContext {
   blobSha: string;
   content: string;
   lineCount: number;
-  outlineOnly?: boolean;
+  isOutlineOnly?: boolean;
   symbolRanges?: { start: number; end: number }[];
 }
 
@@ -14,7 +14,7 @@ export function formatFileWithLineNumbers(
   path: string,
   blobSha: string,
   content: string,
-  outlineOnly = false
+  isOutlineOnly = false
 ): { formatted: string; lineCount: number } {
   const lines = content.split("\n");
   const lineCount = lines.length;
@@ -27,7 +27,7 @@ export function formatFileWithLineNumbers(
     })
     .join("\n");
 
-  const tag = outlineOnly ? ", OUTLINE_ONLY" : "";
+  const tag = isOutlineOnly ? ", OUTLINE_ONLY" : "";
   const formatted = `=== FILE: ${path} (blob ${blobSha.slice(0, 7)}${tag}, ${lineCount} lines) ===\n${numberedLines}\n`;
   return { formatted, lineCount };
 }
@@ -46,11 +46,11 @@ export function buildPromptContext(
   maxChars = 120000
 ): {
   contextText: string;
-  loadedFilesMap: Map<string, { lineCount: number; isOutlineOnly?: boolean; outlineOnly?: boolean; symbolRanges?: { start: number; end: number }[] }>;
+  loadedFilesMap: Map<string, { lineCount: number; isOutlineOnly?: boolean; symbolRanges?: { start: number; end: number }[] }>;
 } {
   const loadedFilesMap = new Map<
     string,
-    { lineCount: number; isOutlineOnly?: boolean; outlineOnly?: boolean; symbolRanges?: { start: number; end: number }[] }
+    { lineCount: number; isOutlineOnly?: boolean; symbolRanges?: { start: number; end: number }[] }
   >();
   let totalChars = 0;
   const sections: string[] = [];
@@ -81,18 +81,20 @@ export function buildPromptContext(
       file.path,
       file.blobSha,
       file.content,
-      file.outlineOnly
+      file.isOutlineOnly
     );
     if (totalChars + formatted.length < maxChars) {
       sections.push(formatted);
       totalChars += formatted.length;
       loadedFilesMap.set(file.path, {
         lineCount,
-        outlineOnly: file.outlineOnly,
+        isOutlineOnly: file.isOutlineOnly,
         symbolRanges: file.symbolRanges,
       });
     } else {
-      break;
+      // Skip files that do not fit instead of abandoning the remaining list:
+      // one very large file must not starve smaller or outline-only evidence.
+      continue;
     }
   }
 

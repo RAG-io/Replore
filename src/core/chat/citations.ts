@@ -3,7 +3,6 @@ import { createPermalink } from "../github/validate";
 export interface LoadedFileInfo {
   lineCount: number;
   isOutlineOnly?: boolean;
-  outlineOnly?: boolean;
   symbolRanges?: Array<{ start: number; end: number }>;
 }
 
@@ -65,7 +64,7 @@ export function extractAndValidateCitations(
 
   const citations: CitationItem[] = [];
   const seenCitations = new Set<string>();
-  const invalidReplacements: Array<{ raw: string; replacement: string }> = [];
+  const invalidReplacements: Array<{ index: number; length: number; replacement: string }> = [];
 
   const citationMatches = Array.from(text.matchAll(CITATION_REGEX));
 
@@ -89,7 +88,7 @@ export function extractAndValidateCitations(
 
     let isValid = false;
     if (fileInfo && start >= 1 && end >= start && start <= fileInfo.lineCount && end <= fileInfo.lineCount) {
-      if (fileInfo.isOutlineOnly || fileInfo.outlineOnly) {
+      if (fileInfo.isOutlineOnly) {
         // Must be within one of the symbol ranges
         if (fileInfo.symbolRanges && fileInfo.symbolRanges.length > 0) {
           const withinSymbol = fileInfo.symbolRanges.some(
@@ -123,16 +122,20 @@ export function extractAndValidateCitations(
 
     if (!isValid) {
       invalidReplacements.push({
-        raw,
+        index: matchIndex,
+        length: raw.length,
         replacement: `${path}:${start === end ? start : `${start}-${end}`} (could not verify citation)`,
       });
     }
   }
 
-  // Replace invalid citations in sanitizedText with non-link plain text markers
+  // Replace only the exact invalid occurrences that were outside code fences.
   let sanitizedText = text;
-  for (const { raw, replacement } of invalidReplacements) {
-    sanitizedText = sanitizedText.split(raw).join(replacement);
+  for (const { index, length, replacement } of [...invalidReplacements].sort(
+    (a, b) => b.index - a.index
+  )) {
+    sanitizedText =
+      sanitizedText.slice(0, index) + replacement + sanitizedText.slice(index + length);
   }
 
   return {

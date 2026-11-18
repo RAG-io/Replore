@@ -17,6 +17,16 @@ export interface LogLlmCallParams {
   tokensOut?: number;
   latencyMs: number;
   status: "success" | "error" | "rate_limited" | "invalid_output" | "aborted" | "context_length";
+  /**
+   * Visitor-supplied key was used. The table has no dedicated column, so the
+   * flag is carried in the purpose value (e.g. "byok:chat_answer"). The key
+   * itself is never stored.
+   */
+  byok?: boolean;
+}
+
+function purposeWithByokFlag(purpose: string, byok?: boolean): string {
+  return byok ? `byok:${purpose}` : purpose;
 }
 
 export function logLlmCall(params: LogLlmCallParams): void {
@@ -26,7 +36,7 @@ export function logLlmCall(params: LogLlmCallParams): void {
       await db.insert(llmCalls).values({
         provider: redactSecrets(params.provider),
         model: redactSecrets(params.model),
-        purpose: redactSecrets(params.purpose),
+        purpose: redactSecrets(purposeWithByokFlag(params.purpose, params.byok)),
         tokensIn: params.tokensIn ?? null,
         tokensOut: params.tokensOut ?? null,
         latencyMs: Math.max(0, Math.round(params.latencyMs)),

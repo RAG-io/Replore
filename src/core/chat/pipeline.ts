@@ -14,8 +14,28 @@ import { buildPromptContext, LoadedFileContext } from "./context-builder";
 import { extractAndValidateCitations } from "./citations";
 import { llmRouter } from "../llm/router";
 import { getBlobContent } from "../github/tree";
+import { reserveGitHubOperation } from "../github/budget";
 import { getOrBuildRepoIndex, RepoIndex } from "../indexer/index-repo";
 import { ChatEvent, CitationItem } from "./events";
+
+export type PipelineStage =
+  | "index_lookup"
+  | "cache_lookup"
+  | "candidate_generation"
+  | "file_selection"
+  | "history_meta"
+  | "file_loading"
+  | "llm_first_token"
+  | "llm_generation"
+  | "verification";
+
+export interface StageTimingDetail {
+  files?: number;
+  blobCacheHits?: number;
+  githubFetches?: number;
+  githubDenied?: number;
+  [key: string]: number | string | boolean | undefined;
+}
 
 export interface ChatPipelineRequest {
   owner: string;
@@ -29,7 +49,39 @@ export interface ChatPipelineRequest {
   apiKey?: string;
   actorId?: string;
   signal?: AbortSignal;
+  /** Optional observer used by CLI tooling to report per-stage timings. */
+  onStageTiming?: (stage: PipelineStage, ms: number, detail?: StageTimingDetail) => void;
 }
+
+/** Phrases that indicate the answer says the required evidence was unavailable. */
+export function reportsMissingEvidence(text: string): boolean {
+  const lower = text.toLowerCase();
+  return [
+    "missing evidence",
+    "evidence is missing",
+    "evidence was not provided",
+    "not enough evidence",
+    "insufficient evidence",
+    "not enough information",
+    "not present in the provided",
+    "not included in the provided",
+    "missing from the provided",
+    "does not contain",
+    "do not contain",
+    "could not find",
+    "couldn't find",
+    "unable to find",
+    "no matching",
+    "not found in the repository",
+    "not available in the repository",
+    "not mentioned in the provided",
+    "cannot be determined from",
+    "cannot determine from",
+    "no evidence",
+  ].some((phrase) => lower.includes(phrase));
+}
+
+const BLOB_LOAD_CONCURRENCY = 6;
 
 interface CachedAnswerPayload {
   files: { path: string; lines: number }[];
@@ -52,7 +104,20 @@ export async function* runChatPipeline(
     apiKey,
     actorId,
     signal,
+    onStageTiming,
   } = req;
+
+  const reportStage = (
+    stage: PipelineStage,
+    startedAt: number,
+    detail?: StageTimingDetail
+  ): void => {
+    try {
+      onStageTiming?.(stage, Date.now() - startedAt, detail);
+    } catch {
+      // Timing observers must never affect the pipeline.
+    }
+  };
 
   // 1. Stage: Indexing
   yield {
@@ -61,6 +126,7 @@ export async function* runChatPipeline(
     detail: `Opening and resolving ${owner}/${repo}...`,
   };
 
+  const indexStartedAt = Date.now();
   let index: RepoIndex;
   try {
     index = await getOrBuildRepoIndex(owner, repo, "HEAD", token);
@@ -72,6 +138,7 @@ export async function* runChatPipeline(
     };
     return;
   }
+  reportStage("index_lookup", indexStartedAt, { mode: index.mode });
 
   // 2. Structured chips (Deterministic, zero question units)
   if (action === "start_reading") {
@@ -97,6 +164,15 @@ export async function* runChatPipeline(
         type: "start_reading",
         data: { items },
       },
+    };
+
+    yield {
+      type: "meta",
+      messageId: `msg_${Date.now()}`,
+      cached: false,
+      provider: "deterministic",
+      model: "none",
+      commitSha: index.commitSha,
     };
 
     yield { type: "done" };
@@ -140,6 +216,15 @@ export async function* runChatPipeline(
         type: "how_to_run",
         data: { sections },
       },
+    };
+
+    yield {
+      type: "meta",
+      messageId: `msg_${Date.now()}`,
+      cached: false,
+      provider: "deterministic",
+      model: "none",
+      commitSha: index.commitSha,
     };
 
     yield { type: "done" };
@@ -187,6 +272,15 @@ export async function* runChatPipeline(
       },
     };
 
+    yield {
+      type: "meta",
+      messageId: `msg_${Date.now()}`,
+      cached: false,
+      provider: "gemini",
+      model: env.GEMINI_MODEL,
+      commitSha: index.commitSha,
+    };
+
     yield { type: "done" };
     return;
   }
@@ -214,8 +308,10 @@ export async function* runChatPipeline(
   const cacheKey = `cache:ans:${ANSWER_PROMPT_VERSION}:${index.commitSha}:${qHash}`;
 
   if (isCacheEligible) {
+    const cacheStartedAt = Date.now();
     try {
       const cached = await redis.get<CachedAnswerPayload>(cacheKey);
+      reportStage("cache_lookup", cacheStartedAt, { hit: !!cached });
       if (cached && cached.text) {
         yield {
           type: "files",
@@ -251,6 +347,7 @@ export async function* runChatPipeline(
         return;
       }
     } catch {
+      reportStage("cache_lookup", cacheStartedAt, { hit: false, error: true });
       // Redis cache check fail-soft
     }
   }
@@ -262,14 +359,21 @@ export async function* runChatPipeline(
     detail: "Selecting relevant repository files...",
   };
 
+  const candidateStartedAt = Date.now();
   const candidates = generateCandidates(message, index, pinnedFiles);
+  reportStage("candidate_generation", candidateStartedAt, { files: candidates.length });
+
+  const selectionStartedAt = Date.now();
   const selectorResult = await selectFilesForQuery(message, candidates, index, 25);
   const intent = selectorResult.intent;
+  reportStage("file_selection", selectionStartedAt, { files: selectorResult.files.length });
 
   // 6. History Meta facts
   let historyMetaBlocks: { title: string; content: string }[] = [];
   if (intent === "history_meta" || isHistoryIntent(message)) {
+    const historyStartedAt = Date.now();
     historyMetaBlocks = await fetchHistoryMeta(owner, repo, message, index.tree, token);
+    reportStage("history_meta", historyStartedAt, { blocks: historyMetaBlocks.length });
   }
 
   // 7. File Loading + Cache Bytes Budget
@@ -279,17 +383,22 @@ export async function* runChatPipeline(
     detail: `Loading ${selectorResult.files.length} files...`,
   };
 
-  const loadedFiles: LoadedFileContext[] = [];
+  const loadStartedAt = Date.now();
   const treeMap = new Map(index.tree.map((f) => [f.path, f.blobSha]));
   const maxFileBytes = env.MAX_FILE_KB * 1024;
+  const results: Array<LoadedFileContext | null> = new Array(selectorResult.files.length).fill(null);
+  let blobCacheHits = 0;
+  let githubFetches = 0;
+  let githubDenied = 0;
+  let nextFileIndex = 0;
 
-  for (const filePath of selectorResult.files) {
+  const loadFile = async (filePath: string): Promise<LoadedFileContext | null> => {
     const blobSha = treeMap.get(filePath);
-    if (!blobSha) continue;
+    if (!blobSha) return null;
 
     let content: string | null = null;
 
-    // Check DB fileBlobCache
+    // Check DB fileBlobCache first.
     try {
       const [row] = await db
         .select()
@@ -299,6 +408,7 @@ export async function* runChatPipeline(
 
       if (row?.content) {
         content = row.content;
+        blobCacheHits++;
       }
     } catch {
       // DB cache fail-soft
@@ -306,9 +416,17 @@ export async function* runChatPipeline(
 
     if (!content) {
       try {
-        content = await getBlobContent(owner, repo, blobSha, token);
+        // Every GitHub blob read counts against the shared hourly budget.
+        const budget = await reserveGitHubOperation(1, token);
+        try {
+          content = await getBlobContent(owner, repo, blobSha, token);
+        } catch (err) {
+          await budget.refundUnused(0).catch(() => {});
+          throw err;
+        }
+        githubFetches++;
 
-        // Reserve cache bytes quota if actorId and not BYOK
+        // Reserve cache bytes quota if actorId and not BYOK.
         if (actorId && !apiKey) {
           const res = await reserveCacheBytes(actorId, content.length).catch(() => ({ allowed: false }));
           if (res.allowed) {
@@ -324,17 +442,20 @@ export async function* runChatPipeline(
               .catch(() => {});
           }
         }
-      } catch {
-        continue;
+      } catch (err: unknown) {
+        if ((err as Error).message.includes("GITHUB_BUSY")) {
+          githubDenied++;
+        }
+        return null;
       }
     }
 
-    if (!content) continue;
+    if (!content) return null;
 
-    // Skip binary files
-    if (content.includes("\0")) continue;
+    // Skip binary files.
+    if (content.includes("\0")) return null;
 
-    // Files > MAX_FILE_KB -> outline only
+    // Files > MAX_FILE_KB -> outline only.
     if (content.length > maxFileBytes) {
       const parsed = index.fileMap?.get(filePath);
       const symbolRanges = (parsed?.symbols || []).map((s) => ({
@@ -351,24 +472,43 @@ export async function* runChatPipeline(
         outlineContent += `// Symbol outline unavailable\n`;
       }
 
-      loadedFiles.push({
+      return {
         path: filePath,
         blobSha,
         content: outlineContent,
         lineCount: outlineContent.split("\n").length,
-        outlineOnly: true,
+        isOutlineOnly: true,
         symbolRanges,
-      });
-    } else {
-      loadedFiles.push({
-        path: filePath,
-        blobSha,
-        content,
-        lineCount: content.split("\n").length,
-        outlineOnly: false,
-      });
+      };
     }
-  }
+
+    return {
+      path: filePath,
+      blobSha,
+      content,
+      lineCount: content.split("\n").length,
+      isOutlineOnly: false,
+    };
+  };
+
+  const loadWorker = async (): Promise<void> => {
+    while (true) {
+      const current = nextFileIndex++;
+      if (current >= selectorResult.files.length) return;
+      results[current] = await loadFile(selectorResult.files[current]!);
+    }
+  };
+
+  const workerCount = Math.min(BLOB_LOAD_CONCURRENCY, selectorResult.files.length);
+  await Promise.all(Array.from({ length: workerCount }, () => loadWorker()));
+
+  const loadedFiles = results.filter((f): f is LoadedFileContext => f !== null);
+  reportStage("file_loading", loadStartedAt, {
+    files: loadedFiles.length,
+    blobCacheHits,
+    githubFetches,
+    githubDenied,
+  });
 
   yield {
     type: "files",
@@ -394,10 +534,18 @@ export async function* runChatPipeline(
     metaBlocks.push(hBlock);
   }
 
+  // History questions answer from deterministic meta facts; keep the prompt
+  // small so the fallback provider's per-minute token limit is not exceeded.
+  const contextMaxChars =
+    intent === "history_meta"
+      ? Math.min(env.CONTEXT_CHAR_BUDGET, 30000)
+      : env.CONTEXT_CHAR_BUDGET;
+
   const { contextText, loadedFilesMap } = buildPromptContext(
     loadedFiles,
     metaBlocks,
-    evidenceNote
+    evidenceNote,
+    contextMaxChars
   );
 
   // 9. Answer Generation (Streamed)
@@ -427,6 +575,9 @@ Answer the user question following the strict citation rules: [[path:startLine-e
 
   let accumulatedText = "";
   let streamFailedBeforeFirstToken = true;
+  let usedDeterministicFallback = false;
+  let firstTokenReported = false;
+  const llmStartedAt = Date.now();
 
   try {
     const stream = llmRouter.streamText({
@@ -439,6 +590,10 @@ Answer the user question following the strict citation rules: [[path:startLine-e
 
     for await (const chunk of stream) {
       if ("text" in chunk) {
+        if (!firstTokenReported) {
+          firstTokenReported = true;
+          reportStage("llm_first_token", llmStartedAt);
+        }
         streamFailedBeforeFirstToken = false;
         accumulatedText += chunk.text;
         yield {
@@ -447,15 +602,18 @@ Answer the user question following the strict citation rules: [[path:startLine-e
         };
       }
     }
+    reportStage("llm_generation", llmStartedAt);
   } catch (err: unknown) {
     const errMsg = (err as Error).message || "";
     if (streamFailedBeforeFirstToken) {
-      // Deterministic fallback if LLM is unavailable
+      // Deterministic fallback only when no provider is configured. Global caps
+      // surface GLOBAL_LLM_BUSY so callers can back off instead of receiving a
+      // synthesised answer.
       if (
         errMsg.includes("LLM_UNAVAILABLE") ||
-        errMsg.includes("GEMINI_API_KEY") ||
-        errMsg.includes("GLOBAL_LLM_BUSY")
+        errMsg.includes("GEMINI_API_KEY")
       ) {
+        usedDeterministicFallback = true;
         const fallbackText = generateDeterministicAstAnswer(
           message,
           owner,
@@ -500,6 +658,7 @@ Answer the user question following the strict citation rules: [[path:startLine-e
     detail: "Validating citations against loaded files...",
   };
 
+  const verificationStartedAt = Date.now();
   const { citations } = extractAndValidateCitations(
     accumulatedText,
     owner,
@@ -507,6 +666,7 @@ Answer the user question following the strict citation rules: [[path:startLine-e
     index.commitSha,
     loadedFilesMap
   );
+  reportStage("verification", verificationStartedAt, { citations: citations.length });
 
   yield {
     type: "citations",
@@ -514,10 +674,12 @@ Answer the user question following the strict citation rules: [[path:startLine-e
   };
 
   const suggestDiagram = intent === "architecture";
+  const missingEvidence = !!evidenceNote || reportsMissingEvidence(accumulatedText);
 
-  // 11. Answer Cache Write (only if eligible and 100% of citations valid)
+  // 11. Answer Cache Write (only if eligible, evidence is present and all citations verify)
   if (
     isCacheEligible &&
+    !missingEvidence &&
     (citations.length === 0 || citations.every((c) => c.valid)) &&
     accumulatedText.length > 0
   ) {
@@ -538,8 +700,8 @@ Answer the user question following the strict citation rules: [[path:startLine-e
     type: "meta",
     messageId: `msg_${Date.now()}`,
     cached: false,
-    provider: "gemini",
-    model: env.GEMINI_MODEL,
+    provider: usedDeterministicFallback ? "deterministic" : "gemini",
+    model: usedDeterministicFallback ? "none" : env.GEMINI_MODEL,
     commitSha: index.commitSha,
     suggestDiagram,
   };

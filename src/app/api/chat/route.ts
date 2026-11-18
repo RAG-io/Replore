@@ -5,6 +5,7 @@ import { resolveActor } from "@/core/quota/actor";
 import { checkBurstLimit } from "@/core/quota/burst";
 import { reserveQuestionQuota, refundCounter, getActorQuotaUsage } from "@/core/quota/quota";
 import { getGeminiByokKey } from "@/core/github/byok";
+import { sanitizeErrorMessage } from "@/core/llm/redact";
 import { env } from "@/core/config/env";
 
 export const runtime = "nodejs";
@@ -137,9 +138,17 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const encoder = new TextEncoder();
+      const safeEnqueue = (chunk: Uint8Array): void => {
+        try {
+          controller.enqueue(chunk);
+        } catch {
+          // The client may have disconnected; cancellation is handled by the signal.
+        }
+      };
       let emittedAnyDelta = false;
       let wasCached = false;
       let hadStreamError = false;
+      let terminalQuotaSent = false;
 
       try {
         for await (const event of runChatPipeline(pipelineReq)) {
@@ -154,14 +163,20 @@ export async function POST(req: NextRequest) {
             wasCached = true;
           }
 
-          const line = JSON.stringify(event) + "\n";
-          controller.enqueue(encoder.encode(line));
-        }
+          // The route owns the terminal sequence so the quota snapshot always
+          // arrives before `done`, including for cache replays.
+          if (event.type === "done") {
+            const snapshot = await getActorQuotaUsage(actor.id).catch(() => null);
+            if (snapshot) {
+              safeEnqueue(
+                encoder.encode(JSON.stringify({ type: "quota", quota: snapshot }) + "\n")
+              );
+              terminalQuotaSent = true;
+            }
+          }
 
-        // Emit quota snapshot on completion
-        const snapshot = await getActorQuotaUsage(actor.id).catch(() => null);
-        if (snapshot) {
-          controller.enqueue(encoder.encode(JSON.stringify({ type: "quota", quota: snapshot }) + "\n"));
+          const line = JSON.stringify(event) + "\n";
+          safeEnqueue(encoder.encode(line));
         }
       } catch (err: unknown) {
         hadStreamError = true;
@@ -169,9 +184,9 @@ export async function POST(req: NextRequest) {
           JSON.stringify({
             type: "error",
             code: "INTERNAL_ERROR",
-            message: (err as Error).message,
+            message: sanitizeErrorMessage(err, byokKey),
           }) + "\n";
-        controller.enqueue(encoder.encode(errorLine));
+        safeEnqueue(encoder.encode(errorLine));
       } finally {
         // Refund question unit on: cache hit, early error before first delta, or abort before output
         if (didReserveQuestionQuota) {
@@ -179,7 +194,21 @@ export async function POST(req: NextRequest) {
             await refundCounter(actor.id, "questions", 1).catch(() => {});
           }
         }
-        controller.close();
+
+        if (!terminalQuotaSent && !req.signal.aborted) {
+          const snapshot = await getActorQuotaUsage(actor.id).catch(() => null);
+          if (snapshot) {
+            safeEnqueue(
+              encoder.encode(JSON.stringify({ type: "quota", quota: snapshot }) + "\n")
+            );
+          }
+        }
+
+        try {
+          controller.close();
+        } catch {
+          // Already closed by cancellation.
+        }
       }
     },
   });

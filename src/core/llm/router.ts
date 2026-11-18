@@ -245,6 +245,7 @@ export class LlmRouter {
           tokensOut: result.usage?.completionTokens,
           latencyMs: Date.now() - start,
           status: "success",
+          byok: true,
         });
         return result;
       } catch (err: unknown) {
@@ -254,6 +255,7 @@ export class LlmRouter {
           purpose,
           latencyMs: Date.now() - start,
           status: "error",
+          byok: true,
         });
         // With BYOK, use visitor key directly without fallback provider, surfacing provider error.
         throw new Error(sanitizeErrorMessage(err, req.apiKey));
@@ -392,6 +394,7 @@ export class LlmRouter {
           tokensOut: totalTokensOut,
           latencyMs: Date.now() - start,
           status: "success",
+          byok: true,
         });
         return;
       } catch (err: unknown) {
@@ -401,6 +404,7 @@ export class LlmRouter {
           purpose,
           latencyMs: Date.now() - start,
           status: "error",
+          byok: true,
         });
         // With BYOK, use visitor key directly without fallback provider, surfacing provider error.
         throw new Error(sanitizeErrorMessage(err, req.apiKey));

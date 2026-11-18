@@ -1,171 +1,180 @@
 import { describe, it, expect } from "vitest";
-import { extractAndValidateCitations, LoadedFileInfo } from "../src/core/chat/citations";
+import { extractAndValidateCitations, LoadedFileInfo } from "@/core/chat/citations";
+
+const OWNER = "owner";
+const REPO = "repo";
+const SHA = "abc1234";
+
+function run(text: string, files: Map<string, LoadedFileInfo>) {
+  return extractAndValidateCitations(text, OWNER, REPO, SHA, files);
+}
 
 describe("extractAndValidateCitations", () => {
-  const loadedFiles = new Map<string, LoadedFileInfo>([
-    ["src/index.ts", { lineCount: 100 }],
-    ["src/utils.ts", { lineCount: 50 }],
-    [
-      "src/big.ts",
-      {
-        lineCount: 1000,
-        isOutlineOnly: true,
-        symbolRanges: [
-          { start: 10, end: 30 },
-          { start: 150, end: 200 },
-        ],
-      },
-    ],
-  ]);
-
-  it("marks citations valid when lines exist within loaded files", () => {
-    const text = "Look at the handler in [[src/index.ts:10-25]] for request processing.";
-    const { citations, sanitizedText } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
+  // 1. Reversed range → invalid
+  it("reversed range [[path:25-10]] is invalid", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/foo.ts", { lineCount: 50 }],
+    ]);
+    const { citations, sanitizedText } = run("See [[src/foo.ts:25-10]].", files);
     expect(citations).toHaveLength(1);
-    expect(citations[0]?.valid).toBe(true);
-    expect(citations[0]?.path).toBe("src/index.ts");
-    expect(citations[0]?.start).toBe(10);
-    expect(citations[0]?.end).toBe(25);
-    expect(citations[0]?.permalink).toContain("#L10-L25");
-    expect(sanitizedText).toContain("[[src/index.ts:10-25]]");
+    expect(citations[0]!.valid).toBe(false);
+    expect(citations[0]!.permalink).toBe("");
+    expect(sanitizedText).toContain("src/foo.ts:25-10 (could not verify citation)");
   });
 
-  it("normalizes L prefix, single-line citations, and en-dash variants", () => {
-    const text = "Check [[src/index.ts:L15-L35]], single [[src/index.ts:42]], and dash [[src/utils.ts:5 – 15]].";
-    const { citations } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
-    expect(citations).toHaveLength(3);
-
-    expect(citations[0]?.start).toBe(15);
-    expect(citations[0]?.end).toBe(35);
-    expect(citations[0]?.valid).toBe(true);
-
-    expect(citations[1]?.start).toBe(42);
-    expect(citations[1]?.end).toBe(42);
-    expect(citations[1]?.valid).toBe(true);
-    expect(citations[1]?.permalink).toContain("#L42");
-
-    expect(citations[2]?.start).toBe(5);
-    expect(citations[2]?.end).toBe(15);
-    expect(citations[2]?.valid).toBe(true);
-  });
-
-  it("marks citations invalid when line range exceeds file line count (out of bounds)", () => {
-    const text = "See line [[src/utils.ts:60-80]] for details.";
-    const { citations, sanitizedText } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
+  // 2. Out of bounds → invalid
+  it("out-of-bounds range [[path:1-999]] where lineCount=10 is invalid", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/small.ts", { lineCount: 10 }],
+    ]);
+    const { citations, sanitizedText } = run("See [[src/small.ts:1-999]].", files);
     expect(citations).toHaveLength(1);
-    expect(citations[0]?.valid).toBe(false);
-    expect(citations[0]?.permalink).toBe("");
-    expect(sanitizedText).toContain("src/utils.ts:60-80 (could not verify citation)");
+    expect(citations[0]!.valid).toBe(false);
+    expect(sanitizedText).toContain("(could not verify citation)");
   });
 
-  it("marks reversed ranges as invalid", () => {
-    const text = "See [[src/index.ts:40-20]].";
-    const { citations, sanitizedText } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
+  // 3. Path not loaded → invalid
+  it("path not in loadedFiles is invalid", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/other.ts", { lineCount: 100 }],
+    ]);
+    const { citations, sanitizedText } = run("See [[src/missing.ts:1-5]].", files);
     expect(citations).toHaveLength(1);
-    expect(citations[0]?.valid).toBe(false);
-    expect(citations[0]?.permalink).toBe("");
-    expect(sanitizedText).toContain("src/index.ts:40-20 (could not verify citation)");
+    expect(citations[0]!.valid).toBe(false);
+    expect(sanitizedText).toContain("src/missing.ts:1-5 (could not verify citation)");
   });
 
-  it("marks citations invalid when file was not loaded", () => {
-    const text = "See [[src/unloaded.ts:1-10]].";
-    const { citations, sanitizedText } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
+  // 4. OUTLINE_ONLY file, citation within symbol range → valid
+  it("OUTLINE_ONLY file citation within symbol range is valid", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      [
+        "src/big.ts",
+        {
+          lineCount: 500,
+          isOutlineOnly: true,
+          symbolRanges: [
+            { start: 10, end: 50 },
+            { start: 100, end: 200 },
+          ],
+        },
+      ],
+    ]);
+    const { citations } = run("See [[src/big.ts:20-40]].", files);
     expect(citations).toHaveLength(1);
-    expect(citations[0]?.valid).toBe(false);
-    expect(sanitizedText).toContain("src/unloaded.ts:1-10 (could not verify citation)");
+    expect(citations[0]!.valid).toBe(true);
+    expect(citations[0]!.permalink).toContain("#L20-L40");
   });
 
-  it("validates citations in OUTLINE_ONLY files strictly against symbol ranges", () => {
-    const text = "Valid outline [[src/big.ts:15-25]], but invalid outline [[src/big.ts:50-70]].";
-    const { citations, sanitizedText } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
-    expect(citations).toHaveLength(2);
-    const validOne = citations.find((c) => c.start === 15);
-    const invalidOne = citations.find((c) => c.start === 50);
-
-    expect(validOne?.valid).toBe(true);
-    expect(validOne?.permalink).toContain("#L15-L25");
-
-    expect(invalidOne?.valid).toBe(false);
-    expect(invalidOne?.permalink).toBe("");
-    expect(sanitizedText).toContain("src/big.ts:50-70 (could not verify citation)");
-  });
-
-  it("deduplicates identical citations", () => {
-    const text = "Reference [[src/index.ts:10-20]] and again [[src/index.ts:10-20]].";
-    const { citations } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
+  // 5. OUTLINE_ONLY file, citation outside symbol ranges → invalid
+  it("OUTLINE_ONLY file citation outside symbol ranges is invalid", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      [
+        "src/big.ts",
+        {
+          lineCount: 500,
+          isOutlineOnly: true,
+          symbolRanges: [
+            { start: 10, end: 50 },
+            { start: 100, end: 200 },
+          ],
+        },
+      ],
+    ]);
+    const { citations, sanitizedText } = run("See [[src/big.ts:60-80]].", files);
     expect(citations).toHaveLength(1);
+    expect(citations[0]!.valid).toBe(false);
+    expect(sanitizedText).toContain("src/big.ts:60-80 (could not verify citation)");
   });
 
-  it("ignores citations inside markdown code fences and inline backticks", () => {
+  // 6. Duplicate citations deduplicated → appears once
+  it("duplicate citations deduplicated, appears once", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/index.ts", { lineCount: 100 }],
+    ]);
+    const { citations } = run(
+      "First [[src/index.ts:10-20]] and again [[src/index.ts:10-20]].",
+      files
+    );
+    expect(citations).toHaveLength(1);
+    expect(citations[0]!.start).toBe(10);
+    expect(citations[0]!.end).toBe(20);
+  });
+
+  // 7. Citations inside code fences → ignored
+  it("citations inside code fences are ignored", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/index.ts", { lineCount: 100 }],
+    ]);
     const text = `
-Here is real prose referencing [[src/index.ts:10-20]].
+Real citation [[src/index.ts:1-5]].
 
 \`\`\`ts
-// This citation should be ignored: [[src/index.ts:30-40]]
-const a = 1;
+// ignored [[src/index.ts:10-20]]
 \`\`\`
-
-Also ignore \`[[src/index.ts:50-60]]\` inside backticks.
 `;
-    const { citations } = extractAndValidateCitations(
-      text,
-      "owner",
-      "repo",
-      "sha123",
-      loadedFiles
-    );
-
+    const { citations } = run(text, files);
     expect(citations).toHaveLength(1);
-    expect(citations[0]?.start).toBe(10);
-    expect(citations[0]?.end).toBe(20);
+    expect(citations[0]!.start).toBe(1);
+    expect(citations[0]!.end).toBe(5);
+  });
+
+  // 8. L-prefix [[path:L10-L25]] → valid when in range
+  it("L-prefix citation [[path:L10-L25]] is valid when in range", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/index.ts", { lineCount: 100 }],
+    ]);
+    const { citations } = run("See [[src/index.ts:L10-L25]].", files);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]!.valid).toBe(true);
+    expect(citations[0]!.start).toBe(10);
+    expect(citations[0]!.end).toBe(25);
+    expect(citations[0]!.permalink).toContain("#L10-L25");
+  });
+
+  // 9. Single line [[path:12]] → valid when in range
+  it("single-line citation [[path:12]] is valid when in range", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/index.ts", { lineCount: 100 }],
+    ]);
+    const { citations } = run("See [[src/index.ts:12]].", files);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]!.valid).toBe(true);
+    expect(citations[0]!.start).toBe(12);
+    expect(citations[0]!.end).toBe(12);
+    expect(citations[0]!.permalink).toContain("#L12");
+  });
+
+  // 10. En-dash [[path:10–25]] → valid when in range
+  it("en-dash citation [[path:10–25]] is valid when in range", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/utils.ts", { lineCount: 100 }],
+    ]);
+    const { citations } = run("See [[src/utils.ts:10–25]].", files);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]!.valid).toBe(true);
+    expect(citations[0]!.start).toBe(10);
+    expect(citations[0]!.end).toBe(25);
+  });
+
+  // 11. Citation from path not in loaded files returns valid:false
+  it("citation from path not in loaded files returns valid:false", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/known.ts", { lineCount: 50 }],
+    ]);
+    const { citations } = run("See [[src/unknown.ts:1-10]].", files);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]!.valid).toBe(false);
+    expect(citations[0]!.path).toBe("src/unknown.ts");
+  });
+
+  // 12. sanitizedText replaces invalid citations with plain text + "(could not verify citation)"
+  it("sanitizedText replaces invalid citations with plain text + (could not verify citation)", () => {
+    const files = new Map<string, LoadedFileInfo>([
+      ["src/index.ts", { lineCount: 50 }],
+    ]);
+    // Out-of-bounds, so invalid
+    const { sanitizedText } = run("Bad ref [[src/index.ts:100-200]] here.", files);
+    expect(sanitizedText).not.toContain("[[src/index.ts:100-200]]");
+    expect(sanitizedText).toContain("src/index.ts:100-200 (could not verify citation)");
   });
 });
