@@ -26,7 +26,7 @@
     "lucide-react": "1.57.0",
     "mdast-util-to-string": "4.0.0",
     "minisearch": "7.2.0",
-    "next": "16.4.1",
+    "next": "16.4",
     "octokit": "5.0.5",
     "openai": "7.34.0",
     "picomatch": "4.0.7",
