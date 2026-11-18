@@ -38,6 +38,40 @@ export interface GetOrGenerateOverviewAiOptions {
   signal?: AbortSignal;
 }
 
+/** Reads the shared overview_ai insight for an exact commit. */
+export async function readOverviewAiCache(
+  owner: string,
+  repo: string,
+  commitSha: string
+): Promise<OverviewAiResult | null> {
+  try {
+    const [cached] = await db
+      .select()
+      .from(repoInsights)
+      .where(
+        and(
+          eq(repoInsights.owner, owner),
+          eq(repoInsights.repo, repo),
+          eq(repoInsights.commitSha, commitSha),
+          eq(repoInsights.kind, "overview_ai")
+        )
+      )
+      .limit(1);
+
+    if (!cached?.payload) return null;
+    const payload = cached.payload as {
+      summary?: string;
+      keyAreas?: { name?: string; path: string; description: string }[];
+    };
+    if (typeof payload.summary === "string" && Array.isArray(payload.keyAreas)) {
+      return { summary: payload.summary, keyAreas: payload.keyAreas };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Returns deterministic overview fallback when LLM is unavailable or quota is exceeded.
  */
@@ -68,59 +102,7 @@ export function getDeterministicOverviewFallback(index: RepoIndex): OverviewAiRe
   };
 }
 
-/**
- * Get cached overview_ai or generate a new one with 1 ai_extras unit.
- * Shared across visitors via repo_insights.
- */
-export async function getOrGenerateOverviewAi(
-  options: GetOrGenerateOverviewAiOptions
-): Promise<OverviewAiResult> {
-  const { owner, repo, commitSha, index, actorId, apiKey, signal } = options;
-
-  // 1. Check repo_insights cache
-  try {
-    const [cached] = await db
-      .select()
-      .from(repoInsights)
-      .where(
-        and(
-          eq(repoInsights.owner, owner),
-          eq(repoInsights.repo, repo),
-          eq(repoInsights.commitSha, commitSha),
-          eq(repoInsights.kind, "overview_ai")
-        )
-      )
-      .limit(1);
-
-    if (cached?.payload) {
-      const payload = cached.payload as {
-        summary?: string;
-        keyAreas?: { name?: string; path: string; description: string }[];
-      };
-      if (typeof payload.summary === "string" && Array.isArray(payload.keyAreas)) {
-        return {
-          summary: payload.summary,
-          keyAreas: payload.keyAreas,
-        };
-      }
-    }
-  } catch {
-    // DB fail-soft
-  }
-
-  // 2. Check quota if actorId is provided and no BYOK apiKey
-  if (actorId && !apiKey) {
-    try {
-      const res = await reserveAiExtraQuota(actorId, 1);
-      if (!res.allowed) {
-        return getDeterministicOverviewFallback(index);
-      }
-    } catch {
-      return getDeterministicOverviewFallback(index);
-    }
-  }
-
-  // 3. Assemble prompt context: README (first 6,000 chars) + stack + structure + languages + entry points
+function buildOverviewPrompt(index: RepoIndex): string {
   const readmeContent =
     Object.entries(index.metaFiles).find(([k]) => /^readme(\..+)?$/i.test(k))?.[1]?.slice(0, 6000) ||
     "None available";
@@ -141,7 +123,7 @@ export async function getOrGenerateOverviewAi(
     .map((e) => `${e.path} (${e.reason})`)
     .join(", ") || "None identified";
 
-  const userPrompt = `Repository: ${owner}/${repo}
+  return `Repository: ${index.owner}/${index.repo}
 Languages: ${topLangs || "Unknown"}
 Primary Directories: ${topDirs || "None detected"}
 Key Entry Points: ${ep}
@@ -152,12 +134,22 @@ ${readmeContent}
 Generate a high-level executive overview for this repository conforming strictly to the JSON schema.
 - summary must be <= 600 characters.
 - key_areas must have <= 6 items, each description <= 140 characters, and each path must exist in the directory structure or file tree.`;
+}
+
+/**
+ * Generates and persists overview_ai. Quota must be handled by the caller.
+ * Returns null on LLM/schema failure when `fallbackOnError` is false.
+ */
+export async function generateOverviewAiUncached(
+  options: Omit<GetOrGenerateOverviewAiOptions, "actorId"> & { fallbackOnError?: boolean }
+): Promise<OverviewAiResult | null> {
+  const { owner, repo, commitSha, index, apiKey, signal, fallbackOnError = true } = options;
 
   try {
     const response = await llmRouter.generateJson({
       model: env.GEMINI_MODEL,
       system: OVERVIEW_AI_SYSTEM_PROMPT,
-      user: userPrompt,
+      user: buildOverviewPrompt(index),
       schema: OverviewAiOutputSchema,
       apiKey,
       signal,
@@ -184,7 +176,6 @@ Generate a high-level executive overview for this repository conforming strictly
           : getDeterministicOverviewFallback(index).keyAreas,
     };
 
-    // Save to repo_insights
     try {
       await db
         .insert(repoInsights)
@@ -205,12 +196,38 @@ Generate a high-level executive overview for this repository conforming strictly
           set: { payload: result },
         });
     } catch {
-      // DB write error fail-soft
+      // DB write error fail-soft; the summary is still returned.
     }
 
     return result;
   } catch {
-    return getDeterministicOverviewFallback(index);
+    return fallbackOnError ? getDeterministicOverviewFallback(index) : null;
   }
 }
 
+/**
+ * Get cached overview_ai or generate a new one with 1 ai_extras unit.
+ * Shared across visitors via repo_insights.
+ */
+export async function getOrGenerateOverviewAi(
+  options: GetOrGenerateOverviewAiOptions
+): Promise<OverviewAiResult> {
+  const { owner, repo, commitSha, index, actorId, apiKey, signal } = options;
+
+  const cached = await readOverviewAiCache(owner, repo, commitSha);
+  if (cached) return cached;
+
+  if (actorId && !apiKey) {
+    try {
+      const res = await reserveAiExtraQuota(actorId, 1);
+      if (!res.allowed) return getDeterministicOverviewFallback(index);
+    } catch {
+      return getDeterministicOverviewFallback(index);
+    }
+  }
+
+  return (
+    (await generateOverviewAiUncached({ owner, repo, commitSha, index, apiKey, signal })) ??
+    getDeterministicOverviewFallback(index)
+  );
+}

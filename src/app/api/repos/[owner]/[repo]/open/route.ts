@@ -10,6 +10,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
+type OpenStage = "resolving" | "fetching_tree" | "downloading" | "parsing" | "saving";
+
+function openEvent(event: Record<string, unknown>): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(event) + "\n");
+}
+
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ owner: string; repo: string }> }
@@ -23,11 +29,18 @@ export async function POST(
   let reservation;
   try {
     reservation = await reserveRepoQuota(actor.id, actor.ipHash, repoSlug);
-  } catch (err: unknown) {
-    return NextResponse.json(
-      { error: { code: "QUOTA_BACKEND_DOWN", message: (err as Error).message } },
+  } catch {
+    const response = NextResponse.json(
+      {
+        error: {
+          code: "QUOTA_BACKEND_DOWN",
+          message: "The usage service is waking up. Your quota was not charged; please try again.",
+        },
+      },
       { status: 503 }
     );
+    if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
+    return response;
   }
 
   if (!reservation.allowed) {
@@ -36,63 +49,104 @@ export async function POST(
       {
         error: {
           code: "QUOTA_REPOS_EXHAUSTED",
-          message: "You have reached your daily quota of repositories. Quota resets at UTC midnight.",
+          message: "You have reached your daily repository limit.",
           resetAt: usage.resetAt,
+          limit: usage.repos.limit,
         },
       },
       { status: 429 }
     );
-    if (actor.cookieToSet) {
-      response.headers.set("Set-Cookie", actor.cookieToSet);
-    }
+    if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
     return response;
   }
 
-  try {
-    const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);
-    const meta = await getRepo(owner, repo, token);
-    const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
-    await budget.refundUnused(GITHUB_OPERATION_ESTIMATES.open);
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const send = (event: Record<string, unknown>) => {
+        if (closed) return;
+        try {
+          controller.enqueue(openEvent(event));
+        } catch {
+          closed = true;
+        }
+      };
 
-    const usage = await getActorQuotaUsage(actor.id);
+      try {
+        send({ type: "status", stage: "resolving", detail: "Resolving repository..." });
+        const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);
+        const meta = await getRepo(owner, repo, token);
+        const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
 
-    const response = NextResponse.json({
-      status: "ready",
-      owner,
-      repo,
-      commitSha,
-      defaultBranch: meta.defaultBranch,
-      fileCount: index.tree.length,
-      languages: index.languages,
-      structure: index.structure,
-      quota: usage,
-    });
+        const index = await getOrBuildRepoIndex(owner, repo, commitSha, token, (progressStage, detail) => {
+          if (progressStage === "ready") return;
+          const stage: OpenStage =
+            progressStage === "fetching_tree"
+              ? "fetching_tree"
+              : progressStage === "downloading"
+                ? "downloading"
+                : progressStage === "parsing" || progressStage === "building" || progressStage === "indexing"
+                  ? "parsing"
+                  : progressStage === "saving"
+                    ? "saving"
+                    : "resolving";
+          send({ type: "status", stage, detail: detail ?? progressStage });
+        });
+        await budget.refundUnused(GITHUB_OPERATION_ESTIMATES.open);
 
-    if (actor.cookieToSet) {
-      response.headers.set("Set-Cookie", actor.cookieToSet);
-    }
+        const usage = await getActorQuotaUsage(actor.id);
+        send({
+          type: "ready",
+          status: "ready",
+          owner,
+          repo,
+          commitSha,
+          defaultBranch: meta.defaultBranch,
+          mode: index.mode,
+          fileCount: index.tree.length,
+          languages: index.languages,
+          structure: index.structure,
+          quota: usage,
+        });
+      } catch (err: unknown) {
+        if (reservation.charged) {
+          await refundRepo(actor.id, actor.ipHash, repoSlug).catch(() => {});
+        }
 
-    return response;
-  } catch (err: unknown) {
-    // Refund repo reservation if charged on opening error
-    if (reservation.charged) {
-      await refundRepo(actor.id, actor.ipHash, repoSlug).catch(() => {});
-    }
+        if (err instanceof GitHubBusyError) {
+          send({ type: "error", error: { code: err.code, message: err.message, resetAt: err.resetAt } });
+        } else {
+          const message = (err as Error).message || "Failed to open repository";
+          const code = message.includes("REPO_NOT_FOUND")
+            ? "REPO_NOT_FOUND"
+            : message.includes("REPO_PRIVATE_UNSUPPORTED")
+              ? "REPO_PRIVATE_UNSUPPORTED"
+              : message.includes("REPO_TOO_LARGE")
+                ? "REPO_TOO_LARGE"
+                : message.includes("GITHUB_RATE_LIMITED") || message.includes("rate limit")
+                  ? "GITHUB_RATE_LIMITED"
+                  : "INDEX_FAILED";
+          send({ type: "error", error: { code, message } });
+        }
+      } finally {
+        if (!closed) {
+          try {
+            controller.close();
+          } catch {
+            // controller already closed by the consumer
+          }
+        }
+      }
+    },
+  });
 
-    if (err instanceof GitHubBusyError) {
-      return NextResponse.json({ error: { code: err.code, message: err.message, resetAt: err.resetAt } }, { status: 503 });
-    }
-    const msg = (err as Error).message || "Failed to open repository";
-    const status = msg.includes("GITHUB_RATE_LIMITED") ? 429 : 500;
-
-    const response = NextResponse.json(
-      { error: { code: "OPEN_FAILED", message: msg } },
-      { status }
-    );
-    if (actor.cookieToSet) {
-      response.headers.set("Set-Cookie", actor.cookieToSet);
-    }
-    return response;
-  }
+  const response = new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+  if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
+  return response;
 }

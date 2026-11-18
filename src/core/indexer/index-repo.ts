@@ -21,7 +21,7 @@ import { collectWorkspacePackages, type WorkspacePackageInput } from "./workspac
 import { cpuDeltaMs, cpuMonthKey, type CpuUsageSnapshot } from "./cpu-accounting";
 import { db } from "../db/client";
 import { repoIndex } from "../db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { GLOBAL_BREAKERS, INDEXING_LIMITS } from "../config/limits";
 import { redis } from "../redis/client";
 import { detectStack } from "../analysis/stack-detect";
@@ -177,6 +177,49 @@ async function persistFailed(
       });
   } catch {
     // best effort
+  }
+}
+
+/** Latest ready index for a repository, or null when it has never been opened. */
+export async function getLatestReadyIndexRef(
+  owner: string,
+  repo: string
+): Promise<{ commitSha: string; indexVersion: number } | null> {
+  try {
+    const [row] = await db
+      .select({ commitSha: repoIndex.commitSha, indexVersion: repoIndex.indexVersion })
+      .from(repoIndex)
+      .where(and(eq(repoIndex.owner, owner), eq(repoIndex.repo, repo), eq(repoIndex.status, "ready")))
+      .orderBy(desc(repoIndex.createdAt))
+      .limit(1);
+    return row ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns the stored index version for one commit, or null when unavailable. */
+export async function getReadyIndexVersion(
+  owner: string,
+  repo: string,
+  commitSha: string
+): Promise<number | null> {
+  try {
+    const [row] = await db
+      .select({ indexVersion: repoIndex.indexVersion })
+      .from(repoIndex)
+      .where(
+        and(
+          eq(repoIndex.owner, owner),
+          eq(repoIndex.repo, repo),
+          eq(repoIndex.commitSha, commitSha),
+          eq(repoIndex.status, "ready")
+        )
+      )
+      .limit(1);
+    return row?.indexVersion ?? null;
+  } catch {
+    return null;
   }
 }
 

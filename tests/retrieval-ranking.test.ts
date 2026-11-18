@@ -62,6 +62,41 @@ describe("candidate ranking", () => {
     expect(candidates[0]).toBe("README.md");
   });
 
+  it("excludes binary assets, lockfiles and repository templates from evidence", () => {
+    const index = makeIndex(
+      [
+        "src/requests/sessions.py",
+        "ext/requests-logo.png",
+        "ext/requests-logo.svg",
+        "ext/requests-logo.ai",
+        "public/favicon.ico",
+        "pnpm-lock.yaml",
+        "package-lock.json",
+        ".github/ISSUE_TEMPLATE/bug.md",
+        "PULL_REQUEST_TEMPLATE.md",
+      ],
+      {
+        parsedFiles: [parsed("src/requests/sessions.py", ["Session"])],
+      }
+    );
+
+    const candidates = generateCandidates(
+      "How does the requests-logo session work in pnpm-lock.yaml?",
+      index,
+      ["ext/requests-logo.png"]
+    );
+
+    expect(candidates).toContain("src/requests/sessions.py");
+    expect(candidates).not.toContain("ext/requests-logo.png");
+    expect(candidates).not.toContain("ext/requests-logo.svg");
+    expect(candidates).not.toContain("ext/requests-logo.ai");
+    expect(candidates).not.toContain("public/favicon.ico");
+    expect(candidates).not.toContain("pnpm-lock.yaml");
+    expect(candidates).not.toContain("package-lock.json");
+    expect(candidates).not.toContain(".github/ISSUE_TEMPLATE/bug.md");
+    expect(candidates).not.toContain("PULL_REQUEST_TEMPLATE.md");
+  });
+
   it("ranks a src implementation above a bench file on the same symbol match", () => {
     const index = makeIndex(
       ["packages/bench/safeparse.ts", "src/parser/safeparse.ts", "packages/bench/metabench.ts"],

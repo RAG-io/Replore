@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   isHistoryIntent: vi.fn(),
   streamText: vi.fn(),
   getBlobContent: vi.fn(),
+  getRepo: vi.fn(),
+  resolveCommitSha: vi.fn(),
   reserveCacheBytes: vi.fn(),
   reserveGitHubOperation: vi.fn(),
   redisGet: vi.fn(),
@@ -36,6 +38,10 @@ vi.mock("../src/core/llm/router", () => ({
 }));
 vi.mock("../src/core/github/tree", () => ({
   getBlobContent: mocks.getBlobContent,
+}));
+vi.mock("../src/core/github/repo", () => ({
+  getRepo: mocks.getRepo,
+  resolveCommitSha: mocks.resolveCommitSha,
 }));
 vi.mock("../src/core/quota/quota", () => ({
   reserveCacheBytes: mocks.reserveCacheBytes,
@@ -111,6 +117,25 @@ function answerStream(text: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getIndex.mockResolvedValue(makeIndex());
+  mocks.getRepo.mockResolvedValue({
+    owner: "acme",
+    repo: "project",
+    defaultBranch: "main",
+    stars: 42,
+    forks: 7,
+    openIssuesCount: 0,
+    description: "Project",
+    language: "TypeScript",
+    archived: false,
+    isFork: false,
+    sizeKb: 10,
+    license: "MIT",
+    topics: [],
+    homepage: null,
+    createdAt: "2024-01-01T00:00:00Z",
+    pushedAt: null,
+  });
+  mocks.resolveCommitSha.mockResolvedValue("commit-sha-test");
   mocks.generateCandidates.mockReturnValue(["src/a.ts"]);
   mocks.selectFiles.mockResolvedValue({ files: ["src/a.ts"], intent: "code_logic" });
   mocks.fetchHistoryMeta.mockResolvedValue([]);
@@ -315,6 +340,36 @@ describe("chat pipeline integration", () => {
         "llm_generation",
         "verification",
       ])
+    );
+  });
+
+  it("indexes and cites the resolved commit SHA rather than HEAD", async () => {
+    mocks.resolveCommitSha.mockResolvedValue("9f3c2a1b8e7d6c5f4a3b2c1d0e9f8a7b6c5d4e3f");
+    mocks.getIndex.mockResolvedValue(makeIndex({ commitSha: "9f3c2a1b8e7d6c5f4a3b2c1d0e9f8a7b6c5d4e3f" }));
+    mocks.streamText.mockImplementation(
+      answerStream("The parser lives here [[src/a.ts:1-5]].")
+    );
+
+    const events = await collect(
+      runChatPipeline({ owner: "acme", repo: "project", message: "How does parseString work?" })
+    );
+
+    expect(mocks.getIndex).toHaveBeenCalledWith(
+      "acme",
+      "project",
+      "9f3c2a1b8e7d6c5f4a3b2c1d0e9f8a7b6c5d4e3f",
+      undefined
+    );
+    const citations = events.find((event) => event.type === "citations");
+    expect(citations).toBeDefined();
+    if (citations?.type !== "citations") throw new Error("missing citations event");
+    expect(citations.items[0]?.permalink).toContain(
+      "/blob/9f3c2a1b8e7d6c5f4a3b2c1d0e9f8a7b6c5d4e3f/"
+    );
+    expect(citations.items[0]?.permalink).not.toContain("/blob/HEAD/");
+    const meta = events.find((event) => event.type === "meta");
+    expect(meta?.type === "meta" ? meta.commitSha : null).toBe(
+      "9f3c2a1b8e7d6c5f4a3b2c1d0e9f8a7b6c5d4e3f"
     );
   });
 });

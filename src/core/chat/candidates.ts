@@ -4,6 +4,7 @@ import type { RepoIndex } from "../indexer/index-repo";
 import { buildMiniSearchIndex, searchLexical } from "../indexer/lexical";
 import { buildResolverContext, resolveImport } from "../analysis/import-resolver";
 import { isHistoryIntent } from "./history-meta";
+import { isNonTextCandidatePath } from "../indexer/filters";
 
 // Directory segments that indicate non-primary content (benchmarks, examples, legacy versions, etc.)
 const DEMOTION_SEGMENTS = [
@@ -198,6 +199,10 @@ export function generateCandidates(
   }
 
   // ── Scoring / ranking layer ──────────────────────────────────────────────
+  // Binary assets, lockfiles and repository templates are never evidence.
+  for (const candidate of Array.from(candidateSet)) {
+    if (isNonTextCandidatePath(candidate)) candidateSet.delete(candidate);
+  }
   const rawCandidates = Array.from(candidateSet);
 
   // Determine intent flags
@@ -233,7 +238,9 @@ export function generateCandidates(
   };
 
   // Pinned file set: pinned files always stay at the front of the final list.
-  const pinnedSet = new Set(pinnedFiles.filter((p) => treePathSet.has(p)));
+  const pinnedSet = new Set(
+    pinnedFiles.filter((p) => treePathSet.has(p) && !isNonTextCandidatePath(p))
+  );
 
   // ── DEMOTION (rule a) ────────────────────────────────────────────────────
   const demoted: string[] = [];
@@ -316,7 +323,7 @@ export function generateCandidates(
       }
     }
   };
-  append(pinnedFiles.filter((p) => treePathSet.has(p)));
+  append(Array.from(pinnedSet));
   append(metaToAdd);
   append(boostedPath);
   append(boostedSymbol);

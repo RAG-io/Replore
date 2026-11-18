@@ -26,12 +26,43 @@ const IGNORED_DIRS = new Set([
 ]);
 
 const BINARY_EXTENSIONS = new Set([
-  "png", "jpg", "jpeg", "gif", "webp", "ico", "svg",
-  "mp4", "webm", "mp3", "wav",
-  "pdf", "zip", "tar", "gz", "tgz", "wasm", "bin",
-  "exe", "dll", "so", "dylib", "class", "jar",
-  "ttf", "woff", "woff2", "eot",
+  "png", "jpg", "jpeg", "gif", "webp", "ico", "svg", "avif", "bmp", "tiff",
+  "ai", "psd", "eps", "sketch", "fig", "xcf",
+  "mp4", "webm", "mov", "avi", "mp3", "wav", "ogg", "flac",
+  "pdf", "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "wasm", "bin",
+  "exe", "dll", "so", "dylib", "class", "jar", "o", "a", "lib",
+  "ttf", "otf", "woff", "woff2", "eot",
 ]);
+
+const LOCKFILE_NAMES = new Set([
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "npm-shrinkwrap.json",
+  "cargo.lock",
+  "poetry.lock",
+  "uv.lock",
+  "pipfile.lock",
+  "gemfile.lock",
+  "composer.lock",
+  "go.sum",
+]);
+
+/**
+ * True for binary assets, lockfiles and repository templates that should never
+ * become chat evidence, even when a lexical or path search matches them.
+ */
+export function isNonTextCandidatePath(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/");
+  const fileName = normalized.split("/").pop()?.toLowerCase() ?? "";
+  if (LOCKFILE_NAMES.has(fileName)) return true;
+  if (normalized.toLowerCase().startsWith(".github/issue_template/")) return true;
+  if (/^pull_request_template(\.|$)/i.test(fileName)) return true;
+  const ext = fileName.includes(".") ? fileName.split(".").pop() : undefined;
+  return !!ext && BINARY_EXTENSIONS.has(ext);
+}
 
 export function shouldIgnorePath(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");

@@ -14,6 +14,7 @@ import { buildPromptContext, LoadedFileContext } from "./context-builder";
 import { extractAndValidateCitations } from "./citations";
 import { llmRouter } from "../llm/router";
 import { getBlobContent } from "../github/tree";
+import { getRepo, resolveCommitSha } from "../github/repo";
 import { reserveGitHubOperation } from "../github/budget";
 import { getOrBuildRepoIndex, RepoIndex } from "../indexer/index-repo";
 import { ChatEvent, CitationItem } from "./events";
@@ -128,13 +129,24 @@ export async function* runChatPipeline(
 
   const indexStartedAt = Date.now();
   let index: RepoIndex;
+  let repoMeta: Awaited<ReturnType<typeof getRepo>> | null = null;
   try {
-    index = await getOrBuildRepoIndex(owner, repo, "HEAD", token);
+    repoMeta = await getRepo(owner, repo, token);
+    const commitSha = await resolveCommitSha(owner, repo, repoMeta.defaultBranch, token);
+    index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
   } catch (err: unknown) {
+    const message = (err as Error).message || "Failed to index repository";
+    const code = message.includes("REPO_NOT_FOUND")
+      ? "REPO_NOT_FOUND"
+      : message.includes("REPO_PRIVATE_UNSUPPORTED")
+        ? "REPO_PRIVATE_UNSUPPORTED"
+        : message.includes("GITHUB_RATE_LIMITED") || message.includes("rate limit")
+          ? "GITHUB_RATE_LIMITED"
+          : "INDEX_FAILED";
     yield {
       type: "error",
-      code: "INDEX_FAILED",
-      message: (err as Error).message,
+      code,
+      message,
     };
     return;
   }
@@ -256,10 +268,10 @@ export async function* runChatPipeline(
         type: "overview",
         data: {
           summary: overviewAi.summary,
-          stars: 0,
-          forks: 0,
+          stars: repoMeta?.stars ?? 0,
+          forks: repoMeta?.forks ?? 0,
           language,
-          defaultBranch: "main",
+          defaultBranch: repoMeta?.defaultBranch ?? "main",
           keyAreas: overviewAi.keyAreas.map((k) => ({
             path: k.path,
             description: k.description,
