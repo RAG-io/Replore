@@ -349,7 +349,61 @@ async function main() {
         ? "0 test-only packages in graph nodes"
         : `found test package nodes: ${testPkgNodes.map((n) => n.id).join(", ")}`
     );
+
+    // Edge weights count distinct (fromPath, toPath) file pairs. For an edge
+    // aggregated across packages that is the same as distinct importing files.
+    const { buildResolverContext, resolveImport } = await import("../src/core/analysis/import-resolver");
+    const workspaceDirs = Object.entries(index.workspacePackages || {}).sort(
+      (a, b) => b[1].length - a[1].length
+    );
+    const nodeForPath = (filePath: string): string => {
+      for (const [name, dir] of workspaceDirs) {
+        if (filePath === dir || filePath.startsWith(dir + "/")) return name;
+      }
+      return "(other)";
+    };
+    const resolverPathSet = new Set(index.tree.map((e) => e.path));
+    const resolverCtx = buildResolverContext(
+      resolverPathSet,
+      index.workspacePackages || {},
+      index.metaFiles || {}
+    );
+    const devtoolsImporters = new Set<string>();
+    for (const file of index.parsedFiles) {
+      if (isTestPath(file.path) || nodeForPath(file.path) !== "react-devtools-shared") continue;
+      for (const rawImport of file.imports) {
+        const resolved = resolveImport(file.path, rawImport, file.language, resolverCtx);
+        if (
+          resolved.kind === "internal" &&
+          resolved.toPath &&
+          nodeForPath(resolved.toPath) === "react"
+        ) {
+          devtoolsImporters.add(file.path);
+          break;
+        }
+      }
+    }
+    const devtoolsToReact = edges.find(
+      (e) => e.from === "react-devtools-shared" && e.to === "react"
+    );
+    const devtoolsWeight = devtoolsToReact?.weight ?? 0;
+    record(
+      "React: react-devtools-shared -> react weight equals distinct importing files",
+      devtoolsWeight === devtoolsImporters.size,
+      `weight = ${devtoolsWeight}, distinct importing files = ${devtoolsImporters.size}`
+    );
   }
+
+  // Build-output imports are intentionally unresolved: ./cjs/*.production.js
+  // does not exist in the source tree.
+  const productionBundleUnresolved = index.parsedFiles.reduce((count, file) => {
+    return (
+      count +
+      file.imports.filter((spec) => {
+        return /^\.\/cjs\/.*\.production\.js$/.test(spec);
+      }).length
+    );
+  }, 0);
 
   const allPassed = checks.every((c) => c.passed);
 
@@ -385,6 +439,7 @@ async function main() {
             edgeCount: edges.length,
             totalResolvedEdges,
             unresolvedCount,
+            productionBundleUnresolved,
             pythonRelativeStats,
             top15UnresolvedPrefixes: top15Prefixes,
             nodes: nodes.map((n) => n.id),
@@ -425,6 +480,11 @@ async function main() {
     console.log(`  Cross-node edges          : ${edges.length}`);
     console.log(`  Total resolved file edges : ${totalResolvedEdges}`);
     console.log(`  Unresolved imports count  : ${unresolvedCount}`);
+    if (productionBundleUnresolved > 0) {
+      console.log(
+        `  Build-output imports      : ${productionBundleUnresolved} (./cjs/*.production.js left unresolved by design)`
+      );
+    }
 
     if (pythonRelativeStats || index.parsedFiles.some((f) => f.language === "Python")) {
       const relResolved = pythonRelativeStats?.resolved ?? 0;

@@ -92,18 +92,20 @@ async function main() {
     { name: "diagram", path: "/facebook/react/diagram" },
   ];
 
-  const artifactDir = "/home/rag-io/.gemini/antigravity/brain/361ec6b7-44a7-4c12-8c3d-2c3b90dccc3e";
+  const artifactDir =
+    process.argv[2] || process.env.REPLORE_SCREENSHOT_ARTIFACT_DIR || "";
+  if (artifactDir) fs.mkdirSync(artifactDir, { recursive: true });
 
   for (const r of routes) {
     // 1440px desktop
     const file1440 = `docs/screenshots/${r.name}_1440.png`;
     await takeScreenshot(`http://localhost:3000${r.path}`, 1440, 900, false, file1440);
-    fs.copyFileSync(file1440, path.join(artifactDir, `${r.name}_1440.png`));
+    if (artifactDir) fs.copyFileSync(file1440, path.join(artifactDir, `${r.name}_1440.png`));
 
     // 390px mobile
     const file390 = `docs/screenshots/${r.name}_390.png`;
     await takeScreenshot(`http://localhost:3000${r.path}`, 390, 844, true, file390);
-    fs.copyFileSync(file390, path.join(artifactDir, `${r.name}_390.png`));
+    if (artifactDir) fs.copyFileSync(file390, path.join(artifactDir, `${r.name}_390.png`));
   }
 
   console.log("All screenshots captured successfully!");

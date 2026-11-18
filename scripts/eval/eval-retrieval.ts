@@ -1,4 +1,13 @@
 #!/usr/bin/env tsx
+/**
+ * Retrieval evaluation (deterministic candidate generation + selection).
+ *
+ * Usage:
+ *   pnpm tsx scripts/eval/eval-retrieval.ts [--benchmark] [--questions=path]
+ *
+ * Defaults to the hand-written regression set in eval/questions.json.
+ * --benchmark evaluates eval/benchmark.json (merged-PR derived questions).
+ */
 import fs from "node:fs";
 import path from "node:path";
 import type { RepoIndex } from "../../src/core/indexer/index-repo";
@@ -25,6 +34,7 @@ interface EvalQuestion {
   expectedFiles: string[];
   intent: string;
   isUnanswerable?: boolean;
+  provenance?: { issue?: number; pullRequest?: number; note?: string };
 }
 
 interface QuestionRetrievalResult {
@@ -36,22 +46,46 @@ interface QuestionRetrievalResult {
   recalled: boolean;
   reciprocalRank: number;
   latencyMs: number;
+  provenance?: { issue?: number; pullRequest?: number; note?: string };
+}
+
+function parseArgs(args: string[]) {
+  const options = {
+    benchmark: false,
+    questionsPath: undefined as string | undefined,
+  };
+  for (const arg of args) {
+    if (arg === "--benchmark") options.benchmark = true;
+    else if (arg.startsWith("--questions=")) options.questionsPath = arg.slice("--questions=".length);
+  }
+  return options;
 }
 
 async function main() {
   loadLocalEnv();
+  const options = parseArgs(process.argv.slice(2));
   const { getOrBuildRepoIndex } = await import("../../src/core/indexer/index-repo");
   const { generateCandidates } = await import("../../src/core/chat/candidates");
   const { selectFilesForQuery } = await import("../../src/core/chat/select-files");
 
-  const questionsPath = path.resolve(process.cwd(), "eval/questions.json");
+  const questionsPath = path.resolve(
+    process.cwd(),
+    options.questionsPath || (options.benchmark ? "eval/benchmark.json" : "eval/questions.json")
+  );
   if (!fs.existsSync(questionsPath)) {
     console.error(`Error: questions file not found at ${questionsPath}`);
     process.exit(1);
   }
 
-  const questions: EvalQuestion[] = JSON.parse(fs.readFileSync(questionsPath, "utf-8"));
-  console.log(`\n=== Running Retrieval Evaluation (${questions.length} questions) ===`);
+  const raw = JSON.parse(fs.readFileSync(questionsPath, "utf-8")) as
+    | { setName?: string; questions: EvalQuestion[] }
+    | EvalQuestion[];
+  const questions = Array.isArray(raw) ? raw : raw.questions;
+  const setName = Array.isArray(raw)
+    ? "hand-written regression set"
+    : raw.setName || "hand-written regression set";
+
+  console.log(`\n=== Running Retrieval Evaluation · ${setName} (${questions.length} questions) ===`);
 
   const indexCache = new Map<string, RepoIndex>();
 
@@ -70,9 +104,7 @@ async function main() {
   let answerableCount = 0;
 
   for (const q of questions) {
-    if (q.isUnanswerable) {
-      continue;
-    }
+    if (q.isUnanswerable) continue;
 
     answerableCount++;
     const index = await getIndex(q.repo);
@@ -102,14 +134,17 @@ async function main() {
       repo: q.repo,
       question: q.question,
       expectedFiles: q.expectedFiles,
-      selectedFiles: selection.files.slice(0, 5),
+      selectedFiles: selection.files.slice(0, 25),
       recalled,
       reciprocalRank,
       latencyMs,
+      provenance: q.provenance,
     });
 
     const mark = recalled ? "✓ PASS" : "✗ MISS";
-    console.log(`[${mark}] ${q.id} (rank: ${firstRank > 0 ? firstRank : "none"}, ${latencyMs}ms): ${q.question.slice(0, 60)}...`);
+    console.log(
+      `[${mark}] ${q.id} (rank: ${firstRank > 0 ? firstRank : "none"}, ${latencyMs}ms): ${q.question.slice(0, 60)}...`
+    );
   }
 
   const recallAt25 = answerableCount > 0 ? (totalRecalled / answerableCount) * 100 : 0;
@@ -117,19 +152,23 @@ async function main() {
   const meanLatency =
     results.length > 0 ? results.reduce((acc, r) => acc + r.latencyMs, 0) / results.length : 0;
 
-  console.log(`\n=== Retrieval Evaluation Summary ===`);
+  console.log(`\n=== Retrieval Evaluation Summary · ${setName} ===`);
   console.log(`Answerable Questions: ${answerableCount}`);
   console.log(`Recall@25:            ${recallAt25.toFixed(1)}% (${totalRecalled}/${answerableCount})`);
   console.log(`Mean Reciprocal Rank: ${meanMRR.toFixed(3)}`);
   console.log(`Average Latency:      ${meanLatency.toFixed(1)} ms`);
   console.log(`====================================\n`);
 
-  const outPath = path.resolve(process.cwd(), "eval/results/retrieval.json");
+  const outPath = path.resolve(
+    process.cwd(),
+    options.benchmark ? "eval/results/retrieval-benchmark.json" : "eval/results/retrieval.json"
+  );
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(
     outPath,
     JSON.stringify(
       {
+        setName,
         metrics: {
           totalQuestions: answerableCount,
           recalledCount: totalRecalled,

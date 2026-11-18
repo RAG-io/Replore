@@ -1,0 +1,141 @@
+{
+  "setName": "merged-PR benchmark",
+  "questions": [
+    {
+      "id": "zod-pr-6760",
+      "repo": "colinhacks/zod",
+      "question": "fix(v4): skip a record key that converts to __proto__ at the write",
+      "expectedFiles": [
+        "packages/zod/src/v3/helpers/parseUtil.ts",
+        "packages/zod/src/v4/core/compile.ts",
+        "packages/zod/src/v4/core/schemas.ts"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 6760,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "zod-pr-6762",
+      "repo": "colinhacks/zod",
+      "question": "fix(v4): hand an intersection's rejection back to the runtime in compiled code",
+      "expectedFiles": [
+        "packages/zod/src/v4/core/compile.ts"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 6762,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "zod-pr-6761",
+      "repo": "colinhacks/zod",
+      "question": "fix(v4): resolve the whole JSON Pointer in a fromJSONSchema $ref",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/from-json-schema.ts"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 6761,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "zod-pr-6759",
+      "repo": "colinhacks/zod",
+      "question": "fix(v4): list null in nullable enums in openapi-3.0 output",
+      "expectedFiles": [
+        "packages/zod/src/v4/core/json-schema-processors.ts",
+        "packages/zod/src/v4/core/to-json-schema.ts"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 6759,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "requests-pr-6667",
+      "repo": "psf/requests",
+      "question": "Avoid reloading root certificates to improve concurrent performance",
+      "expectedFiles": [
+        "src/requests/adapters.py"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 6667,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "requests-pr-6767",
+      "repo": "psf/requests",
+      "question": "Revert caching a default SSLContext",
+      "expectedFiles": [
+        "src/requests/adapters.py"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 6767,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "requests-pr-6963",
+      "repo": "psf/requests",
+      "question": "fix CVE 2024 47081: manual url parsing leads to netloc credentials leak",
+      "expectedFiles": [
+        "src/requests/utils.py"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 6963,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "ky-pr-874",
+      "repo": "sindresorhus/ky",
+      "question": "Improve `Retry-After` handling",
+      "expectedFiles": [
+        "source/core/Ky.ts",
+        "source/core/retry-timing.ts",
+        "source/errors/HTTPError.ts"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 874,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "ky-pr-757",
+      "repo": "sindresorhus/ky",
+      "question": "Fix `dispatcher` option being ignored",
+      "expectedFiles": [
+        "source/core/constants.ts",
+        "source/types/request.ts"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 757,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    },
+    {
+      "id": "ky-pr-883",
+      "repo": "sindresorhus/ky",
+      "question": "Preserve caller stack for schema validation errors",
+      "expectedFiles": [
+        "source/core/Ky.ts"
+      ],
+      "intent": "code_logic",
+      "provenance": {
+        "pullRequest": 883,
+        "note": "Merged PR title used as the question; expected files are PR-changed files still present at HEAD."
+      }
+    }
+  ]
+}

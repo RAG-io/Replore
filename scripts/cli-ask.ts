@@ -97,6 +97,7 @@ async function main() {
 
   const startTime = Date.now();
   let firstDeltaTime: number | null = null;
+  const stageTimings: Array<{ stage: string; ms: number; detail?: Record<string, unknown> }> = [];
 
   let citationsTotal = 0;
   let citationsValid = 0;
@@ -106,10 +107,18 @@ async function main() {
   let modelUsed = "unknown";
   let hasPrintedAnswerHeader = false;
 
+  const pipelineReq = {
+    ...req,
+    onStageTiming: (stage: string, ms: number, detail?: Record<string, unknown>) => {
+      stageTimings.push({ stage, ms, detail });
+    },
+  };
+
   try {
-    for await (const event of runChatPipeline(req)) {
+    for await (const event of runChatPipeline(pipelineReq)) {
       if (event.type === "status") {
-        console.log(`[stage:${event.stage}] ${event.detail || ""}`);
+        const prefix = event.stage === "verifying" ? "\n" : "";
+        console.log(`${prefix}[stage:${event.stage}] ${event.detail || ""}`);
       } else if (event.type === "files") {
         filesLoadedCount = event.files.length;
         console.log(`[files] Selected ${filesLoadedCount} files:`);
@@ -156,6 +165,19 @@ async function main() {
 
   const totalTime = Date.now() - startTime;
   const ttft = firstDeltaTime ? firstDeltaTime - startTime : null;
+
+  if (stageTimings.length > 0) {
+    console.log(`\n=== Stage Timings ===`);
+    for (const timing of stageTimings) {
+      const detail = timing.detail
+        ? " " +
+          Object.entries(timing.detail)
+            .map(([key, value]) => `${key}=${String(value)}`)
+            .join(" ")
+        : "";
+      console.log(`${timing.stage.padEnd(22)} ${String(timing.ms).padStart(6)} ms${detail}`);
+    }
+  }
 
   console.log(`\n=== Execution Summary ===`);
   console.log(`Total Latency:        ${totalTime} ms`);

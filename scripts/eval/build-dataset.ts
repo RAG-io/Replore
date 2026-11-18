@@ -19,9 +19,16 @@ async function main() {
   }
 
   const rawData = fs.readFileSync(questionsPath, "utf-8");
-  const questions: EvalQuestion[] = JSON.parse(rawData);
+  const parsed = JSON.parse(rawData) as
+    | { setName?: string; questions: EvalQuestion[] }
+    | EvalQuestion[];
+  const questions: EvalQuestion[] = Array.isArray(parsed) ? parsed : parsed.questions;
+  const setName = Array.isArray(parsed)
+    ? "hand-written regression set"
+    : parsed.setName || "hand-written regression set";
 
   console.log(`\n=== Eval Dataset Builder ===`);
+  console.log(`Set: ${setName}`);
   console.log(`Loaded ${questions.length} questions from ${questionsPath}`);
 
   // Breakdown by repository
@@ -65,6 +72,7 @@ async function main() {
     outPath,
     JSON.stringify(
       {
+        setName,
         totalQuestions: questions.length,
         unanswerableCount,
         repoCounts,

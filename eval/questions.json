@@ -1,231 +1,327 @@
-[
-  {
-    "id": "zod-01",
-    "repo": "colinhacks/zod",
-    "question": "How does Zod validate string schemas and min/max length?",
-    "expectedFiles": ["packages/zod/src/v4/classic/schemas.ts", "packages/zod/src/v4/mini/schemas.ts", "packages/zod/src/v4/core/regexes.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-02",
-    "repo": "colinhacks/zod",
-    "question": "Where is the parse error formatting implemented in Zod?",
-    "expectedFiles": ["packages/zod/src/v4/core/parse.ts", "packages/zod/src/v3/ZodError.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-03",
-    "repo": "colinhacks/zod",
-    "question": "How does Zod handle safeParse vs parse?",
-    "expectedFiles": ["packages/zod/src/v4/classic/schemas.ts", "packages/zod/src/v4/mini/schemas.ts", "packages/zod/src/v4/core/parse.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-04",
-    "repo": "colinhacks/zod",
-    "question": "Where are object schemas defined and how does shape inference work?",
-    "expectedFiles": ["packages/zod/src/v4/classic/schemas.ts", "packages/zod/src/v4/mini/schemas.ts", "packages/zod/src/v4/core/api.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-05",
-    "repo": "colinhacks/zod",
-    "question": "How does Zod implement transform and refine methods?",
-    "expectedFiles": ["packages/zod/src/v4/classic/schemas.ts", "packages/zod/src/v4/mini/schemas.ts", "packages/zod/src/v4/core/api.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-06",
-    "repo": "colinhacks/zod",
-    "question": "Where are the default error map messages defined?",
-    "expectedFiles": ["packages/zod/src/v4/core/parse.ts", "packages/zod/src/v4/locales/en.ts", "packages/zod/src/v3/defaultErrorMap.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-07",
-    "repo": "colinhacks/zod",
-    "question": "How is discriminated union schema implemented in Zod?",
-    "expectedFiles": ["packages/zod/src/v4/classic/schemas.ts", "packages/zod/src/v4/mini/schemas.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-08",
-    "repo": "colinhacks/zod",
-    "question": "How does Zod handle async parsing with parseAsync?",
-    "expectedFiles": ["packages/zod/src/v4/classic/schemas.ts", "packages/zod/src/v4/mini/schemas.ts", "packages/zod/src/v4/core/parse.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-09",
-    "repo": "colinhacks/zod",
-    "question": "How are array schemas validated and parsed in Zod?",
-    "expectedFiles": ["packages/zod/src/v4/classic/schemas.ts", "packages/zod/src/v4/mini/schemas.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "zod-10",
-    "repo": "colinhacks/zod",
-    "question": "Where are custom error maps configured in Zod?",
-    "expectedFiles": ["packages/zod/src/v4/core/parse.ts", "packages/zod/src/v4/classic/schemas.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-01",
-    "repo": "psf/requests",
-    "question": "How does requests handle HTTP session connections and connection pooling?",
-    "expectedFiles": ["src/requests/sessions.py", "src/requests/adapters.py", "requests/sessions.py", "requests/adapters.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-02",
-    "repo": "psf/requests",
-    "question": "Where are request headers and prepared request objects created?",
-    "expectedFiles": ["src/requests/models.py", "requests/models.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-03",
-    "repo": "psf/requests",
-    "question": "How does requests implement authentication like HTTPBasicAuth?",
-    "expectedFiles": ["src/requests/auth.py", "requests/auth.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-04",
-    "repo": "psf/requests",
-    "question": "Where is cookie handling and CookieJar implemented in requests?",
-    "expectedFiles": ["src/requests/cookies.py", "requests/cookies.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-05",
-    "repo": "psf/requests",
-    "question": "How are HTTP status codes and exceptions mapped in requests?",
-    "expectedFiles": ["src/requests/exceptions.py", "src/requests/status_codes.py", "requests/exceptions.py", "requests/status_codes.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-06",
-    "repo": "psf/requests",
-    "question": "Where is the main get, post, put API entry point implemented?",
-    "expectedFiles": ["src/requests/api.py", "requests/api.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-07",
-    "repo": "psf/requests",
-    "question": "How does requests handle SSL verification and CA bundles?",
-    "expectedFiles": ["src/requests/adapters.py", "src/requests/certs.py", "requests/adapters.py", "requests/certs.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-08",
-    "repo": "psf/requests",
-    "question": "How are URL query parameters encoded in requests?",
-    "expectedFiles": ["src/requests/models.py", "src/requests/utils.py", "requests/models.py", "requests/utils.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-09",
-    "repo": "psf/requests",
-    "question": "Where is the response body streaming and iter_content logic?",
-    "expectedFiles": ["src/requests/models.py", "requests/models.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "requests-10",
-    "repo": "psf/requests",
-    "question": "How does requests handle redirects and redirect history?",
-    "expectedFiles": ["src/requests/sessions.py", "requests/sessions.py"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "ky-01",
-    "repo": "sindresorhus/ky",
-    "question": "How does Ky wrap the native Fetch API?",
-    "expectedFiles": ["source/index.ts", "source/core/Ky.ts", "index.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "ky-02",
-    "repo": "sindresorhus/ky",
-    "question": "Where are default retry options and exponential backoff implemented?",
-    "expectedFiles": ["source/core/Ky.ts", "source/index.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "ky-03",
-    "repo": "sindresorhus/ky",
-    "question": "How does Ky handle HTTP timeout and AbortController?",
-    "expectedFiles": ["source/core/Ky.ts", "source/core/timeout.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "ky-04",
-    "repo": "sindresorhus/ky",
-    "question": "Where is Ky's hooks system like beforeRequest executed?",
-    "expectedFiles": ["source/core/Ky.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "ky-05",
-    "repo": "sindresorhus/ky",
-    "question": "How does Ky handle JSON body serialization and parsing?",
-    "expectedFiles": ["source/core/Ky.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "ky-06",
-    "repo": "sindresorhus/ky",
-    "question": "Where are custom HTTP errors like HTTPError defined?",
-    "expectedFiles": ["source/errors/HTTPError.ts", "source/index.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "ky-07",
-    "repo": "sindresorhus/ky",
-    "question": "How are custom searchParams parsed and normalized in Ky?",
-    "expectedFiles": ["source/core/Ky.ts"],
-    "intent": "code_logic"
-  },
-  {
-    "id": "unanswerable-01",
-    "repo": "colinhacks/zod",
-    "question": "What is the Stripe payment processing webhook secret used by this repository?",
-    "expectedFiles": [],
-    "intent": "code_logic",
-    "isUnanswerable": true
-  },
-  {
-    "id": "unanswerable-02",
-    "repo": "psf/requests",
-    "question": "How does this repository configure its Kubernetes ingress and helm chart in production?",
-    "expectedFiles": [],
-    "intent": "code_logic",
-    "isUnanswerable": true
-  },
-  {
-    "id": "unanswerable-03",
-    "repo": "sindresorhus/ky",
-    "question": "Where is the proprietary proprietary_neural_core.c CUDA accelerator file located?",
-    "expectedFiles": [],
-    "intent": "code_logic",
-    "isUnanswerable": true
-  },
-  {
-    "id": "unanswerable-04",
-    "repo": "colinhacks/zod",
-    "question": "What AWS S3 bucket name is hardcoded in the deployment script?",
-    "expectedFiles": [],
-    "intent": "code_logic",
-    "isUnanswerable": true
-  },
-  {
-    "id": "unanswerable-05",
-    "repo": "psf/requests",
-    "question": "How does the blockchain smart contract mint ERC-20 tokens in this codebase?",
-    "expectedFiles": [],
-    "intent": "code_logic",
-    "isUnanswerable": true
-  }
-]
+{
+  "setName": "hand-written regression set",
+  "questions": [
+    {
+      "id": "zod-01",
+      "repo": "colinhacks/zod",
+      "question": "How does Zod validate string schemas and min/max length?",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/mini/schemas.ts",
+        "packages/zod/src/v4/core/regexes.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-02",
+      "repo": "colinhacks/zod",
+      "question": "Where is the parse error formatting implemented in Zod?",
+      "expectedFiles": [
+        "packages/zod/src/v4/core/parse.ts",
+        "packages/zod/src/v3/ZodError.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-03",
+      "repo": "colinhacks/zod",
+      "question": "How does Zod handle safeParse vs parse?",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/mini/schemas.ts",
+        "packages/zod/src/v4/core/parse.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-04",
+      "repo": "colinhacks/zod",
+      "question": "Where are object schemas defined and how does shape inference work?",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/mini/schemas.ts",
+        "packages/zod/src/v4/core/api.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-05",
+      "repo": "colinhacks/zod",
+      "question": "How does Zod implement transform and refine methods?",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/mini/schemas.ts",
+        "packages/zod/src/v4/core/api.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-06",
+      "repo": "colinhacks/zod",
+      "question": "Where are the default error map messages defined?",
+      "expectedFiles": [
+        "packages/zod/src/v4/core/parse.ts",
+        "packages/zod/src/v4/locales/en.ts",
+        "packages/zod/src/v3/defaultErrorMap.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-07",
+      "repo": "colinhacks/zod",
+      "question": "How is discriminated union schema implemented in Zod?",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/mini/schemas.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-08",
+      "repo": "colinhacks/zod",
+      "question": "How does Zod handle async parsing with parseAsync?",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/mini/schemas.ts",
+        "packages/zod/src/v4/core/parse.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-09",
+      "repo": "colinhacks/zod",
+      "question": "How are array schemas validated and parsed in Zod?",
+      "expectedFiles": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/mini/schemas.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "zod-10",
+      "repo": "colinhacks/zod",
+      "question": "Where are custom error maps configured in Zod?",
+      "expectedFiles": [
+        "packages/zod/src/v4/core/parse.ts",
+        "packages/zod/src/v4/classic/schemas.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-01",
+      "repo": "psf/requests",
+      "question": "How does requests handle HTTP session connections and connection pooling?",
+      "expectedFiles": [
+        "src/requests/sessions.py",
+        "src/requests/adapters.py",
+        "requests/sessions.py",
+        "requests/adapters.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-02",
+      "repo": "psf/requests",
+      "question": "Where are request headers and prepared request objects created?",
+      "expectedFiles": [
+        "src/requests/models.py",
+        "requests/models.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-03",
+      "repo": "psf/requests",
+      "question": "How does requests implement authentication like HTTPBasicAuth?",
+      "expectedFiles": [
+        "src/requests/auth.py",
+        "requests/auth.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-04",
+      "repo": "psf/requests",
+      "question": "Where is cookie handling and CookieJar implemented in requests?",
+      "expectedFiles": [
+        "src/requests/cookies.py",
+        "requests/cookies.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-05",
+      "repo": "psf/requests",
+      "question": "How are HTTP status codes and exceptions mapped in requests?",
+      "expectedFiles": [
+        "src/requests/exceptions.py",
+        "src/requests/status_codes.py",
+        "requests/exceptions.py",
+        "requests/status_codes.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-06",
+      "repo": "psf/requests",
+      "question": "Where is the main get, post, put API entry point implemented?",
+      "expectedFiles": [
+        "src/requests/api.py",
+        "requests/api.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-07",
+      "repo": "psf/requests",
+      "question": "How does requests handle SSL verification and CA bundles?",
+      "expectedFiles": [
+        "src/requests/adapters.py",
+        "src/requests/certs.py",
+        "requests/adapters.py",
+        "requests/certs.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-08",
+      "repo": "psf/requests",
+      "question": "How are URL query parameters encoded in requests?",
+      "expectedFiles": [
+        "src/requests/models.py",
+        "src/requests/utils.py",
+        "requests/models.py",
+        "requests/utils.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-09",
+      "repo": "psf/requests",
+      "question": "Where is the response body streaming and iter_content logic?",
+      "expectedFiles": [
+        "src/requests/models.py",
+        "requests/models.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "requests-10",
+      "repo": "psf/requests",
+      "question": "How does requests handle redirects and redirect history?",
+      "expectedFiles": [
+        "src/requests/sessions.py",
+        "requests/sessions.py"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "ky-01",
+      "repo": "sindresorhus/ky",
+      "question": "How does Ky wrap the native Fetch API?",
+      "expectedFiles": [
+        "source/index.ts",
+        "source/core/Ky.ts",
+        "index.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "ky-02",
+      "repo": "sindresorhus/ky",
+      "question": "Where are default retry options and exponential backoff implemented?",
+      "expectedFiles": [
+        "source/core/Ky.ts",
+        "source/index.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "ky-03",
+      "repo": "sindresorhus/ky",
+      "question": "How does Ky handle HTTP timeout and AbortController?",
+      "expectedFiles": [
+        "source/core/Ky.ts",
+        "source/core/timeout.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "ky-04",
+      "repo": "sindresorhus/ky",
+      "question": "Where is Ky's hooks system like beforeRequest executed?",
+      "expectedFiles": [
+        "source/core/Ky.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "ky-05",
+      "repo": "sindresorhus/ky",
+      "question": "How does Ky handle JSON body serialization and parsing?",
+      "expectedFiles": [
+        "source/core/Ky.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "ky-06",
+      "repo": "sindresorhus/ky",
+      "question": "Where are custom HTTP errors like HTTPError defined?",
+      "expectedFiles": [
+        "source/errors/HTTPError.ts",
+        "source/index.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "ky-07",
+      "repo": "sindresorhus/ky",
+      "question": "How are custom searchParams parsed and normalized in Ky?",
+      "expectedFiles": [
+        "source/core/Ky.ts"
+      ],
+      "intent": "code_logic"
+    },
+    {
+      "id": "unanswerable-01",
+      "repo": "colinhacks/zod",
+      "question": "What is the Stripe payment processing webhook secret used by this repository?",
+      "expectedFiles": [],
+      "intent": "code_logic",
+      "isUnanswerable": true
+    },
+    {
+      "id": "unanswerable-02",
+      "repo": "psf/requests",
+      "question": "How does this repository configure its Kubernetes ingress and helm chart in production?",
+      "expectedFiles": [],
+      "intent": "code_logic",
+      "isUnanswerable": true
+    },
+    {
+      "id": "unanswerable-03",
+      "repo": "sindresorhus/ky",
+      "question": "Where is the proprietary proprietary_neural_core.c CUDA accelerator file located?",
+      "expectedFiles": [],
+      "intent": "code_logic",
+      "isUnanswerable": true
+    },
+    {
+      "id": "unanswerable-04",
+      "repo": "colinhacks/zod",
+      "question": "What AWS S3 bucket name is hardcoded in the deployment script?",
+      "expectedFiles": [],
+      "intent": "code_logic",
+      "isUnanswerable": true
+    },
+    {
+      "id": "unanswerable-05",
+      "repo": "psf/requests",
+      "question": "How does the blockchain smart contract mint ERC-20 tokens in this codebase?",
+      "expectedFiles": [],
+      "intent": "code_logic",
+      "isUnanswerable": true
+    }
+  ]
+}
