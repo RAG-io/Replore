@@ -14,7 +14,14 @@ import {
   AlertTriangle,
   Layers,
 } from "lucide-react";
-import type { RepoAnalysisResult, ArchitectureGraphNode, ArchitectureGraphEdge } from "@/core/analysis/types";
+import type { ArchitectureGraphNode, ArchitectureGraphEdge } from "@/core/analysis/types";
+
+interface DiagramPayload {
+  graph?: {
+    nodes?: ArchitectureGraphNode[];
+    edges?: ArchitectureGraphEdge[];
+  };
+}
 
 // ─────────────────────────────────────────────────────
 // Pure JS Force Simulation (deterministic, no d3)
@@ -147,7 +154,7 @@ function computeForceLayout(
 
 export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
   const router = useRouter();
-  const [analysis, setAnalysis] = useState<RepoAnalysisResult | null>(null);
+  const [analysis, setAnalysis] = useState<DiagramPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -178,7 +185,7 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/analysis`);
+        const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/graph`);
         const data = await res.json();
         if (ignore) return;
         if (!res.ok) throw new Error(data.error?.message || "Failed to load dependency graph");

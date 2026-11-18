@@ -4,14 +4,13 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["web-tree-sitter", "tree-sitter-wasms"],
   devIndicators: false,
   /**
-   * WASM output tracing (Phase 4, spec §15.2).
+   * WASM output tracing.
    *
-   * web-tree-sitter and tree-sitter-wasms use dynamic fs.readFileSync/fs.existsSync
-   * paths that Next's file-tracing heuristic cannot follow statically.  We tell it
-   * explicitly which files to include in the serverless bundle so that every route
-   * that calls parseSourceFile() (open, digest, …) finds the .wasm files at runtime.
+   * web-tree-sitter and tree-sitter-wasms resolve their grammar files through
+   * dynamic fs.readFileSync/fs.existsSync paths, which file tracing cannot follow
+   * statically. These globs include the grammar binaries in every route that
+   * parses source files, covering both hoisted and pnpm symlinked locations.
    *
-   * The glob matches pnpm's hoisted AND non-hoisted (sylink-resolved) locations.
    * After `pnpm build`, verify with:
    *   cat .next/server/app/api/repos/\[owner\]/\[repo\]/open/route.js.nft.json | jq '.files|map(select(test("wasm")))'
    */
