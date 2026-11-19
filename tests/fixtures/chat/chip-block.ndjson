@@ -1,0 +1,5 @@
+{"type":"status","stage":"reading","detail":"Resolving where to start reading..."}
+{"type":"block","block":{"type":"start_reading","data":{"items":[{"path":"src/index.ts","kind":"entry","reason":"Application entry point"},{"path":"src/core.ts","kind":"core","reason":"Shared logic"}]}}}
+{"type":"meta","messageId":"msg_chip","cached":false,"provider":"deterministic","model":"none","commitSha":"abcdef123456"}
+{"type":"quota","quota":{"questions":{"used":3,"limit":15,"remaining":12},"resetAt":"2026-11-19T00:00:00.000Z"}}
+{"type":"done"}

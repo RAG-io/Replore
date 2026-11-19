@@ -1,0 +1,10 @@
+{"type":"status","stage":"indexing","detail":"Preparing repository index..."}
+{"type":"files","files":[{"path":"src/index.ts","lines":42}],"mode":"full"}
+{"type":"status","stage":"selecting","detail":"Selecting relevant files..."}
+{"type":"status","stage":"reading","detail":"Reading files...","progress":{"done":1,"total":1}}
+{"type":"delta","text":"The entry point is [[src/index.ts:1-5]].\n\n"}
+{"type":"delta","text":"It exports the `main` function."}
+{"type":"citations","items":[{"path":"src/index.ts","start":1,"end":5,"valid":true,"permalink":"https://github.com/acme/project/blob/abcdef123456/src/index.ts#L1-L5"}]}
+{"type":"meta","messageId":"msg_full","cached":false,"provider":"gemini","model":"gemini-2.5-flash","commitSha":"abcdef123456"}
+{"type":"quota","quota":{"questions":{"used":1,"limit":15,"remaining":14},"resetAt":"2026-11-19T00:00:00.000Z"}}
+{"type":"done"}

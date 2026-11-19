@@ -1,30 +1,31 @@
 "use client";
 
-import { Block } from "@/core/chat/events";
+import type { Block, CitationItem } from "@/core/chat/events";
 
-export interface Citation {
-  path: string;
-  start: number;
-  end: number;
-  valid: boolean;
-  permalink: string;
-}
+export const MAX_STORED_MESSAGES = 20;
 
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  blocks?: Block[];
   stage?: string;
   filesUsed?: { path: string; lines: number }[];
-  citations?: Citation[];
-  block?: Block;
-  structuredOverview?: {
-    summary: string;
-    language?: string;
-    stars?: number;
-    forks?: number;
-    defaultBranch?: string;
+  citations?: CitationItem[];
+  meta?: {
+    messageId: string;
+    cached: boolean;
+    provider: string;
+    model: string;
+    commitSha: string;
+    suggestDiagram?: boolean;
   };
+  question?: string;
+  requestAction?: "overview" | "explain_file" | "start_reading" | "how_to_run";
+  pinnedFiles?: string[];
+  createdAt: number;
+  status?: "streaming" | "done" | "stopped" | "error";
+  error?: { code: string; message: string; friendlyMessage?: string };
 }
 
 export interface ChatSession {
@@ -50,9 +51,17 @@ export function loadChatSessions(): ChatSession[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return (parsed as ChatSession[])
+      .filter((session) => session && typeof session.id === "string")
+      .map((session) => ({
+        ...session,
+        messages: Array.isArray(session.messages)
+          ? session.messages.slice(-MAX_STORED_MESSAGES)
+          : [],
+      }))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   } catch {
     return [];
   }
@@ -60,37 +69,44 @@ export function loadChatSessions(): ChatSession[] {
 
 export function getChatSession(id: string): ChatSession | null {
   if (!id) return null;
-  const sessions = loadChatSessions();
-  return sessions.find((s) => s.id === id) || null;
+  return loadChatSessions().find((session) => session.id === id) ?? null;
+}
+
+export function getLatestSessionForRepo(repo: string): ChatSession | null {
+  return loadChatSessions().find((session) => session.repo === repo) ?? null;
 }
 
 export function saveChatSession(session: ChatSession): void {
   if (typeof window === "undefined") return;
   try {
     const sessions = loadChatSessions();
-    const existingIndex = sessions.findIndex((s) => s.id === session.id);
+    const trimmedMessages = session.messages.slice(-MAX_STORED_MESSAGES);
+    const next: ChatSession = {
+      ...session,
+      messages: trimmedMessages,
+      updatedAt: Date.now(),
+    };
+    const existingIndex = sessions.findIndex((item) => item.id === session.id);
     if (existingIndex >= 0) {
-      sessions[existingIndex] = { ...session, updatedAt: Date.now() };
+      sessions[existingIndex] = next;
     } else {
-      sessions.unshift({ ...session, updatedAt: Date.now() });
+      sessions.unshift(next);
     }
-    // Keep max 30 sessions in storage
-    const trimmed = sessions.slice(0, 30);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 30)));
     notifyChange();
-  } catch (err) {
-    console.error("Failed to save chat session", err);
+  } catch {
+    // Local storage can be unavailable; chat still works for this session.
   }
 }
 
 export function deleteChatSession(id: string): void {
   if (typeof window === "undefined") return;
   try {
-    const sessions = loadChatSessions().filter((s) => s.id !== id);
+    const sessions = loadChatSessions().filter((session) => session.id !== id);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
     notifyChange();
-  } catch (err) {
-    console.error("Failed to delete chat session", err);
+  } catch {
+    // ignore
   }
 }
 
@@ -104,14 +120,18 @@ export function clearAllSessions(): void {
   }
 }
 
-export function createNewSession(initialTitle: string, repo: string, messages: ChatMessage[] = []): ChatSession {
+export function createNewSession(
+  initialTitle: string,
+  repo: string,
+  messages: ChatMessage[] = []
+): ChatSession {
   const session: ChatSession = {
     id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     title: initialTitle.trim().slice(0, 50) || "New Chat",
     repo,
     createdAt: Date.now(),
     updatedAt: Date.now(),
-    messages,
+    messages: messages.slice(-MAX_STORED_MESSAGES),
   };
   saveChatSession(session);
   return session;

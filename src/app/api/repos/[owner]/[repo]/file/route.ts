@@ -9,9 +9,16 @@ import { fileBlobCache } from "@/core/db/schema";
 import { eq } from "drizzle-orm";
 import { getGitHubByokToken } from "@/core/github/byok";
 import { GitHubBusyError, GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "@/core/github/budget";
+import { detectLanguageName } from "@/core/indexer/languages";
+import { env } from "@/core/config/env";
+import { isBinaryFilePath, looksBinaryContent } from "@/lib/display-safety";
+import { highlightToLines } from "@/lib/highlight";
+import { githubPermalink } from "@/lib/citation-tokens";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const maxFileBytes = env.MAX_FILE_KB * 1024;
 
 export async function GET(
   req: NextRequest,
@@ -36,22 +43,58 @@ export async function GET(
     const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
     const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
 
-    // 1. Check if in metaFiles first (README.md, package.json, etc.)
-    if (index.metaFiles[filePath]) {
-      const content = index.metaFiles[filePath];
+    const treeEntry = index.tree.find((entry) => entry.path === filePath);
+    const parsed = index.fileMap.get(filePath);
+    const language = parsed?.language ?? detectLanguageName(filePath) ?? null;
+    const permalink = githubPermalink(owner, repo, commitSha, filePath);
+    const shared = {
+      path: filePath,
+      commitSha,
+      defaultBranch: meta.defaultBranch,
+      permalink,
+      symbols: parsed?.symbols || [],
+      language,
+      binary: false,
+      tooLarge: false,
+    };
+
+    if (isBinaryFilePath(filePath)) {
+      return NextResponse.json({
+        ...shared,
+        content: null,
+        lines: 0,
+        size: treeEntry?.size ?? 0,
+        binary: true,
+        highlightedLines: null,
+      });
+    }
+
+    if (treeEntry && treeEntry.size > maxFileBytes) {
+      return NextResponse.json({
+        ...shared,
+        content: null,
+        lines: 0,
+        size: treeEntry.size,
+        tooLarge: true,
+        highlightedLines: null,
+      });
+    }
+
+    // Meta files are already in memory and do not need a blob fetch.
+    if (index.metaFiles[filePath] !== undefined) {
+      const content = index.metaFiles[filePath]!;
+      const highlightedLines = await highlightToLines(content, language);
       const res = NextResponse.json({
-        path: filePath,
+        ...shared,
         content,
         lines: content.split("\n").length,
         size: Buffer.byteLength(content, "utf-8"),
-        symbols: index.fileMap.get(filePath)?.symbols || [],
+        highlightedLines,
       });
       if (actor.cookieToSet) res.headers.set("Set-Cookie", actor.cookieToSet);
       return res;
     }
 
-    // 2. Look up blobSha from index.tree
-    const treeEntry = index.tree.find((entry) => entry.path === filePath);
     if (!treeEntry) {
       return NextResponse.json(
         { error: { code: "FILE_NOT_FOUND", message: `File ${filePath} not found in repository tree` } },
@@ -107,15 +150,25 @@ export async function GET(
       }
     }
 
-    const parsed = index.fileMap.get(filePath);
+    if (looksBinaryContent(content)) {
+      return NextResponse.json({
+        ...shared,
+        content: null,
+        lines: 0,
+        size: treeEntry.size,
+        binary: true,
+        highlightedLines: null,
+      });
+    }
+
+    const highlightedLines = await highlightToLines(content, language);
 
     const res = NextResponse.json({
-      path: filePath,
+      ...shared,
       content,
       lines: content.split("\n").length,
       size: treeEntry.size,
-      symbols: parsed?.symbols || [],
-      language: parsed?.language,
+      highlightedLines,
     });
 
     if (actor.cookieToSet) {

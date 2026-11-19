@@ -19,7 +19,7 @@ describe("extractAndValidateCitations", () => {
     expect(citations).toHaveLength(1);
     expect(citations[0]!.valid).toBe(false);
     expect(citations[0]!.permalink).toBe("");
-    expect(sanitizedText).toContain("src/foo.ts:25-10 (could not verify citation)");
+    expect(sanitizedText).toContain("src/foo.ts:25-10 (couldn't verify)");
   });
 
   // 2. Out of bounds → invalid
@@ -30,7 +30,7 @@ describe("extractAndValidateCitations", () => {
     const { citations, sanitizedText } = run("See [[src/small.ts:1-999]].", files);
     expect(citations).toHaveLength(1);
     expect(citations[0]!.valid).toBe(false);
-    expect(sanitizedText).toContain("(could not verify citation)");
+    expect(sanitizedText).toContain("(couldn't verify)");
   });
 
   // 3. Path not loaded → invalid
@@ -41,7 +41,7 @@ describe("extractAndValidateCitations", () => {
     const { citations, sanitizedText } = run("See [[src/missing.ts:1-5]].", files);
     expect(citations).toHaveLength(1);
     expect(citations[0]!.valid).toBe(false);
-    expect(sanitizedText).toContain("src/missing.ts:1-5 (could not verify citation)");
+    expect(sanitizedText).toContain("src/missing.ts:1-5 (couldn't verify)");
   });
 
   // 4. OUTLINE_ONLY file, citation within symbol range → valid
@@ -83,7 +83,7 @@ describe("extractAndValidateCitations", () => {
     const { citations, sanitizedText } = run("See [[src/big.ts:60-80]].", files);
     expect(citations).toHaveLength(1);
     expect(citations[0]!.valid).toBe(false);
-    expect(sanitizedText).toContain("src/big.ts:60-80 (could not verify citation)");
+    expect(sanitizedText).toContain("src/big.ts:60-80 (couldn't verify)");
   });
 
   // 6. Duplicate citations deduplicated → appears once
@@ -167,14 +167,14 @@ Real citation [[src/index.ts:1-5]].
     expect(citations[0]!.path).toBe("src/unknown.ts");
   });
 
-  // 12. sanitizedText replaces invalid citations with plain text + "(could not verify citation)"
-  it("sanitizedText replaces invalid citations with plain text + (could not verify citation)", () => {
+  // 12. sanitizedText replaces invalid citations with plain text + "(couldn't verify)"
+  it("sanitizedText replaces invalid citations with plain text + (couldn't verify)", () => {
     const files = new Map<string, LoadedFileInfo>([
       ["src/index.ts", { lineCount: 50 }],
     ]);
     // Out-of-bounds, so invalid
     const { sanitizedText } = run("Bad ref [[src/index.ts:100-200]] here.", files);
     expect(sanitizedText).not.toContain("[[src/index.ts:100-200]]");
-    expect(sanitizedText).toContain("src/index.ts:100-200 (could not verify citation)");
+    expect(sanitizedText).toContain("src/index.ts:100-200 (couldn't verify)");
   });
 });

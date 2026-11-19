@@ -103,7 +103,17 @@ export function friendlyErrorMessage(
       return "The AI service is temporarily unavailable. Deterministic repository facts still work.";
     case "LLM_INVALID_OUTPUT":
       return "The AI returned an answer we could not verify. Please ask again.";
+    case "BURST_LIMIT_EXCEEDED":
+      return "You are sending questions faster than the free tier allows. Wait a few seconds and try again.";
+    case "LLM_TIMEOUT":
+      return "The answer took too long to finish. Please try again.";
+    case "LLM_ERROR":
+    case "LLM_STREAM_ERROR":
+      return "The AI service stopped before finishing the answer. Please try again.";
+    case "CLIENT_ABORTED":
+      return "The answer was stopped.";
     case "INTERNAL":
+    case "INTERNAL_ERROR":
       return "Something went wrong on our side. Please try again.";
     default:
       return "Something went wrong. Please try again.";

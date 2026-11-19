@@ -1,0 +1,5 @@
+{"type":"files","files":[{"path":"src/cache.ts","lines":18}],"mode":"full"}
+{"type":"citations","items":[{"path":"src/cache.ts","start":3,"end":8,"valid":true,"permalink":"https://github.com/acme/project/blob/abcdef123456/src/cache.ts#L3-L8"}]}
+{"type":"meta","messageId":"msg_cached","cached":true,"provider":"cache","model":"cache","commitSha":"abcdef123456"}
+{"type":"quota","quota":{"questions":{"used":2,"limit":15,"remaining":13},"resetAt":"2026-11-19T00:00:00.000Z"}}
+{"type":"done"}

@@ -32,7 +32,7 @@ const CITATION_REGEX = /\[\[([a-zA-Z0-9_.\-\\/]+):L?(\d+)(?:\s*(?:-|–|—)\s*L
  * - Accept and normalize L prefix, single line, en-dash/space variants.
  * - Valid only if path was loaded and 1 <= start <= end <= lineCount.
  * - If file is OUTLINE_ONLY, valid only if range is within known symbol ranges.
- * - Invalid citations are replaced with plain text + "(could not verify citation)".
+ * - Invalid citations are replaced with plain text + "(couldn't verify)".
  * - Deduplicates items by path and range.
  */
 export function extractAndValidateCitations(
@@ -124,7 +124,7 @@ export function extractAndValidateCitations(
       invalidReplacements.push({
         index: matchIndex,
         length: raw.length,
-        replacement: `${path}:${start === end ? start : `${start}-${end}`} (could not verify citation)`,
+        replacement: `${path}:${start === end ? start : `${start}-${end}`} (couldn't verify)`,
       });
     }
   }
