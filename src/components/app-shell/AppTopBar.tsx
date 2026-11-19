@@ -28,6 +28,8 @@ import {
   Network,
 } from "lucide-react";
 import { GithubIcon } from "@/components/brand/GithubIcon";
+import { CommandPalette } from "@/components/app-shell/CommandPalette";
+import { useOptionalRepoSession } from "@/components/repo/RepoSessionProvider";
 
 interface QuotaData {
   repos: { used: number; limit: number; remaining: number };
@@ -55,11 +57,13 @@ export function AppTopBar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const repoSession = useOptionalRepoSession();
 
   // Modals and popovers
   const [showSwitchModal, setShowSwitchModal] = useState(false);
   const [showQuotaPopover, setShowQuotaPopover] = useState(false);
   const [showHistoryPopover, setShowHistoryPopover] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Data states
   const [quota, setQuota] = useState<QuotaData | null>(null);
@@ -320,6 +324,20 @@ export function AppTopBar({
 
           {/* Right: Usage Meter + Share + GitHub + History + Settings */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              title="Search repository and actions"
+              aria-label="Open command palette"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-pill)] bg-[var(--bg-elevated)] border border-[var(--border)] text-xs text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)] transition-all cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-[var(--primary)]" />
+              <span className="hidden lg:inline">Search</span>
+              <kbd className="hidden lg:inline rounded border border-[var(--border)] px-1 font-mono text-[10px] text-[var(--text-subtle)]">
+                ⌘K
+              </kbd>
+            </button>
+
             {/* Usage meter pill */}
             <div className="relative" ref={quotaRef}>
               <button
@@ -640,6 +658,14 @@ export function AppTopBar({
           </div>
         </div>
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        owner={owner}
+        repo={repo}
+        commitSha={repoSession?.commitSha}
+      />
     </>
   );
 }

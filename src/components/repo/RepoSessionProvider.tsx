@@ -33,6 +33,11 @@ export function useRepoSession(): RepoSessionState {
   return ctx;
 }
 
+/** Returns null outside a repository layout instead of throwing. */
+export function useOptionalRepoSession(): RepoSessionState | null {
+  return useContext(RepoSessionContext);
+}
+
 interface OpenStatusEvent {
   type: "status";
   stage: "resolving" | "fetching_tree" | "downloading" | "parsing" | "saving";

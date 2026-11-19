@@ -1,130 +1,187 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { repoPath } from "@/lib/repo-params";
+import { toast } from "sonner";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeSanitize from "rehype-sanitize";
 import {
-  Folder,
-  FileCode2,
-  ChevronRight,
-  ChevronDown,
-  Copy,
+  AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Copy,
   ExternalLink,
+  Eye,
+  FileCode2,
+  Folder,
+  Link2,
+  List,
+  Loader2,
   MessageSquare,
   Search,
-  RotateCw,
-  AlertTriangle,
+  Share2,
 } from "lucide-react";
 
-interface FileNode {
+import { repoPath } from "@/lib/repo-params";
+import { formatLineRange, parseFileDeepLink, type LineRange } from "@/lib/file-links";
+import { githubPermalink } from "@/lib/citation-tokens";
+import type { LoadedFile } from "@/lib/file-types";
+import { useRepoSession } from "@/components/repo/RepoSessionProvider";
+import { CodeViewer } from "./CodeViewer";
+
+interface TreeNode {
   name: string;
   path: string;
   type: "file" | "dir";
-  children?: FileNode[];
+  children?: TreeNode[];
   size?: number;
 }
 
-interface LoadedFile {
-  path: string;
-  content: string;
-  lines: number;
-  size: number;
-  symbols?: { name: string; kind: string; startLine: number; endLine: number }[];
-  language?: string;
+const MAX_CHILDREN = 500;
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function FilesView({ owner, repo }: { owner: string; repo: string }) {
-  const searchParams = useSearchParams();
-  const initialPath = searchParams.get("path") || "";
-  const initialLines = searchParams.get("lines") || "";
+function isMarkdown(path: string): boolean {
+  const extension = path.split(".").pop()?.toLowerCase();
+  return extension === "md" || extension === "mdx" || extension === "markdown";
+}
 
-  const [tree, setTree] = useState<FileNode[]>([]);
-  const [loadingTree, setLoadingTree] = useState(true);
-  const [treeError, setTreeError] = useState<string | null>(null);
+type TreeRow =
+  | { kind: "node"; node: TreeNode; depth: number }
+  | { kind: "more"; parent: string; depth: number; hidden: number };
 
-  const [selectedPath, setSelectedPath] = useState<string | null>(initialPath || null);
-  const [highlightLines, setHighlightLines] = useState<string>(initialLines);
-  const [fileData, setFileData] = useState<LoadedFile | null>(null);
-  const [loadingFile, setLoadingFile] = useState(false);
-  const [fileError, setFileError] = useState<string | null>(null);
+function subtreeMatches(node: TreeNode, query: string): boolean {
+  if (node.path.toLowerCase().includes(query)) return true;
+  if (!node.children) return false;
+  return node.children.some((child) => subtreeMatches(child, query));
+}
 
-  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
-  const [filterText, setFilterText] = useState("");
-  const [copied, setCopied] = useState(false);
+function flattenVisible(
+  nodes: TreeNode[],
+  expanded: Record<string, boolean>,
+  filter: string,
+  showAll: Record<string, boolean>
+): TreeRow[] {
+  const query = filter.trim().toLowerCase();
+  const rows: TreeRow[] = [];
 
-  // Parse lines range e.g. "10-25" -> { start: 10, end: 25 }
-  const parsedLineRange = useMemo(() => {
-    if (!highlightLines) return null;
-    const parts = highlightLines.split("-").map((p) => parseInt(p.trim(), 10));
-    if (parts.length === 2 && !isNaN(parts[0]!) && !isNaN(parts[1]!)) {
-      return { start: Math.min(parts[0]!, parts[1]!), end: Math.max(parts[0]!, parts[1]!) };
-    }
-    if (parts.length === 1 && !isNaN(parts[0]!)) {
-      return { start: parts[0]!, end: parts[0]! };
-    }
-    return null;
-  }, [highlightLines]);
+  const walk = (list: TreeNode[], depth: number, parent: string) => {
+    const matched = query ? list.filter((node) => subtreeMatches(node, query)) : list;
+    const visibleList =
+      query || showAll[parent] ? matched : matched.slice(0, MAX_CHILDREN);
 
-  // Load Tree
-  useEffect(() => {
-    let ignore = false;
-
-    async function loadTree() {
-      setLoadingTree(true);
-      setTreeError(null);
-      try {
-        const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`);
-        const data = await res.json();
-        if (ignore) return;
-        if (!res.ok) throw new Error(data.error?.message || "Failed to load directory tree");
-        setTree(data.tree || []);
-
-        // Auto expand root folders
-        const exp: Record<string, boolean> = {};
-        for (const node of data.tree || []) {
-          if (node.type === "dir") exp[node.path] = true;
-        }
-        setExpandedFolders(exp);
-      } catch (err) {
-        if (!ignore) {
-          setTreeError((err as Error).message || "Failed to load directory tree");
-        }
-      } finally {
-        if (!ignore) {
-          setLoadingTree(false);
+    for (const node of visibleList) {
+      rows.push({ kind: "node", node, depth });
+      if (node.type === "dir" && node.children && node.children.length > 0) {
+        if (query || expanded[node.path] === true) {
+          walk(node.children, depth + 1, node.path);
         }
       }
     }
 
-    loadTree();
+    const hidden = matched.length - visibleList.length;
+    if (hidden > 0) {
+      rows.push({ kind: "more", parent, depth, hidden });
+    }
+  };
+
+  walk(nodes, 0, "");
+  return rows;
+}
+
+export function FilesView({ owner, repo }: { owner: string; repo: string }) {
+  const searchParams = useSearchParams();
+  const session = useRepoSession();
+  const deepPath = searchParams.get("path") ?? "";
+  const deepLines = searchParams.get("lines") ?? "";
+
+  const [tree, setTree] = useState<TreeNode[]>([]);
+  const [loadingTree, setLoadingTree] = useState(true);
+  const [treeError, setTreeError] = useState<string | null>(null);
+
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [range, setRange] = useState<LineRange | null>(null);
+  const [file, setFile] = useState<LoadedFile | null>(null);
+  const [loadingFile, setLoadingFile] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [outlineOpen, setOutlineOpen] = useState(true);
+  const [preview, setPreview] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const treeRef = useRef<HTMLDivElement>(null);
+  const appliedDeepLink = useRef("");
+
+  useEffect(() => {
+    let ignore = false;
+    queueMicrotask(() => {
+      if (ignore) return;
+      setLoadingTree(true);
+      setTreeError(null);
+    });
+
+    fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`)
+      .then(async (response) => {
+        const payload = (await response.json()) as {
+          tree?: TreeNode[];
+          error?: { message?: string };
+        };
+        if (!response.ok) throw new Error(payload.error?.message ?? "The file tree could not be loaded.");
+        if (ignore) return;
+        setTree(payload.tree ?? []);
+      })
+      .catch((err: unknown) => {
+        if (!ignore) setTreeError((err as Error).message);
+      })
+      .finally(() => {
+        if (!ignore) setLoadingTree(false);
+      });
+
     return () => {
       ignore = true;
     };
   }, [owner, repo]);
 
-  // Load File Content
   const loadFile = useCallback(
-    async (filePath: string) => {
-      setSelectedPath(filePath);
+    async (path: string, nextRange: LineRange | null) => {
+      setSelectedPath(path);
+      setRange(nextRange);
       setLoadingFile(true);
       setFileError(null);
+      setFile(null);
+      setPreview(false);
 
       try {
-        const res = await fetch(
-          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file?path=${encodeURIComponent(filePath)}`
+        const response = await fetch(
+          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file?path=${encodeURIComponent(path)}`
         );
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error?.message || "Failed to load file content");
-        setFileData(data);
-
-        // Update URL query params without navigation
+        const payload = (await response.json()) as LoadedFile & {
+          error?: { message?: string };
+        };
+        if (!response.ok) throw new Error(payload.error?.message ?? "The file could not be loaded.");
+        setFile(payload);
+        setPreview(isMarkdown(path));
         if (typeof window !== "undefined") {
-          window.history.replaceState(null, "", repoPath(owner, repo, "files", { path: filePath }));
+          window.history.replaceState(
+            null,
+            "",
+            repoPath(owner, repo, "files", { path, lines: formatLineRange(nextRange) })
+          );
         }
-      } catch (err) {
-        setFileError((err as Error).message || "Failed to load file");
+      } catch (err: unknown) {
+        setFileError((err as Error).message);
       } finally {
         setLoadingFile(false);
       }
@@ -132,93 +189,169 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
     [owner, repo]
   );
 
-  // Load initialPath on mount if provided
+  // Apply a deep link once per distinct path/lines pair.
   useEffect(() => {
-    if (initialPath) {
-      let ignore = false;
-      queueMicrotask(() => {
-        if (!ignore) {
-          loadFile(initialPath);
-        }
-      });
-      return () => {
-        ignore = true;
-      };
-    }
-  }, [initialPath, loadFile]);
+    const link = parseFileDeepLink({ path: deepPath, lines: deepLines });
+    if (!link.path) return;
+    const key = `${link.path}|${formatLineRange(link.range) ?? ""}`;
+    if (appliedDeepLink.current === key) return;
+    appliedDeepLink.current = key;
+    void loadFile(link.path, link.range);
+  }, [deepPath, deepLines, loadFile]);
 
-  const toggleFolder = (folderPath: string) => {
-    setExpandedFolders((prev) => ({
-      ...prev,
-      [folderPath]: !prev[folderPath],
-    }));
-  };
-
-  const copyPath = () => {
+  // Expand the ancestors of a deep-linked file so the tree shows it.
+  useEffect(() => {
     if (!selectedPath) return;
-    navigator.clipboard.writeText(selectedPath);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const parts = selectedPath.split("/");
+    if (parts.length < 2) return;
+    queueMicrotask(() => {
+      setExpanded((current) => {
+        const next = { ...current };
+        let prefix = "";
+        for (const part of parts.slice(0, -1)) {
+          prefix = prefix ? `${prefix}/${part}` : part;
+          next[prefix] = true;
+        }
+        return next;
+      });
+    });
+  }, [selectedPath]);
+
+  const visible = useMemo(
+    () => flattenVisible(tree, expanded, filter, showAll),
+    [tree, expanded, filter, showAll]
+  );
+
+  useEffect(() => {
+    const row = visible[activeIndex];
+    if (!row || row.kind !== "node") return;
+    const element = treeRef.current?.querySelector<HTMLElement>(
+      `[data-tree-path="${CSS.escape(row.node.path)}"]`
+    );
+    element?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, visible]);
+
+  const toggleFolder = (path: string) => {
+    setExpanded((current) => ({ ...current, [path]: !current[path] }));
   };
 
-  // Render tree node recursively
-  const renderNode = (node: FileNode, depth = 0) => {
-    if (filterText && !node.path.toLowerCase().includes(filterText.toLowerCase())) {
-      if (node.type === "file") return null;
-      // If dir, only hide if none of its children match
-      const hasMatch = (n: FileNode): boolean =>
-        n.path.toLowerCase().includes(filterText.toLowerCase()) ||
-        Boolean(n.children?.some(hasMatch));
-      if (!hasMatch(node)) return null;
+  const applyRange = (next: LineRange | null) => {
+    setRange(next);
+    if (selectedPath && typeof window !== "undefined") {
+      window.history.replaceState(
+        null,
+        "",
+        repoPath(owner, repo, "files", { path: selectedPath, lines: formatLineRange(next) })
+      );
     }
+  };
+
+  const copy = async (value: string, key: string, message: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(key);
+      window.setTimeout(() => setCopied(null), 1600);
+      toast.success(message);
+    } catch {
+      toast.error("Nothing was copied.");
+    }
+  };
+
+  const onTreeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (visible.length === 0) return;
+    const row = visible[activeIndex];
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((index) => Math.min(index + 1, visible.length - 1));
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+      return;
+    }
+    if (!row) return;
+
+    if (row.kind === "more") {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        setShowAll((current) => ({ ...current, [row.parent]: true }));
+      }
+      return;
+    }
+
+    if (event.key === "ArrowRight" && row.node.type === "dir") {
+      event.preventDefault();
+      setExpanded((current) => ({ ...current, [row.node.path]: true }));
+      return;
+    }
+    if (event.key === "ArrowLeft" && row.node.type === "dir") {
+      event.preventDefault();
+      setExpanded((current) => ({ ...current, [row.node.path]: false }));
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (row.node.type === "dir") toggleFolder(row.node.path);
+      else void loadFile(row.node.path, null);
+    }
+  };
+
+  const renderNode = (node: TreeNode, depth: number): React.ReactNode => {
+    const isExpanded = filter.trim() ? true : expanded[node.path] === true;
+    const activeRow = visible[activeIndex];
+    const isActive = activeRow?.kind === "node" && activeRow.node.path === node.path;
 
     if (node.type === "dir") {
-      const isExpanded = expandedFolders[node.path] ?? false;
       return (
-        <div key={node.path}>
-          <button
-            type="button"
-            onClick={() => toggleFolder(node.path)}
-            style={{ paddingLeft: `${depth * 14 + 10}px` }}
-            className="w-full flex items-center gap-1.5 py-1 px-2 hover:bg-[var(--bg-hover)] text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors text-left"
-          >
-            {isExpanded ? (
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[var(--text-subtle)]" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[var(--text-subtle)]" />
-            )}
-            <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--primary)]" />
-            <span className="font-mono truncate">{node.name}</span>
-          </button>
-          {isExpanded && node.children && (
-            <div>{node.children.map((child) => renderNode(child, depth + 1))}</div>
+        <button
+          key={node.path}
+          type="button"
+          data-tree-path={node.path}
+          onClick={() => toggleFolder(node.path)}
+          style={{ paddingLeft: `${depth * 14 + 10}px` }}
+          className={`flex w-full items-center gap-1.5 px-2 py-1 text-left text-xs transition-colors ${
+            isActive
+              ? "bg-[var(--bg-hover)] text-[var(--text)]"
+              : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+          }`}
+        >
+          {isExpanded ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" />
           )}
-        </div>
+          <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+          <span className="truncate font-mono">{node.name}</span>
+        </button>
       );
     }
 
-    const isSelected = selectedPath === node.path;
+    const selected = selectedPath === node.path;
     return (
       <button
         key={node.path}
         type="button"
+        data-tree-path={node.path}
         onClick={() => {
-          setHighlightLines("");
-          loadFile(node.path);
+          void loadFile(node.path, null);
         }}
         style={{ paddingLeft: `${depth * 14 + 24}px` }}
-        className={`w-full flex items-center justify-between py-1 px-2 text-xs font-mono transition-colors text-left ${
-          isSelected
-            ? "bg-[var(--primary-soft)] text-[var(--primary-hover)] font-medium"
-            : "text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-hover)]"
+        className={`flex w-full items-center justify-between gap-2 px-2 py-1 text-left font-mono text-xs transition-colors ${
+          selected
+            ? "bg-[var(--primary-soft)] font-medium text-[#9bbcff]"
+            : isActive
+              ? "bg-[var(--bg-hover)] text-[var(--text)]"
+              : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
         }`}
       >
-        <div className="flex items-center gap-1.5 truncate">
-          <FileCode2 className="w-3.5 h-3.5 shrink-0 opacity-70" />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <FileCode2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
           <span className="truncate">{node.name}</span>
-        </div>
+        </span>
         {node.size !== undefined && (
-          <span className="text-[10px] text-[var(--text-subtle)] shrink-0 ml-2">
+          <span className="ml-2 shrink-0 text-[10px] text-[var(--text-subtle)]">
             {node.size > 1024 ? `${Math.round(node.size / 1024)}k` : `${node.size}b`}
           </span>
         )}
@@ -226,150 +359,327 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
     );
   };
 
-  const fileLines = useMemo(() => {
-    const content = fileData?.content;
-    if (!content) return [];
-    return content.split("\n");
-  }, [fileData]);
+  const currentRange = range;
+  const sha = file?.commitSha ?? session.commitSha;
+  const permalink = selectedPath ? githubPermalink(owner, repo, sha, selectedPath, currentRange?.start, currentRange?.end) : null;
+  const githubUrl = permalink ?? (sha && selectedPath ? `https://github.com/${owner}/${repo}/blob/${sha}/${selectedPath}` : null);
+  const pageUrl =
+    typeof window !== "undefined"
+      ? window.location.href
+      : repoPath(owner, repo, "files", { path: selectedPath ?? undefined, lines: formatLineRange(currentRange) });
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-6 h-[calc(100vh-64px)] flex flex-col">
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-6 min-h-0">
-        {/* Left Pane: Tree & Search (4 cols) */}
-        <div className="md:col-span-4 flex flex-col p-4 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] min-h-0">
-          <div className="relative mb-3">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[var(--text-subtle)]" />
+    <div className="mx-auto flex h-[calc(100dvh-108px)] w-full max-w-[1280px] flex-col px-4 py-4 md:h-[calc(100dvh-64px)] sm:px-6">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-12">
+        <section className="flex min-h-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-3 md:col-span-4">
+          <div className="relative mb-2">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-subtle)]" />
             <input
-              type="text"
-              value={filterText}
-              onChange={(e) => setFilterText(e.target.value)}
-              placeholder="Filter files..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-[var(--radius-pill)] bg-[var(--bg-input)] border border-[var(--border)] focus:border-[var(--primary)] text-xs text-[var(--text)] placeholder-[var(--text-subtle)] outline-none font-mono"
+              type="search"
+              value={filter}
+              onChange={(event) => {
+                setFilter(event.target.value);
+                setActiveIndex(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  treeRef.current?.focus();
+                  setActiveIndex(0);
+                }
+                if (event.key === "Escape") {
+                  setFilter("");
+                  setActiveIndex(0);
+                }
+              }}
+              placeholder="Filter files…"
+              className="w-full rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 font-mono text-xs text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
             />
           </div>
 
-          <div className="flex-1 overflow-y-auto pr-1 space-y-0.5">
+          <div
+            ref={treeRef}
+            tabIndex={0}
+            role="tree"
+            aria-label="Repository files"
+            onKeyDown={onTreeKeyDown}
+            className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1 outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
+          >
             {loadingTree ? (
-              <div className="flex items-center justify-center h-40 text-xs font-mono text-[var(--text-subtle)] gap-2">
-                <RotateCw className="w-3.5 h-3.5 animate-spin text-[var(--primary)]" />
-                <span>Loading tree…</span>
+              <div className="flex h-40 items-center justify-center gap-2 font-mono text-xs text-[var(--text-subtle)]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--primary)]" />
+                Loading tree…
               </div>
             ) : treeError ? (
-              <div className="p-3 rounded-lg bg-[var(--danger)]/10 text-[var(--danger)] text-xs">
+              <div className="rounded-lg bg-[var(--danger)]/10 p-3 text-xs text-[var(--danger)]">
                 {treeError}
               </div>
-            ) : tree.length === 0 ? (
-              <div className="text-center py-8 text-xs text-[var(--text-subtle)] font-mono">
+            ) : visible.length === 0 ? (
+              <div className="py-8 text-center font-mono text-xs text-[var(--text-subtle)]">
                 No files found.
               </div>
             ) : (
-              tree.map((node) => renderNode(node))
+              visible.map((row) =>
+                row.kind === "node" ? (
+                  renderNode(row.node, row.depth)
+                ) : (
+                  <button
+                    key={`more:${row.parent || "root"}`}
+                    type="button"
+                    onClick={() => setShowAll((current) => ({ ...current, [row.parent]: true }))}
+                    style={{ paddingLeft: `${row.depth * 14 + 24}px` }}
+                    className="flex w-full items-center py-1 text-left font-mono text-[10px] text-[#9bbcff] hover:underline"
+                  >
+                    Show {row.hidden.toLocaleString()} more
+                  </button>
+                )
+              )
             )}
           </div>
-        </div>
+          <p className="mt-2 hidden font-mono text-[9px] text-[var(--text-subtle)] md:block">
+            ↑ ↓ move · → expand · ← collapse · Enter open
+          </p>
+        </section>
 
-        {/* Right Pane: File Viewer (8 cols) */}
-        <div className="md:col-span-8 flex flex-col p-4 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] min-h-0">
+        <section className="flex min-h-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-3 md:col-span-8">
           {selectedPath ? (
-            <div className="flex flex-col h-full min-h-0">
-              {/* File Header Bar */}
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--border)] mb-3">
-                <div className="flex items-center gap-2 truncate">
-                  <FileCode2 className="w-4 h-4 text-[var(--primary)] shrink-0" />
-                  <span className="font-mono text-xs font-semibold text-[var(--text)] truncate">
-                    {selectedPath}
-                  </span>
-                  {fileData?.language && (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--text-subtle)]">
-                      {fileData.language}
-                    </span>
-                  )}
-                  {parsedLineRange && (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] text-[var(--primary-hover)] border border-[var(--primary)]/20">
-                      L{parsedLineRange.start}–{parsedLineRange.end}
-                    </span>
-                  )}
+            <div className="flex min-h-0 flex-1 flex-col">
+              <header className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <FileCode2 className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                    <Breadcrumb path={selectedPath} />
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-[var(--text-subtle)]">
+                    {file?.language && <span>{file.language}</span>}
+                    {file && <span>{formatBytes(file.size)}</span>}
+                    {file && file.lines > 0 && <span>{file.lines.toLocaleString()} lines</span>}
+                    {currentRange && (
+                      <span className="rounded-[var(--radius-pill)] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-2 py-0.5 text-[#9bbcff]">
+                        L{currentRange.start}–{currentRange.end}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={copyPath}
-                    className="p-1.5 rounded-[var(--radius-pill)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
-                    title="Copy file path"
-                  >
-                    {copied ? <Check className="w-3.5 h-3.5 text-[var(--success)]" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
+                <div className="flex flex-wrap items-center gap-1">
+                  {isMarkdown(selectedPath) && file?.content && (
+                    <div className="mr-1 flex overflow-hidden rounded-[var(--radius-pill)] border border-[var(--border)]">
+                      <button
+                        type="button"
+                        onClick={() => setPreview(true)}
+                        className={`flex items-center gap-1 px-2.5 py-1 text-[10px] ${
+                          preview ? "bg-[var(--primary-soft)] text-[#9bbcff]" : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        <Eye className="h-3 w-3" /> Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreview(false)}
+                        className={`flex items-center gap-1 px-2.5 py-1 text-[10px] ${
+                          !preview ? "bg-[var(--primary-soft)] text-[#9bbcff]" : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        <Code2 className="h-3 w-3" /> Source
+                      </button>
+                    </div>
+                  )}
 
-                  <a
-                    href={`https://github.com/${owner}/${repo}/blob/main/${selectedPath}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="p-1.5 rounded-[var(--radius-pill)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
-                    title="Open on GitHub"
+                  <IconButton
+                    label="Outline"
+                    active={outlineOpen}
+                    onClick={() => setOutlineOpen((current) => !current)}
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-
+                    <List className="h-3.5 w-3.5" />
+                  </IconButton>
+                  <IconButton
+                    label="Copy path"
+                    onClick={() => void copy(selectedPath, "path", "Path copied")}
+                  >
+                    {copied === "path" ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
+                  </IconButton>
+                  <IconButton
+                    label="Copy permalink"
+                    onClick={() => permalink && void copy(permalink, "permalink", "Permalink copied")}
+                  >
+                    {copied === "permalink" ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Link2 className="h-3.5 w-3.5" />}
+                  </IconButton>
+                  <IconButton
+                    label="Share"
+                    onClick={() => void copy(pageUrl, "share", "Link copied")}
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                  </IconButton>
+                  {githubUrl && (
+                    <a
+                      href={githubUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open on GitHub"
+                      title="Open on GitHub"
+                      className="rounded-[var(--radius-pill)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                   <Link
-                    href={repoPath(owner, repo, "chat")}
-                    className="btn-secondary-pill text-[11px] py-1 px-3 ml-1"
+                    href={repoPath(owner, repo, "chat", { pinned: selectedPath })}
+                    className="ml-1 inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--border)] px-2.5 py-1 text-[10px] text-[var(--text-muted)] hover:border-[var(--primary)] hover:text-[var(--text)]"
                   >
-                    <MessageSquare className="w-3 h-3 mr-1" />
-                    <span>Explain file</span>
+                    <MessageSquare className="h-3 w-3" />
+                    Explain
                   </Link>
                 </div>
-              </div>
+              </header>
 
-              {/* Code Content */}
-              <div className="flex-1 overflow-auto rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] font-mono text-xs">
-                {loadingFile ? (
-                  <div className="flex items-center justify-center h-full text-[var(--text-subtle)] gap-2">
-                    <RotateCw className="w-4 h-4 animate-spin text-[var(--primary)]" />
-                    <span>Loading file content…</span>
-                  </div>
-                ) : fileError ? (
-                  <div className="p-4 text-[var(--danger)] text-xs flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4" />
-                    <span>{fileError}</span>
-                  </div>
-                ) : (
-                  <table className="w-full border-collapse">
-                    <tbody>
-                      {fileLines.map((line, idx) => {
-                        const lineNum = idx + 1;
-                        const isHighlighted =
-                          parsedLineRange &&
-                          lineNum >= parsedLineRange.start &&
-                          lineNum <= parsedLineRange.end;
-
-                        return (
-                          <tr
-                            key={lineNum}
-                            className={isHighlighted ? "bg-[var(--primary-soft)]" : "hover:bg-[var(--bg-hover)]"}
+              <div className="mt-2 flex min-h-0 flex-1 gap-2">
+                <div className="min-w-0 flex-1 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-elevated)]">
+                  {loadingFile ? (
+                    <div className="flex h-full items-center justify-center gap-2 text-xs text-[var(--text-subtle)]">
+                      <Loader2 className="h-4 w-4 animate-spin text-[var(--primary)]" />
+                      Loading file…
+                    </div>
+                  ) : fileError ? (
+                    <div className="flex items-center gap-2 p-4 text-xs text-[var(--danger)]">
+                      <AlertTriangle className="h-4 w-4" />
+                      {fileError}
+                    </div>
+                  ) : file?.binary ? (
+                    <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-[var(--text-muted)]">
+                      <FileCode2 className="h-7 w-7 text-[var(--text-subtle)]" />
+                      <p>Binary file — view it on GitHub.</p>
+                      {githubUrl && (
+                        <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="text-[#9bbcff] hover:underline">
+                          Open on GitHub
+                        </a>
+                      )}
+                    </div>
+                  ) : file?.tooLarge ? (
+                    <div className="h-full overflow-y-auto p-4">
+                      <p className="text-xs text-[var(--text-muted)]">
+                        This file is larger than the viewer limit. The symbol outline is shown below.
+                      </p>
+                      <div className="mt-3 space-y-1">
+                        {file.symbols.length === 0 && (
+                          <p className="text-xs text-[var(--text-subtle)]">No symbols were detected.</p>
+                        )}
+                        {file.symbols.map((symbol, index) => (
+                          <button
+                            key={`${symbol.name}-${index}`}
+                            type="button"
+                            onClick={() => applyRange({ start: symbol.startLine, end: symbol.endLine })}
+                            className="flex w-full items-center justify-between rounded px-2 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
                           >
-                            <td className="w-12 py-0.5 pr-3 text-right select-none text-[var(--text-subtle)] opacity-50 border-r border-[var(--border)] text-[11px]">
-                              {lineNum}
-                            </td>
-                            <td className="py-0.5 pl-4 pr-2 whitespace-pre text-[var(--text)]">
-                              {line || " "}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                            <span className="truncate">{symbol.name}</span>
+                            <span className="shrink-0 text-[var(--text-subtle)]">L{symbol.startLine}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {githubUrl && (
+                        <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-block text-xs text-[#9bbcff] hover:underline">
+                          View the full file on GitHub
+                        </a>
+                      )}
+                    </div>
+                  ) : preview && file?.content ? (
+                    <div className="h-full overflow-y-auto p-6">
+                      <div className="prose-invert max-w-none text-sm text-[var(--text)]">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+                          {file.content}
+                        </ReactMarkdown>
+                      </div>
+                    </div>
+                  ) : file?.content ? (
+                    <CodeViewer
+                      content={file.content}
+                      highlightedLines={file.highlightedLines}
+                      range={currentRange}
+                      idPrefix="files"
+                      className="h-full"
+                    />
+                  ) : (
+                    <div className="p-4 text-xs text-[var(--text-muted)]">Nothing to display.</div>
+                  )}
+                </div>
+
+                {outlineOpen && file && (
+                  <aside className="hidden w-56 shrink-0 overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-elevated)] p-2 lg:block">
+                    <div className="px-1 pb-1 font-mono text-[9px] uppercase tracking-wider text-[var(--text-subtle)]">
+                      Outline
+                    </div>
+                    {file.symbols.length === 0 ? (
+                      <p className="px-1 py-2 text-[11px] text-[var(--text-subtle)]">No symbols detected.</p>
+                    ) : (
+                      <ul className="space-y-0.5">
+                        {file.symbols.map((symbol, index) => (
+                          <li key={`${symbol.name}-${index}`}>
+                            <button
+                              type="button"
+                              onClick={() => applyRange({ start: symbol.startLine, end: symbol.endLine })}
+                              className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left font-mono text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                            >
+                              <span className="truncate">{symbol.name}</span>
+                              <span className="shrink-0 text-[var(--text-subtle)]">{symbol.startLine}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </aside>
                 )}
               </div>
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center h-full text-center text-xs text-[var(--text-subtle)] space-y-2">
-              <FileCode2 className="w-8 h-8 opacity-40 text-[var(--primary)]" />
-              <p>Select a file from the tree to view its contents and symbols.</p>
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-[var(--text-subtle)]">
+              <FileCode2 className="h-8 w-8 text-[var(--primary)] opacity-40" />
+              <p>Select a file to view its contents and symbols.</p>
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
+  );
+}
+
+function Breadcrumb({ path }: { path: string }) {
+  const parts = path.split("/");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1 font-mono text-xs">
+      {parts.map((part, index) => (
+        <React.Fragment key={`${part}-${index}`}>
+          {index > 0 && <ChevronRight className="h-3 w-3 shrink-0 text-[var(--text-subtle)]" />}
+          <span className={index === parts.length - 1 ? "font-semibold text-[var(--text)]" : "text-[var(--text-muted)]"}>
+            {part}
+          </span>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+function IconButton({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`rounded-[var(--radius-pill)] p-1.5 transition-colors hover:bg-[var(--bg-hover)] ${
+        active ? "bg-[var(--primary-soft)] text-[#9bbcff]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
