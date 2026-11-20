@@ -1,0 +1,306 @@
+import { describe, expect, it } from "vitest";
+import { renderAsciiTree } from "../src/core/digest/ascii-tree";
+import { buildDigestPlan } from "../src/core/digest/select-files";
+import { renderDigest } from "../src/core/digest/render";
+import { estimateTokens, scoreFile, SCORE_WEIGHTS } from "../src/core/digest/score";
+
+describe("renderAsciiTree", () => {
+  const paths = [
+    "README.md",
+    "src/index.ts",
+    "src/core/a.ts",
+    "src/core/b.ts",
+    "src/zzz.ts",
+    "docs/guide.md",
+    "zzz.txt",
+  ];
+
+  it("puts directories first and sorts each group alphabetically", () => {
+    const tree = renderAsciiTree(paths, { depth: 4 });
+    const lines = tree.split("\n");
+    const docsIndex = lines.findIndex((line) => line.includes("docs/"));
+    const srcIndex = lines.findIndex((line) => line.includes("src/"));
+    expect(docsIndex).toBe(0);
+    expect(srcIndex).toBeGreaterThan(docsIndex);
+    expect(lines[lines.length - 2]).toContain("README.md");
+    expect(lines[lines.length - 1]).toContain("zzz.txt");
+    expect(tree).toContain("├── core/");
+    expect(tree).toContain("├── index.ts");
+  });
+
+  it("uses box-drawing connectors and trailing slashes for directories", () => {
+    const tree = renderAsciiTree(["src/a.ts", "src/b.ts"], { depth: 3 });
+    expect(tree).toBe(["└── src/", "    ├── a.ts", "    └── b.ts"].join("\n"));
+  });
+
+  it("expands only up to the requested depth", () => {
+    const tree = renderAsciiTree(["a/b/c/d/e.ts"], { depth: 2 });
+    expect(tree).toContain("└── a/");
+    expect(tree).toContain("    └── b/");
+    expect(tree).toContain("… 1 more file");
+    expect(tree).not.toContain("e.ts");
+  });
+
+  it("hides files when dirsOnly is set", () => {
+    const tree = renderAsciiTree(["src/a.ts", "README.md"], { dirsOnly: true });
+    expect(tree).toContain("src/");
+    expect(tree).not.toContain("README.md");
+    expect(tree).not.toContain("a.ts");
+  });
+
+  it("renders sizes when asked", () => {
+    const tree = renderAsciiTree([{ path: "src/a.ts", size: 2048 }], {
+      depth: 3,
+      showSizes: true,
+    });
+    expect(tree).toContain("a.ts (2.0 KB)");
+  });
+
+  it("collapses large directories and reports the remaining count", () => {
+    const many = Array.from({ length: 6 }, (_, index) => `src/f${index}.ts`);
+    const tree = renderAsciiTree(many, { depth: 3, collapseThreshold: 2 });
+    expect(tree).toContain("f0.ts");
+    expect(tree).toContain("f1.ts");
+    expect(tree).not.toContain("f5.ts");
+    expect(tree).toMatch(/… 4 more (files|entries)/);
+  });
+
+  it("truncates at maxLines with an omitted-entry notice", () => {
+    const many = Array.from({ length: 20 }, (_, index) => `f${index}.ts`);
+    const tree = renderAsciiTree(many, { maxLines: 5 });
+    const lines = tree.split("\n");
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toMatch(/^… 16 more entries$/);
+  });
+
+  it("applies default ignores and custom globs", () => {
+    const tree = renderAsciiTree(
+      ["node_modules/pkg/index.js", "src/keep.ts", "src/skip.test.ts", "docs/x.md"],
+      { ignore: ["**/*.test.ts", "docs/**"] }
+    );
+    expect(tree).not.toContain("node_modules");
+    expect(tree).not.toContain("skip.test.ts");
+    expect(tree).not.toContain("docs/");
+    expect(tree).toContain("keep.ts");
+  });
+
+  it("keeps unicode names and normalises duplicate paths", () => {
+    const tree = renderAsciiTree(["./café/naïve.txt", "café/naïve.txt", "日本/語.ts"], {
+      depth: 4,
+    });
+    expect(tree).toContain("café/");
+    expect(tree).toContain("naïve.txt");
+    expect(tree).toContain("日本/");
+    expect(tree).toContain("語.ts");
+    expect(tree.match(/naïve\.txt/g)).toHaveLength(1);
+  });
+
+  it("rejects traversal segments", () => {
+    const tree = renderAsciiTree(["../secret.ts", "ok.ts"]);
+    expect(tree).not.toContain("secret.ts");
+    expect(tree).toContain("ok.ts");
+  });
+});
+
+describe("buildDigestPlan filters", () => {
+  const tree = [
+    { path: "README.md", size: 100 },
+    { path: "package.json", size: 50 },
+    { path: "src/index.ts", size: 200 },
+    { path: "src/app.ts", size: 300 },
+    { path: "src/app.test.ts", size: 100 },
+    { path: "src/api.generated.ts", size: 120 },
+    { path: "src/huge.ts", size: 200 * 1024 },
+    { path: "node_modules/pkg/index.js", size: 60 },
+    { path: "docs/guide.md", size: 200 },
+    { path: "assets/logo.png", size: 900 },
+  ];
+
+  const baseOptions = {
+    mode: "budget" as const,
+    budgetTokens: 2000,
+    maxFileKB: 128,
+    excludeTests: true,
+    excludeGenerated: true,
+    includeTree: false,
+  };
+
+  it("drops ignored, test, generated, binary, and oversized files", () => {
+    const plan = buildDigestPlan({ tree, options: baseOptions });
+    const selected = plan.files.map((file) => file.path);
+    expect(selected).toEqual(
+      expect.arrayContaining(["README.md", "package.json", "src/index.ts", "src/app.ts", "docs/guide.md"])
+    );
+    expect(selected).not.toContain("src/app.test.ts");
+    expect(selected).not.toContain("src/api.generated.ts");
+    expect(selected).not.toContain("src/huge.ts");
+    expect(selected).not.toContain("node_modules/pkg/index.js");
+    expect(selected).not.toContain("assets/logo.png");
+
+    const reasons = new Map(plan.omitted.map((entry) => [entry.path, entry.reason]));
+    expect(reasons.get("src/app.test.ts")).toBe("test file");
+    expect(reasons.get("src/api.generated.ts")).toBe("generated file");
+    expect(reasons.get("src/huge.ts")).toBe("over size limit");
+  });
+
+  it("honours pathPrefix and include/exclude globs", () => {
+    const plan = buildDigestPlan({
+      tree,
+      options: {
+        ...baseOptions,
+        pathPrefix: "src",
+        include: ["src/**"],
+        exclude: ["**/index.ts"],
+      },
+    });
+    const selected = plan.files.map((file) => file.path);
+    expect(selected).toContain("src/app.ts");
+    expect(selected).not.toContain("src/index.ts");
+    expect(selected).not.toContain("README.md");
+  });
+
+  it("always keeps the README and root manifests in budget mode", () => {
+    const plan = buildDigestPlan({ tree, options: baseOptions });
+    const selected = plan.files.map((file) => file.path);
+    expect(selected[0]).toBe("README.md");
+    expect(selected).toContain("package.json");
+    expect(plan.files.find((file) => file.path === "README.md")?.required).toBe(true);
+  });
+
+  it("marks entry points as required", () => {
+    const plan = buildDigestPlan({
+      tree,
+      entryPoints: ["src/index.ts"],
+      options: baseOptions,
+    });
+    expect(plan.files.find((file) => file.path === "src/index.ts")?.required).toBe(true);
+  });
+
+  it("reduces tree depth before spending the digest budget", () => {
+    const wide = Array.from({ length: 60 }, (_, index) => ({
+      path: `src/dir${index}/deep/file${index}.ts`,
+      size: 100,
+    }));
+    const plan = buildDigestPlan({
+      tree: wide,
+      options: { ...baseOptions, mode: "budget", budgetTokens: 2000, includeTree: true },
+    });
+    expect(plan.treeText.length).toBeGreaterThan(0);
+    expect(estimateTokens(plan.treeText.length)).toBeLessThanOrEqual(
+      Math.max(32, Math.floor(2000 * 0.15))
+    );
+    expect(plan.treeNotice).toBeTruthy();
+  });
+});
+
+describe("digest rendering", () => {
+  const tree = [
+    { path: "README.md", size: 100 },
+    { path: "package.json", size: 50 },
+    { path: "src/index.ts", size: 200 },
+    { path: "src/app.ts", size: 300 },
+    { path: "src/big.ts", size: 9000 },
+  ];
+
+  it("never exceeds the requested token budget", () => {
+    const plan = buildDigestPlan({
+      tree,
+      options: { mode: "budget", budgetTokens: 2000, includeTree: false },
+    });
+    const contents = new Map([
+      ["README.md", "r".repeat(5000)],
+      ["package.json", "{}"],
+      ["src/index.ts", "i".repeat(20000)],
+      ["src/app.ts", "a".repeat(20000)],
+      ["src/big.ts", "b".repeat(20000)],
+    ]);
+    const rendered = renderDigest({
+      owner: "acme",
+      repo: "project",
+      commitSha: "abcdef123456",
+      plan,
+      contents,
+      totalFiles: tree.length,
+    });
+
+    expect(rendered.text.length).toBeLessThanOrEqual(2000 * 4);
+    expect(rendered.estimatedTokens).toBeLessThanOrEqual(2000);
+    expect(rendered.text).toContain("README.md");
+    expect(rendered.text).toContain("package.json");
+    expect(rendered.text).toContain("≈");
+  });
+
+  it("reports why tags and omitted reasons", () => {
+    const plan = buildDigestPlan({
+      tree,
+      entryPoints: ["src/index.ts"],
+      importInDegree: new Map([["src/app.ts", 3]]),
+      options: { mode: "budget", budgetTokens: 2000, includeTree: false },
+    });
+    const contents = new Map(
+      tree.map((entry) => [entry.path, `${entry.path} contents`])
+    );
+    const rendered = renderDigest({
+      owner: "acme",
+      repo: "project",
+      commitSha: "abcdef123456",
+      plan,
+      contents,
+      totalFiles: tree.length,
+    });
+    expect(rendered.files.find((file) => file.path === "README.md")?.why).toContain("readme");
+    expect(rendered.files.find((file) => file.path === "package.json")?.why).toContain("manifest");
+    expect(rendered.omitted.length).toBeGreaterThanOrEqual(0);
+    expect(rendered.text).toContain("Omitted files");
+  });
+});
+
+describe("digest scoring", () => {
+  const maxima = {
+    importInDegree: 10,
+    symbolCount: 20,
+    depth: 5,
+    estimatedTokens: 5000,
+  };
+
+  it("rewards import in-degree, entry points, and top-level docs", () => {
+    const base = {
+      importInDegree: 0,
+      isEntryPoint: false,
+      isTopLevelDoc: false,
+      symbolCount: 0,
+      depth: 3,
+      estimatedTokens: 500,
+    };
+    const plain = scoreFile(base, maxima);
+    const imported = scoreFile({ ...base, importInDegree: 10 }, maxima);
+    const entry = scoreFile({ ...base, isEntryPoint: true }, maxima);
+    const doc = scoreFile({ ...base, isTopLevelDoc: true }, maxima);
+
+    expect(imported - plain).toBeCloseTo(SCORE_WEIGHTS.importInDegree, 5);
+    expect(entry - plain).toBeCloseTo(SCORE_WEIGHTS.entryPoint, 5);
+    expect(doc - plain).toBeCloseTo(SCORE_WEIGHTS.topLevelDoc, 5);
+  });
+
+  it("penalises depth and size", () => {
+    const base = {
+      importInDegree: 0,
+      isEntryPoint: false,
+      isTopLevelDoc: false,
+      symbolCount: 0,
+      depth: 0,
+      estimatedTokens: 0,
+    };
+    expect(scoreFile({ ...base, depth: 5 }, maxima)).toBeLessThan(scoreFile(base, maxima));
+    expect(scoreFile({ ...base, estimatedTokens: 5000 }, maxima)).toBeLessThan(
+      scoreFile(base, maxima)
+    );
+  });
+
+  it("estimates tokens as ceil(chars / 4)", () => {
+    expect(estimateTokens(0)).toBe(0);
+    expect(estimateTokens(1)).toBe(1);
+    expect(estimateTokens(4)).toBe(1);
+    expect(estimateTokens(5)).toBe(2);
+  });
+});
