@@ -35,6 +35,8 @@ export interface DigestFile {
   /** Content character cap enforced while rendering. */
   maxChars?: number;
   required: boolean;
+  outlineOnly?: boolean;
+  outlineText?: string;
 }
 
 export interface DigestOmittedFile {
@@ -56,13 +58,36 @@ export interface DigestPlan {
   warnings: string[];
 }
 
+export interface SymbolOutlineItem {
+  name: string;
+  kind: string;
+  startLine: number;
+  endLine: number;
+  exported?: boolean;
+}
+
 export interface BuildDigestPlanInput {
   tree: DigestEntry[];
   metaFiles?: Record<string, string>;
   entryPoints?: string[];
   symbolCounts?: Map<string, number>;
+  symbolMap?: Map<string, SymbolOutlineItem[]>;
+  graphNodeDirs?: Set<string>;
   importInDegree?: Map<string, number>;
   options: DigestOptions;
+}
+
+export function formatSymbolOutline(symbols: SymbolOutlineItem[]): string {
+  const lines: string[] = ["// outline"];
+  if (symbols.length === 0) {
+    lines.push("// (no symbols parsed)");
+  } else {
+    for (const sym of symbols) {
+      const exp = sym.exported ? "export " : "";
+      lines.push(`${exp}${sym.kind} ${sym.name} (lines ${sym.startLine}–${sym.endLine})`);
+    }
+  }
+  return lines.join("\n");
 }
 
 const MANIFEST_NAMES = new Set([
@@ -223,8 +248,50 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     .filter((entry) => isReadmePath(entry.path))
     .sort((a, b) => depthOf(a.path) - depthOf(b.path) || a.path.localeCompare(b.path))[0]?.path;
 
+const TOOLING_SEGMENTS = new Set([
+  "bench",
+  "benchmarks",
+  "docs",
+  "docs-v3",
+  "integration",
+  "test",
+  "tests",
+  "__tests__",
+  "fixtures",
+  "evals",
+  "test-support",
+]);
+
+function isTsconfig(path: string): boolean {
+  const base = (path.split("/").pop() ?? "").toLowerCase();
+  return (base.startsWith("tsconfig") && base.endsWith(".json")) || base === "jsconfig.json";
+}
+
+function isPrivateToolingManifest(path: string): boolean {
+  const parts = path.toLowerCase().split("/");
+  return parts.some((part) => TOOLING_SEGMENTS.has(part));
+}
+
   const manifestPaths = candidates
-    .filter((entry) => isManifestPath(entry.path))
+    .filter((entry) => {
+      if (!isManifestPath(entry.path)) return false;
+      // Exclude tsconfig files unless pathPrefix explicitly names them
+      if (isTsconfig(entry.path)) {
+        if (!prefix || (!prefix.toLowerCase().includes("tsconfig") && !prefix.toLowerCase().includes("jsconfig"))) {
+          return false;
+        }
+      }
+      // Exclude private bench/docs/integration/test-support packages
+      if (isPrivateToolingManifest(entry.path)) return false;
+      // Include root manifest
+      if (depthOf(entry.path) === 0) return true;
+      // Include manifests of packages that are graph nodes of the main code only
+      if (input.graphNodeDirs && input.graphNodeDirs.size > 0) {
+        const pkgDir = entry.path.split("/").slice(0, -1).join("/");
+        return input.graphNodeDirs.has(pkgDir);
+      }
+      return true;
+    })
     .sort((a, b) => depthOf(a.path) - depthOf(b.path) || a.path.localeCompare(b.path))
     .slice(0, MAX_REQUIRED_MANIFESTS)
     .map((entry) => entry.path);
@@ -255,8 +322,10 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         const rendered = renderAsciiTree(treeSourcePaths, {
           depth,
           showSizes: false,
-          applyDefaultIgnores: false,
+          applyDefaultIgnores: true,
           maxLines: 800,
+          importanceSort: true,
+          priorityDirs: entryPointSet,
         });
         const tokens = estimateTokens(rendered.length);
         treeText = rendered;
@@ -275,8 +344,10 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       treeText = renderAsciiTree(treeSourcePaths, {
         depth: treeDepth,
         showSizes: true,
-        applyDefaultIgnores: false,
+        applyDefaultIgnores: true,
         maxLines: 2000,
+        importanceSort: true,
+        priorityDirs: entryPointSet,
       });
     }
   }
@@ -287,6 +358,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     let bytes = 0;
 
     const ordered = candidates
+      .filter((entry) => !isManifestPath(entry.path) || requiredPaths.has(entry.path))
       .map((entry) => entry.path)
       .sort((a, b) => {
         if (requiredPaths.has(a) !== requiredPaths.has(b)) return requiredPaths.has(a) ? -1 : 1;
@@ -326,28 +398,74 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 
     for (const entry of required) {
       const knownChars = metaFiles[entry.path]?.length ?? entry.size;
-      const cap = isReadmePath(entry.path)
-        ? Math.min(MAX_README_CHARS, knownChars)
-        : isManifestPath(entry.path)
-          ? Math.min(MAX_MANIFEST_CHARS, knownChars)
-          : knownChars;
-      const allowed = Math.max(0, Math.min(cap, fileCharBudget - requiredChars));
-      if (allowed <= 0 && files.length > 0) {
-        omitted.push({ path: entry.path, reason: "token budget" });
-        continue;
+      const isReadme = isReadmePath(entry.path);
+      const isManifest = isManifestPath(entry.path);
+      const symbols = input.symbolMap?.get(entry.path);
+      const isOutlineCandidate = !isReadme && !isManifest && !!(symbols && symbols.length > 0);
+
+      let effectiveChars = knownChars;
+      let outlineText: string | undefined;
+      let isOutline = false;
+
+      if (isOutlineCandidate && estimateTokens(knownChars) > 3000) {
+        outlineText = formatSymbolOutline(symbols!);
+        effectiveChars = outlineText.length;
+        isOutline = true;
       }
+
+      let cap = isReadme
+        ? Math.min(MAX_README_CHARS, knownChars)
+        : isManifest
+          ? Math.min(MAX_MANIFEST_CHARS, knownChars)
+          : effectiveChars;
+
+      if (requiredChars + cap > fileCharBudget) {
+        if (!isOutline && isOutlineCandidate) {
+          const altOutline = formatSymbolOutline(symbols!);
+          if (requiredChars + altOutline.length <= fileCharBudget) {
+            outlineText = altOutline;
+            isOutline = true;
+            cap = altOutline.length;
+          } else {
+            omitted.push({ path: entry.path, reason: "token budget" });
+            continue;
+          }
+        } else if (isReadme) {
+          const allowed = Math.max(0, fileCharBudget - requiredChars);
+          if (allowed <= 0 && files.length > 0) {
+            omitted.push({ path: entry.path, reason: "token budget" });
+            continue;
+          }
+          cap = allowed;
+        } else {
+          omitted.push({ path: entry.path, reason: "token budget" });
+          continue;
+        }
+      }
+
+      const why: string[] = [];
+      if (isOutline) why.push("outline");
       files.push({
         path: entry.path,
-        size: entry.size,
-        why: [],
-        maxChars: allowed,
+        size: effectiveChars,
+        why,
+        maxChars: cap,
         required: true,
+        outlineOnly: isOutline,
+        outlineText,
       });
       selectedSet.add(entry.path);
-      requiredChars += allowed;
+      requiredChars += cap;
     }
 
-    const remaining = candidates.filter((entry) => !selectedSet.has(entry.path));
+    const remaining = candidates.filter((entry) => {
+      if (selectedSet.has(entry.path)) return false;
+      if (isManifestPath(entry.path)) {
+        omitted.push({ path: entry.path, reason: "excluded manifest" });
+        return false;
+      }
+      return true;
+    });
     const maxima: ScoreMaxima = {
       importInDegree: Math.max(1, ...remaining.map((entry) => importInDegree?.get(entry.path) ?? 0)),
       symbolCount: Math.max(1, ...remaining.map((entry) => symbolCounts?.get(entry.path) ?? 0)),
@@ -374,26 +492,55 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       .sort((a, b) => b.density - a.density || a.entry.path.localeCompare(b.entry.path));
 
     for (const item of scored) {
-      const usedChars = getUsedChars(files);
-      if (usedChars + item.tokens * 4 > fileCharBudget) {
-        omitted.push({ path: item.entry.path, reason: "token budget" });
-        continue;
+      const symbols = input.symbolMap?.get(item.entry.path);
+      const isOutlineCandidate = !!(symbols && symbols.length > 0);
+      let effectiveChars = item.entry.size;
+      let outlineText: string | undefined;
+      let isOutline = false;
+
+      if (isOutlineCandidate && item.tokens > 3000) {
+        outlineText = formatSymbolOutline(symbols!);
+        effectiveChars = outlineText.length;
+        isOutline = true;
       }
+
+      const usedChars = getUsedChars(files);
+      if (usedChars + effectiveChars > fileCharBudget) {
+        if (!isOutline && isOutlineCandidate) {
+          const altOutline = formatSymbolOutline(symbols!);
+          if (usedChars + altOutline.length <= fileCharBudget) {
+            outlineText = altOutline;
+            effectiveChars = altOutline.length;
+            isOutline = true;
+          } else {
+            omitted.push({ path: item.entry.path, reason: "token budget" });
+            continue;
+          }
+        } else {
+          omitted.push({ path: item.entry.path, reason: "token budget" });
+          continue;
+        }
+      }
+
+      const why: string[] = [];
+      if (isOutline) why.push("outline");
       files.push({
         path: item.entry.path,
-        size: item.entry.size,
-        why: [],
-        maxChars: item.entry.size,
+        size: effectiveChars,
+        why,
+        maxChars: effectiveChars,
         required: false,
+        outlineOnly: isOutline,
+        outlineText,
       });
       selectedSet.add(item.entry.path);
     }
   }
 
   for (const file of files) {
-    if (file.why.length === 0) {
-      file.why = whyTags(file, importInDegree ?? new Map());
-    }
+    const defaultTags = whyTags(file, importInDegree ?? new Map());
+    const combined = new Set([...file.why, ...defaultTags]);
+    file.why = Array.from(combined).slice(0, 4);
   }
 
   const omittedSorted = [...omitted].sort((a, b) => a.path.localeCompare(b.path));
@@ -422,7 +569,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 function getUsedChars(files: DigestFile[]): number {
   let total = 0;
   for (const file of files) {
-    total += file.maxChars ?? file.size;
+    total += file.outlineText ? file.outlineText.length : (file.maxChars ?? file.size);
   }
   return total;
 }

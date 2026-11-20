@@ -189,6 +189,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
       ignore: splitPatterns(ignorePatterns),
       maxLines: 2000,
       collapseThreshold: 50,
+      importanceSort: true,
     });
   }, [treeFiles, depth, dirsOnly, showSizes, applyDefaultIgnores, ignorePatterns]);
 
@@ -345,11 +346,11 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                 />
               </label>
               <label className="flex items-center justify-between gap-3">
-                <span>Apply default ignores</span>
+                <span>Show everything</span>
                 <input
                   type="checkbox"
-                  checked={applyDefaultIgnores}
-                  onChange={(event) => setApplyDefaultIgnores(event.target.checked)}
+                  checked={!applyDefaultIgnores}
+                  onChange={(event) => setApplyDefaultIgnores(!event.target.checked)}
                   className="h-4 w-4 accent-[var(--primary)]"
                 />
               </label>

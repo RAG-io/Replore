@@ -1,14 +1,22 @@
 import type { RepoIndex } from "../indexer/index-repo";
+import type { PersistedGraph } from "../analysis/graph-builder";
 import {
   buildResolverContext,
   resolveAllImports,
   type FileEdge,
 } from "../analysis/import-resolver";
-import { buildDigestPlan, type DigestOptions, type DigestPlan } from "./select-files";
+import {
+  buildDigestPlan,
+  type DigestOptions,
+  type DigestPlan,
+  type SymbolOutlineItem,
+} from "./select-files";
 
 export interface DigestContext {
   importInDegree: Map<string, number>;
   symbolCounts: Map<string, number>;
+  symbolMap: Map<string, SymbolOutlineItem[]>;
+  graphNodeDirs: Set<string>;
   entryPoints: string[];
   resolvedEdges: FileEdge[];
 }
@@ -36,8 +44,34 @@ export function buildDigestContext(index: RepoIndex): DigestContext {
   }
 
   const symbolCounts = new Map<string, number>();
+  const symbolMap = new Map<string, SymbolOutlineItem[]>();
   for (const file of parsedFiles) {
     symbolCounts.set(file.path, file.symbols?.length ?? 0);
+    if (file.symbols && file.symbols.length > 0) {
+      symbolMap.set(
+        file.path,
+        file.symbols.map((s) => ({
+          name: s.name,
+          kind: s.kind,
+          startLine: s.startLine,
+          endLine: s.endLine,
+          exported: s.exported,
+        }))
+      );
+    }
+  }
+
+  const graphNodeDirs = new Set<string>();
+  const persistedGraph = index.graph as PersistedGraph | null;
+  if (persistedGraph?.nodes) {
+    for (const node of persistedGraph.nodes) {
+      graphNodeDirs.add(node.id);
+    }
+  }
+  if (index.workspacePackages) {
+    for (const pkgPath of Object.keys(index.workspacePackages)) {
+      graphNodeDirs.add(pkgPath);
+    }
   }
 
   const entryPointsRaw = index.entryPoints as
@@ -51,6 +85,8 @@ export function buildDigestContext(index: RepoIndex): DigestContext {
   return {
     importInDegree,
     symbolCounts,
+    symbolMap,
+    graphNodeDirs,
     entryPoints,
     resolvedEdges: resolved.edges,
   };
@@ -63,6 +99,8 @@ export function planDigestFromIndex(index: RepoIndex, options: DigestOptions): D
     metaFiles: index.metaFiles ?? {},
     entryPoints: context.entryPoints,
     symbolCounts: context.symbolCounts,
+    symbolMap: context.symbolMap,
+    graphNodeDirs: context.graphNodeDirs,
     importInDegree: context.importInDegree,
     options,
   });

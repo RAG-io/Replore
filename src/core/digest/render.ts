@@ -1,6 +1,6 @@
 import { DIGEST_LIMITS } from "../config/limits";
 import { estimateTokens } from "./score";
-import type { DigestOmittedFile, DigestPlan } from "./select-files";
+import { isReadmePath, type DigestOmittedFile, type DigestPlan } from "./select-files";
 
 export interface RenderDigestInput {
   owner: string;
@@ -68,15 +68,19 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
   let usedChars = parts.join("\n").length;
 
   for (const file of plan.files) {
-    const raw = contents.get(file.path);
-    if (raw === undefined) {
-      omitted.push({ path: file.path, reason: "missing from archive" });
-      continue;
-    }
-
-    let content = raw;
-    if (file.maxChars !== undefined) {
-      content = content.slice(0, Math.max(0, file.maxChars));
+    let content: string;
+    if (file.outlineText !== undefined) {
+      content = file.outlineText;
+    } else {
+      const raw = contents.get(file.path);
+      if (raw === undefined) {
+        omitted.push({ path: file.path, reason: "missing from archive" });
+        continue;
+      }
+      content = raw;
+      if (file.maxChars !== undefined && isReadmePath(file.path)) {
+        content = content.slice(0, Math.max(0, file.maxChars));
+      }
     }
 
     const sectionHeader = fileSectionHeader(file.path, estimateTokens(content.length), file.why);
@@ -84,12 +88,21 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
     const sectionChars = section.length + 2;
 
     if (usedChars + sectionChars > budgetChars) {
-      const remaining = Math.max(0, budgetChars - usedChars - sectionHeader.length - 2);
-      if (!file.required || remaining === 0) {
+      if (isReadmePath(file.path)) {
+        const remaining = Math.max(0, budgetChars - usedChars - sectionHeader.length - 2);
+        if (remaining > 0) {
+          const sliced = content.slice(0, remaining);
+          const lastNl = sliced.lastIndexOf("\n");
+          content = lastNl > 0 ? sliced.slice(0, lastNl) : sliced;
+        } else {
+          omitted.push({ path: file.path, reason: "token budget" });
+          continue;
+        }
+      } else {
+        // In budget mode NEVER truncate a file mid-content: skip it!
         omitted.push({ path: file.path, reason: "token budget" });
         continue;
       }
-      content = content.slice(0, remaining);
     }
 
     const finalHeader = fileSectionHeader(file.path, estimateTokens(content.length), file.why);

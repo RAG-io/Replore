@@ -15,16 +15,45 @@ export interface AsciiTreeOptions {
   applyDefaultIgnores?: boolean;
   maxLines?: number;
   collapseThreshold?: number;
+  importanceSort?: boolean;
+  priorityDirs?: Set<string>;
 }
 
 export type AsciiTreePath = string | { path: string; size?: number };
 
-const DEFAULT_IGNORED_DIRS = new Set([
+export const DEFAULT_IGNORED_DIRS = new Set([
+  "examples",
+  "example",
+  "bench",
+  "benchmarks",
+  "evals",
+  "test",
+  "tests",
+  "__tests__",
+  "__testfixtures__",
+  "fixtures",
+  "testdata",
+  "docs",
+  "docs-v3",
+  ".github",
+  ".agents",
+  ".claude",
+  ".cursor",
+  ".codex",
+  ".conductor",
+  ".devcontainer",
+  ".husky",
+  ".vscode",
+  "compiled",
+  "vendor",
+  "third_party",
+  "errors",
+  "patches",
+  "review",
   ".git",
   ".hg",
   ".svn",
   "node_modules",
-  "vendor",
   "dist",
   "build",
   "out",
@@ -37,7 +66,37 @@ const DEFAULT_IGNORED_DIRS = new Set([
   "venv",
   ".venv",
   "coverage",
+]);
+
+export const TOP_LEVEL_SUMMARY_DIRS = new Set([
+  "examples",
+  "example",
+  "bench",
+  "benchmarks",
+  "evals",
+  "test",
+  "tests",
+  "__tests__",
+  "__testfixtures__",
+  "fixtures",
+  "testdata",
+  "docs",
+  "docs-v3",
+  ".github",
+  ".agents",
+  ".claude",
+  ".cursor",
+  ".codex",
+  ".conductor",
+  ".devcontainer",
+  ".husky",
+  ".vscode",
+  "compiled",
+  "vendor",
   "third_party",
+  "errors",
+  "patches",
+  "review",
 ]);
 
 const DEFAULT_IGNORED_FILES = new Set([
@@ -109,6 +168,7 @@ interface TreeNode {
   type: "dir" | "file";
   size: number;
   children: Map<string, TreeNode>;
+  hiddenCount?: number;
 }
 
 function createDir(name: string, path: string): TreeNode {
@@ -161,11 +221,37 @@ function isIgnored(
   return false;
 }
 
-function sortNodes(nodes: TreeNode[]): TreeNode[] {
+const SOURCE_PRIORITY_DIRS = new Set(["src", "lib", "core", "packages", "app", "apps"]);
+
+function sortNodes(nodes: TreeNode[], options: AsciiTreeOptions): TreeNode[] {
   return [...nodes].sort((a, b) => {
     if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+    if (options.importanceSort) {
+      if (a.type === "dir" && b.type === "dir") {
+        const rank = (node: TreeNode): number => {
+          if (options.priorityDirs?.has(node.path) || options.priorityDirs?.has(node.name)) return 1;
+          if (SOURCE_PRIORITY_DIRS.has(node.name.toLowerCase())) return 2;
+          if (TOP_LEVEL_SUMMARY_DIRS.has(node.name.toLowerCase())) return 4;
+          return 3;
+        };
+        const rankA = rank(a);
+        const rankB = rank(b);
+        if (rankA !== rankB) return rankA - rankB;
+      }
+    }
     return a.name.localeCompare(b.name, "en");
   });
+}
+
+function countDirs(node: TreeNode): number {
+  if (node.type === "file") return 0;
+  let total = 0;
+  for (const child of node.children.values()) {
+    if (child.type === "dir") {
+      total += 1 + countDirs(child);
+    }
+  }
+  return total;
 }
 
 function countFiles(node: TreeNode): number {
@@ -218,7 +304,20 @@ export function renderAsciiTree(
     if (!path) continue;
     sizeByPath.set(path, size);
 
+    if (isIgnored(path, false, matchers)) continue;
+
     const segments = path.split("/");
+    const topName = segments[0]!;
+    if (applyDefaults && segments.length > 1 && TOP_LEVEL_SUMMARY_DIRS.has(topName.toLowerCase())) {
+      let topNode = root.children.get(topName);
+      if (!topNode) {
+        topNode = createDir(topName, topName);
+        root.children.set(topName, topNode);
+      }
+      topNode.hiddenCount = (topNode.hiddenCount ?? 0) + 1;
+      continue;
+    }
+
     let cursor = root;
     for (let index = 0; index < segments.length; index++) {
       const name = segments[index]!;
@@ -245,7 +344,7 @@ export function renderAsciiTree(
   const lines: string[] = [];
 
   const renderChildren = (parent: TreeNode, prefix: string, level: number): void => {
-    const allChildren = sortNodes([...parent.children.values()]);
+    const allChildren = sortNodes([...parent.children.values()], options);
     const children = options.dirsOnly ? allChildren.filter((child) => child.type === "dir") : allChildren;
     const shown = children.slice(0, collapseThreshold);
 
@@ -254,14 +353,29 @@ export function renderAsciiTree(
       const hasOverflow = index === shown.length - 1 && children.length > shown.length;
       const isLast = index === shown.length - 1 && !hasOverflow;
       const connector = isLast ? "└── " : "├── ";
+
+      if (child.hiddenCount !== undefined) {
+        lines.push(`${prefix}${connector}${child.name}/ (${child.hiddenCount.toLocaleString()} entries hidden)`);
+        continue;
+      }
+
       const suffix = child.type === "dir" ? "/" : options.showSizes ? ` (${formatSize(child.size)})` : "";
       lines.push(`${prefix}${connector}${child.name}${suffix}`);
 
       if (child.type === "dir") {
         const childPrefix = prefix + (isLast ? "    " : "│   ");
         if (level >= depth) {
-          const files = countFiles(child);
-          if (files > 0) lines.push(`${childPrefix}… ${files} more file${files === 1 ? "" : "s"}`);
+          if (options.dirsOnly) {
+            const subdirs = countDirs(child);
+            if (subdirs > 0) {
+              lines.push(`${childPrefix}… ${subdirs} more folder${subdirs === 1 ? "" : "s"} in ${child.name}/`);
+            }
+          } else {
+            const files = countFiles(child);
+            if (files > 0) {
+              lines.push(`${childPrefix}… ${files} more file${files === 1 ? "" : "s"} in ${child.name}/`);
+            }
+          }
         } else {
           renderChildren(child, childPrefix, level + 1);
         }
@@ -270,11 +384,17 @@ export function renderAsciiTree(
 
     if (children.length > shown.length) {
       const remaining = children.slice(shown.length);
-      const files = remaining.reduce((total, child) => total + countFiles(child), 0);
-      const entries = remaining.reduce((total, child) => total + countEntries(child), 0);
-      const label = files === entries ? "file" : "entry";
-      const count = files === entries ? files : entries;
-      lines.push(`${prefix}… ${count} more ${label}${count === 1 ? "" : "s"}`);
+      const dirName = parent.name ? ` in ${parent.name}/` : "";
+      if (options.dirsOnly) {
+        const count = remaining.length;
+        lines.push(`${prefix}… ${count} more folder${count === 1 ? "" : "s"}${dirName}`);
+      } else {
+        const files = remaining.reduce((total, child) => total + countFiles(child), 0);
+        const entries = remaining.reduce((total, child) => total + countEntries(child), 0);
+        const label = files === entries ? "file" : "entry";
+        const count = files === entries ? files : entries;
+        lines.push(`${prefix}… ${count} more ${label}${count === 1 ? "" : "s"}${dirName}`);
+      }
     }
   };
 

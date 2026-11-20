@@ -304,3 +304,129 @@ describe("digest scoring", () => {
     expect(estimateTokens(5)).toBe(2);
   });
 });
+
+describe("outline substitution and mid-file truncation", () => {
+  it("substitutes symbol outline for files larger than ~3,000 tokens and labels them outline", () => {
+    const symbolMap = new Map([
+      [
+        "src/large.ts",
+        [
+          { name: "Parser", kind: "class", startLine: 1, endLine: 100, exported: true },
+          { name: "parse", kind: "function", startLine: 101, endLine: 200, exported: true },
+        ],
+      ],
+    ]);
+    const plan = buildDigestPlan({
+      tree: [
+        { path: "README.md", size: 100 },
+        { path: "src/large.ts", size: 16000 },
+      ],
+      symbolMap,
+      options: { mode: "budget", budgetTokens: 10000, includeTree: false },
+    });
+    const largeFile = plan.files.find((f) => f.path === "src/large.ts");
+    expect(largeFile).toBeDefined();
+    expect(largeFile?.outlineOnly).toBe(true);
+    expect(largeFile?.why).toContain("outline");
+    expect(largeFile?.outlineText).toContain("class Parser");
+    expect(largeFile?.outlineText).toContain("function parse");
+  });
+
+  it("never truncates a file mid-content in budget mode", () => {
+    const tree = [
+      { path: "README.md", size: 500 },
+      { path: "src/a.ts", size: 1000 },
+      { path: "src/b.ts", size: 1000 },
+    ];
+    const plan = buildDigestPlan({
+      tree,
+      options: { mode: "budget", budgetTokens: 350, includeTree: false },
+    });
+    const contents = new Map([
+      ["README.md", "README content"],
+      ["src/a.ts", "a".repeat(1000)],
+      ["src/b.ts", "b".repeat(1000)],
+    ]);
+    const rendered = renderDigest({
+      owner: "acme",
+      repo: "proj",
+      commitSha: "sha1",
+      plan,
+      contents,
+      totalFiles: 3,
+    });
+    for (const f of rendered.files) {
+      if (f.path !== "README.md") {
+        expect(rendered.text).toContain("a".repeat(1000));
+      }
+    }
+    expect(rendered.omitted.some((o) => o.reason === "token budget")).toBe(true);
+  });
+});
+
+describe("manifest filtering", () => {
+  it("includes root manifest and manifests of graph node packages, excludes private tooling manifests and tsconfigs", () => {
+    const tree = [
+      { path: "package.json", size: 100 },
+      { path: "tsconfig.json", size: 100 },
+      { path: "bench/package.json", size: 100 },
+      { path: "tests/package.json", size: 100 },
+      { path: "packages/core/package.json", size: 100 },
+      { path: "packages/ignored/package.json", size: 100 },
+    ];
+    const plan = buildDigestPlan({
+      tree,
+      graphNodeDirs: new Set(["packages/core"]),
+      options: { mode: "budget", budgetTokens: 10000, includeTree: false },
+    });
+    const paths = plan.files.map((f) => f.path);
+    expect(paths).toContain("package.json");
+    expect(paths).toContain("packages/core/package.json");
+    expect(paths).not.toContain("tsconfig.json");
+    expect(paths).not.toContain("bench/package.json");
+    expect(paths).not.toContain("tests/package.json");
+    expect(paths).not.toContain("packages/ignored/package.json");
+  });
+
+  it("includes tsconfig when pathPrefix explicitly names it", () => {
+    const tree = [{ path: "tsconfig.json", size: 100 }];
+    const plan = buildDigestPlan({
+      tree,
+      options: { mode: "budget", pathPrefix: "tsconfig.json", budgetTokens: 10000, includeTree: false },
+    });
+    expect(plan.files.map((f) => f.path)).toContain("tsconfig.json");
+  });
+});
+
+describe("tree ordering with synthetic Next.js-like tree", () => {
+  it("keeps packages/next/src expanded while examples/ and test/ are summarized", () => {
+    const paths: string[] = [
+      "packages/next/src/index.ts",
+      "packages/next/src/server.ts",
+      ...Array.from({ length: 50 }, (_, i) => `examples/demo-${i}/page.tsx`),
+      ...Array.from({ length: 50 }, (_, i) => `test/unit/test-${i}.ts`),
+    ];
+    const tree = renderAsciiTree(paths, {
+      applyDefaultIgnores: true,
+      importanceSort: true,
+      depth: 4,
+    });
+    expect(tree).toContain("packages/");
+    expect(tree).toContain("next/");
+    expect(tree).toContain("src/");
+    expect(tree).toContain("index.ts");
+    expect(tree).toContain("examples/ (50 entries hidden)");
+    expect(tree).toContain("test/ (50 entries hidden)");
+  });
+
+  it("folders-only mode never prints files, only folders", () => {
+    const paths = [
+      "packages/a/1.ts",
+      "packages/a/2.ts",
+      "packages/b/1.ts",
+    ];
+    const tree = renderAsciiTree(paths, { dirsOnly: true });
+    expect(tree).not.toContain("more file");
+    expect(tree).not.toContain("1.ts");
+  });
+});
