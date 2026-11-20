@@ -8,6 +8,7 @@ export const ERROR_CODES = [
   "REPO_NOT_FOUND",
   "REPO_PRIVATE_UNSUPPORTED",
   "REPO_TOO_LARGE",
+  "DIGEST_TOO_LARGE",
   "INDEX_REQUIRED",
   "INDEX_FAILED",
   "QUOTA_REPOS_EXHAUSTED",
@@ -56,13 +57,13 @@ const QUOTA_COPY: Record<
   (options: ErrorCopyOptions) => string
 > = {
   QUOTA_REPOS_EXHAUSTED: (options) =>
-    `You have opened every repository allowed today${options.limit ? ` (${options.limit})` : ""}. Quota resets ${formatResetTimeLocal(options.resetAt, options.now)}.`,
+    `You have opened every repository allowed today${options.limit ? ` (${options.limit})` : ""}. Quota resets ${formatResetTimeLocal(options.resetAt, options.now)}. Limits are per browser and per network.`,
   QUOTA_QUESTIONS_EXHAUSTED: (options) =>
-    `You have used all ${options.limit ?? "available"} chat questions for today. They reset ${formatResetTimeLocal(options.resetAt, options.now)}.`,
+    `You have used all ${options.limit ?? "available"} chat questions for today. They reset ${formatResetTimeLocal(options.resetAt, options.now)}. Limits are per browser and per network.`,
   QUOTA_AI_EXTRAS_EXHAUSTED: (options) =>
-    `You have used all ${options.limit ?? "available"} AI summaries today. They reset ${formatResetTimeLocal(options.resetAt, options.now)}.`,
+    `You have used all ${options.limit ?? "available"} AI summaries today. They reset ${formatResetTimeLocal(options.resetAt, options.now)}. Limits are per browser and per network.`,
   QUOTA_DIGESTS_EXHAUSTED: (options) =>
-    `You have used all ${options.limit ?? "available"} digests for today. They reset ${formatResetTimeLocal(options.resetAt, options.now)}.`,
+    `You have used all ${options.limit ?? "available"} digests for today. They reset ${formatResetTimeLocal(options.resetAt, options.now)}. Limits are per browser and per network.`,
 };
 
 /** Returns friendly visitor copy for any API error code. */
@@ -82,7 +83,9 @@ export function friendlyErrorMessage(
     case "REPO_PRIVATE_UNSUPPORTED":
       return "Replore supports public repositories only. Private repositories cannot be opened.";
     case "REPO_TOO_LARGE":
-      return "That repository is larger than the free indexing limit. Try a smaller repository.";
+      return "This repository is too large to analyze on the free tier. Try a smaller repository.";
+    case "DIGEST_TOO_LARGE":
+      return "This digest would be too large to download. Use token-budget mode or exclude more files.";
     case "INDEX_REQUIRED":
       return "This repository has not been prepared yet. Open it once to build its index.";
     case "INDEX_FAILED":

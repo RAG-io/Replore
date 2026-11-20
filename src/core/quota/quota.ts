@@ -32,6 +32,63 @@ export interface QuotaReservationResult {
   used: number;
   limit: number;
   charged?: boolean;
+  /** Which counter rejected the reservation, when one did. */
+  scope?: "visitor" | "network";
+}
+
+type CounterType = "questions" | "aiextras" | "digests";
+
+function counterKeys(actorId: string, ipHash: string, counter: CounterType) {
+  const day = getUtcDayString();
+  return {
+    day,
+    actorKey: `q:${counter}:${actorId}:${day}`,
+    ipKey: `q:ip${counter}:${ipHash}:${day}`,
+  };
+}
+
+/**
+ * Reserves one counter for both the visitor cookie and the originating network.
+ * Both reservations must succeed; when the network reservation fails the
+ * visitor reservation is refunded immediately so a rejected request is free.
+ */
+async function reserveCounterPair(
+  actorId: string,
+  ipHash: string,
+  counter: CounterType,
+  units: number,
+  visitorLimit: number,
+  ipLimit: number
+): Promise<QuotaReservationResult> {
+  const ttl = getSecondsUntilUtcMidnight();
+  const { actorKey, ipKey } = counterKeys(actorId, ipHash, counter);
+
+  try {
+    const visitorRes = (await redis.eval(
+      RESERVE_COUNTER_LUA,
+      [actorKey],
+      [units, visitorLimit, ttl]
+    )) as [number, number];
+
+    if (visitorRes[0] !== 1) {
+      return { allowed: false, used: visitorRes[1], limit: visitorLimit, charged: false, scope: "visitor" };
+    }
+
+    const networkRes = (await redis.eval(
+      RESERVE_COUNTER_LUA,
+      [ipKey],
+      [units, ipLimit, ttl]
+    )) as [number, number];
+
+    if (networkRes[0] !== 1) {
+      await redis.decrby(actorKey, units).catch(() => {});
+      return { allowed: false, used: networkRes[1], limit: ipLimit, charged: false, scope: "network" };
+    }
+
+    return { allowed: true, used: visitorRes[1], limit: visitorLimit, charged: true };
+  } catch (err: unknown) {
+    throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
+  }
 }
 
 /**
@@ -94,31 +151,21 @@ export async function reserveRepoQuota(
 }
 
 /**
- * Reserve question quota (1 unit per question).
+ * Reserve question quota for the visitor and the originating network.
  */
 export async function reserveQuestionQuota(
   actorId: string,
+  ipHash: string,
   units: number = 1
 ): Promise<QuotaReservationResult> {
-  const day = getUtcDayString();
-  const ttl = getSecondsUntilUtcMidnight();
-  const key = `q:questions:${actorId}:${day}`;
-  const limit = QUOTA_LIMITS.questionsPerDay;
-
-  try {
-    const res = (await redis.eval(
-      RESERVE_COUNTER_LUA,
-      [key],
-      [units, limit, ttl]
-    )) as [number, number];
-
-    const allowed = res[0] === 1;
-    const used = res[1];
-
-    return { allowed, used, limit };
-  } catch (err: unknown) {
-    throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
-  }
+  return reserveCounterPair(
+    actorId,
+    ipHash,
+    "questions",
+    units,
+    QUOTA_LIMITS.questionsPerDay,
+    ANTI_ABUSE.ipQuestionsPerDay
+  );
 }
 
 /**
@@ -126,69 +173,54 @@ export async function reserveQuestionQuota(
  */
 export async function reserveAiExtraQuota(
   actorId: string,
+  ipHash: string,
   units: number = 1
 ): Promise<QuotaReservationResult> {
-  const day = getUtcDayString();
-  const ttl = getSecondsUntilUtcMidnight();
-  const key = `q:aiextras:${actorId}:${day}`;
-  const limit = QUOTA_LIMITS.aiExtrasPerDay;
-
-  try {
-    const res = (await redis.eval(
-      RESERVE_COUNTER_LUA,
-      [key],
-      [units, limit, ttl]
-    )) as [number, number];
-
-    const allowed = res[0] === 1;
-    const used = res[1];
-
-    return { allowed, used, limit };
-  } catch (err: unknown) {
-    throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
-  }
+  return reserveCounterPair(
+    actorId,
+    ipHash,
+    "aiextras",
+    units,
+    QUOTA_LIMITS.aiExtrasPerDay,
+    ANTI_ABUSE.ipAiExtrasPerDay
+  );
 }
 
 /**
- * Reserve digest generation quota.
+ * Reserve digest generation quota for the visitor and the originating network.
  */
 export async function reserveDigestQuota(
   actorId: string,
+  ipHash: string,
   units: number = 1
 ): Promise<QuotaReservationResult> {
-  const day = getUtcDayString();
-  const ttl = getSecondsUntilUtcMidnight();
-  const key = `q:digests:${actorId}:${day}`;
-  const limit = QUOTA_LIMITS.digestsPerDay;
-
-  try {
-    const res = (await redis.eval(
-      RESERVE_COUNTER_LUA,
-      [key],
-      [units, limit, ttl]
-    )) as [number, number];
-
-    const allowed = res[0] === 1;
-    const used = res[1];
-
-    return { allowed, used, limit };
-  } catch (err: unknown) {
-    throw new Error(`QUOTA_BACKEND_DOWN: ${(err as Error).message}`);
-  }
+  return reserveCounterPair(
+    actorId,
+    ipHash,
+    "digests",
+    units,
+    QUOTA_LIMITS.digestsPerDay,
+    ANTI_ABUSE.ipDigestsPerDay
+  );
 }
 
 /**
- * Refund quota counter on operation failure or early abort.
+ * Refund quota counter on operation failure or early abort. Both the visitor
+ * and (when supplied) the network counters are refunded.
  */
 export async function refundCounter(
   actorId: string,
-  counterType: "questions" | "aiextras" | "digests",
-  units: number = 1
+  counterType: CounterType,
+  units: number = 1,
+  ipHash?: string
 ): Promise<void> {
   const day = getUtcDayString();
-  const key = `q:${counterType}:${actorId}:${day}`;
+  const actorKey = `q:${counterType}:${actorId}:${day}`;
   try {
-    await redis.decrby(key, units);
+    await redis.decrby(actorKey, units);
+    if (ipHash) {
+      await redis.decrby(`q:ip${counterType}:${ipHash}:${day}`, units);
+    }
   } catch {
     // Non-fatal logging
   }

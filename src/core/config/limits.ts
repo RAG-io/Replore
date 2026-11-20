@@ -30,6 +30,15 @@ export const ANTI_ABUSE = {
   get ipReposPerDay() {
     return env.IP_REPOS_PER_DAY;
   },
+  get ipQuestionsPerDay() {
+    return env.IP_QUESTIONS_PER_DAY;
+  },
+  get ipAiExtrasPerDay() {
+    return env.IP_AI_EXTRAS_PER_DAY;
+  },
+  get ipDigestsPerDay() {
+    return env.IP_DIGESTS_PER_DAY;
+  },
   postBurstPerMinute: 30,
   fileTreeBurstPerMinute: 60,
 } as const;

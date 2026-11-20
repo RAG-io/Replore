@@ -47,6 +47,9 @@ export const envSchema = z.object({
   DIGESTS_PER_DAY: z.coerce.number().default(10),
   CACHE_WRITE_MB_PER_DAY: z.coerce.number().default(10),
   IP_REPOS_PER_DAY: z.coerce.number().default(20),
+  IP_QUESTIONS_PER_DAY: z.coerce.number().default(60),
+  IP_AI_EXTRAS_PER_DAY: z.coerce.number().default(20),
+  IP_DIGESTS_PER_DAY: z.coerce.number().default(30),
 
   // Global breakers
   GLOBAL_LLM_DAILY_CAP_GEMINI: z.coerce.number().default(1000),
