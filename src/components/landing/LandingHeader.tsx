@@ -26,6 +26,19 @@ export function LandingHeader() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  useEffect(() => {
+    if (pathname === "/" && typeof window !== "undefined" && window.location.hash) {
+      const hash = window.location.hash;
+      const target = document.querySelector(hash);
+      if (target) {
+        const timer = setTimeout(() => {
+          target.scrollIntoView({ behavior: "smooth" });
+        }, 80);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [pathname]);
+
   /**
    * Hash-aware navigation handler.
    * - On the landing page (`/`): prevent default and scroll the element into view.
@@ -41,9 +54,14 @@ export function LandingHeader() {
         e.preventDefault();
         document.querySelector(hash)?.scrollIntoView({ behavior: "smooth" });
       } else {
-        // Navigate to root with hash; browser scrolls once page settles.
         e.preventDefault();
         router.push(link.href);
+        setTimeout(() => {
+          if (typeof window !== "undefined") {
+            const el = document.querySelector(hash);
+            if (el) el.scrollIntoView({ behavior: "smooth" });
+          }
+        }, 200);
       }
     },
     [pathname, router]

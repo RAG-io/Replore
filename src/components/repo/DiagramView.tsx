@@ -672,10 +672,14 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                       />
                       {showLabel && (
                         <text
-                          x={radius + 6}
+                          x={radius + 8}
                           y={4}
                           fontSize={10}
                           fill="#aab1bf"
+                          stroke="#050507"
+                          strokeWidth={3}
+                          strokeLinejoin="round"
+                          paintOrder="stroke fill"
                           className="pointer-events-none select-none"
                         >
                           {truncate(node.id, 26)}

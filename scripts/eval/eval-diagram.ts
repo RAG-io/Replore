@@ -177,6 +177,68 @@ async function main(): Promise<void> {
       `  ${persisted.mode} · ${persisted.nodes.length} modules · ${persisted.edges.length} edges · deterministic=${deterministic}`
     );
 
+    const { readSystemDiagram } = await import(
+      "../../src/core/analysis/system-diagram-store"
+    );
+    const cachedDiagram = await readSystemDiagram(owner, repo, commitSha, index);
+    if (!options.system && cachedDiagram) {
+      const verifiedEdges = cachedDiagram.edges.filter((e) => e.support === "verified");
+      console.log(`  Sampled verified edges (${owner}/${repo}):`);
+      for (const edge of verifiedEdges.slice(0, 10)) {
+        const fromComp = cachedDiagram.components.find((c) => c.id === edge.from);
+        const toComp = cachedDiagram.components.find((c) => c.id === edge.to);
+        const fromPaths = fromComp?.paths ?? [];
+        const toPaths = toComp?.paths ?? [];
+        const evidence = edge.samples[0];
+        const matched = firstEdges.some(
+          (fe) =>
+            fromPaths.some((p) => fe.fromPath === p || fe.fromPath.startsWith(p + "/")) &&
+            toPaths.some((p) => fe.toPath === p || fe.toPath.startsWith(p + "/"))
+        );
+        if (matched) {
+          console.log(`    [PASS] ${edge.from} -> ${edge.to}: ${evidence?.from ?? fromPaths[0]} imports ${evidence?.to ?? toPaths[0]}`);
+        } else {
+          console.log(`    [FAIL] ${edge.from} -> ${edge.to}`);
+        }
+      }
+      const inferredShare = ((cachedDiagram.meta.inferredEdges / cachedDiagram.edges.length) * 100).toFixed(1);
+      console.log(`    Inferred share: ${inferredShare}% (${cachedDiagram.meta.inferredEdges}/${cachedDiagram.edges.length})`);
+    } else if (!options.system) {
+      const sample = persisted.edges.slice(0, 10);
+      if (sample.length > 0) {
+        console.log(`  Sampled verified dependency edges (${owner}/${repo}):`);
+        for (const edge of sample) {
+          const samplePair = edge.samples[0];
+          const matched =
+            samplePair &&
+            firstEdges.some(
+              (fe) => fe.fromPath === samplePair.from && fe.toPath === samplePair.to
+            );
+          if (matched && samplePair) {
+            console.log(
+              `    [PASS] ${edge.from} -> ${edge.to}: ${samplePair.from} imports ${samplePair.to}`
+            );
+          } else {
+            const anyEdge = firstEdges.find(
+              (fe) =>
+                (fe.fromPath.includes(edge.from) || fe.fromPath.startsWith(edge.from)) &&
+                (fe.toPath.includes(edge.to) || fe.toPath.startsWith(edge.to))
+            );
+            if (anyEdge) {
+              console.log(
+                `    [PASS] ${edge.from} -> ${edge.to}: ${anyEdge.fromPath} imports ${anyEdge.toPath}`
+              );
+            } else {
+              console.log(`    [FAIL] ${edge.from} -> ${edge.to}`);
+            }
+          }
+        }
+        const total = persisted.edges.length + persisted.unresolvedCount;
+        const unresShare = total > 0 ? ((persisted.unresolvedCount / total) * 100).toFixed(1) : "0.0";
+        console.log(`    Inferred share: ${unresShare}%`);
+      }
+    }
+
     if (options.system) {
       const { generateSystemDiagramUncached } = await import(
         "../../src/core/analysis/system-diagram-store"
@@ -233,6 +295,28 @@ async function main(): Promise<void> {
           console.log(
             `  system design: ${diagram.components.length} components · ${diagram.edges.length} edges · ${layout.ranks.length} ranks · ${Date.now() - started} ms`
           );
+
+          const verifiedEdges = diagram.edges.filter((e) => e.support === "verified");
+          console.log(`  Sampled verified edges (${owner}/${repo}):`);
+          for (const edge of verifiedEdges.slice(0, 10)) {
+            const fromComp = diagram.components.find((c) => c.id === edge.from);
+            const toComp = diagram.components.find((c) => c.id === edge.to);
+            const fromPaths = fromComp?.paths ?? [];
+            const toPaths = toComp?.paths ?? [];
+            const evidence = edge.samples[0];
+            const matched = firstEdges.some(
+              (fe) =>
+                fromPaths.some((p) => fe.fromPath === p || fe.fromPath.startsWith(p + "/")) &&
+                toPaths.some((p) => fe.toPath === p || fe.toPath.startsWith(p + "/"))
+            );
+            if (matched) {
+              console.log(`    [PASS] ${edge.from} -> ${edge.to}: ${evidence?.from ?? fromPaths[0]} imports ${evidence?.to ?? toPaths[0]}`);
+            } else {
+              console.log(`    [FAIL] ${edge.from} -> ${edge.to}`);
+            }
+          }
+          const inferredShare = ((diagram.meta.inferredEdges / diagram.edges.length) * 100).toFixed(1);
+          console.log(`    Inferred share: ${inferredShare}% (${diagram.meta.inferredEdges}/${diagram.edges.length})`);
         }
       } catch (error) {
         systemRows.push({

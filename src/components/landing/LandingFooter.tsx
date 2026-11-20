@@ -19,6 +19,12 @@ export function LandingFooter() {
         document.querySelector(hash)?.scrollIntoView({ behavior: "smooth" });
       } else {
         router.push(href);
+        setTimeout(() => {
+          if (typeof window !== "undefined") {
+            const el = document.querySelector(hash);
+            if (el) el.scrollIntoView({ behavior: "smooth" });
+          }
+        }, 200);
       }
     },
     [pathname, router]
