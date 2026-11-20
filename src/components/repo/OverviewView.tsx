@@ -116,6 +116,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
   const requestedAiSha = useRef<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const isFactsOnly = session.mode === "facts_only" || overview?.mode === "facts_only";
   const isLightMode = session.mode === "light" || overview?.mode === "light";
 
   useEffect(() => {
@@ -343,10 +344,12 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           </div>
           <p className="text-xs text-[var(--text-muted)] leading-relaxed">{errorMessage}</p>
           <div className="flex items-center gap-3 pt-1">
-            <button type="button" onClick={session.retry} className="btn-cta text-xs">
-              <RotateCw className="w-3.5 h-3.5" />
-              Try again
-            </button>
+            {session.error?.code !== "REPO_TOO_LARGE" && (
+              <button type="button" onClick={session.retry} className="btn-cta text-xs">
+                <RotateCw className="w-3.5 h-3.5" />
+                Try again
+              </button>
+            )}
             <Link href="/app" className="btn-secondary-pill text-xs no-underline">
               Back to directory
             </Link>
@@ -376,7 +379,14 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
         </div>
       ) : null}
 
-      {isLightMode ? (
+      {isFactsOnly ? (
+        <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--warning)]/10 border border-[var(--warning)]/30 flex items-start gap-3 text-xs text-[var(--warning)]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            <strong>Facts-only mode is active.</strong> The repository tree was truncated by GitHub because it exceeds GitHub&apos;s tree API limits. Showing repository metadata, language breakdown, README, and top-level directory listing only.
+          </span>
+        </div>
+      ) : isLightMode ? (
         <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--warning)]/10 border border-[var(--warning)]/30 flex items-start gap-3 text-xs text-[var(--warning)]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
@@ -565,9 +575,11 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
               },
               {
                 label: "Lines (approx)",
-                value: `~${overview.stats.totalLines.toLocaleString()}`,
+                value: isLightMode || isFactsOnly ? "n/a" : `~${overview.stats.totalLines.toLocaleString()}`,
                 icon: Layers,
-                tooltip: "Approximate physical line count from eligible text files",
+                tooltip: isLightMode || isFactsOnly
+                  ? "Line counts need full indexing"
+                  : "Approximate physical line count from eligible text files",
               },
               {
                 label: "Source size",

@@ -257,7 +257,7 @@ export function AppTopBar({
                   </button>
                 </div>
 
-                {/* Desktop Tabs (Section 13.3) */}
+                {/* Desktop Tabs */}
                 <nav className="hidden md:flex items-center gap-1 ml-2">
                   <Link
                     href={repoPath(owner, repo, "overview")}
@@ -271,53 +271,93 @@ export function AppTopBar({
                     Overview
                   </Link>
 
-                  <Link
-                    href={repoPath(owner, repo, "chat")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
-                      currentTab === "chat"
-                        ? "border-[var(--primary)] text-[var(--text)]"
-                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
-                    }`}
-                  >
-                    <MessageSquare className="w-4 h-4" />
-                    Chat
-                  </Link>
+                  {repoSession?.mode === "facts_only" ? (
+                    <span
+                      title="Chat is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-[var(--text-muted)] opacity-40 cursor-not-allowed border-b-2 border-transparent select-none"
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      Chat
+                    </span>
+                  ) : (
+                    <Link
+                      href={repoPath(owner, repo, "chat")}
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
+                        currentTab === "chat"
+                          ? "border-[var(--primary)] text-[var(--text)]"
+                          : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      Chat
+                    </Link>
+                  )}
 
-                  <Link
-                    href={repoPath(owner, repo, "files")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
-                      currentTab === "files"
-                        ? "border-[var(--primary)] text-[var(--text)]"
-                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
-                    }`}
-                  >
-                    <FileCode2 className="w-4 h-4" />
-                    Files
-                  </Link>
+                  {repoSession?.mode === "facts_only" ? (
+                    <span
+                      title="Files viewer is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-[var(--text-muted)] opacity-40 cursor-not-allowed border-b-2 border-transparent select-none"
+                    >
+                      <FileCode2 className="w-4 h-4" />
+                      Files
+                    </span>
+                  ) : (
+                    <Link
+                      href={repoPath(owner, repo, "files")}
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
+                        currentTab === "files"
+                          ? "border-[var(--primary)] text-[var(--text)]"
+                          : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      <FileCode2 className="w-4 h-4" />
+                      Files
+                    </Link>
+                  )}
 
-                  <Link
-                    href={repoPath(owner, repo, "diagram")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
-                      currentTab === "diagram"
-                        ? "border-[var(--primary)] text-[var(--text)]"
-                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
-                    }`}
-                  >
-                    <Network className="w-4 h-4" />
-                    Diagram
-                  </Link>
+                  {repoSession?.mode === "facts_only" ? (
+                    <span
+                      title="Diagram is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-[var(--text-muted)] opacity-40 cursor-not-allowed border-b-2 border-transparent select-none"
+                    >
+                      <Network className="w-4 h-4" />
+                      Diagram
+                    </span>
+                  ) : (
+                    <Link
+                      href={repoPath(owner, repo, "diagram")}
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
+                        currentTab === "diagram"
+                          ? "border-[var(--primary)] text-[var(--text)]"
+                          : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      <Network className="w-4 h-4" />
+                      Diagram
+                    </Link>
+                  )}
 
-                  <Link
-                    href={repoPath(owner, repo, "digest")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
-                      currentTab === "digest"
-                        ? "border-[var(--primary)] text-[var(--text)]"
-                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
-                    }`}
-                  >
-                    <FileText className="w-4 h-4" />
-                    Digest
-                  </Link>
+                  {repoSession?.mode === "facts_only" ? (
+                    <span
+                      title="Digest is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-[var(--text-muted)] opacity-40 cursor-not-allowed border-b-2 border-transparent select-none"
+                    >
+                      <FileText className="w-4 h-4" />
+                      Digest
+                    </span>
+                  ) : (
+                    <Link
+                      href={repoPath(owner, repo, "digest")}
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
+                        currentTab === "digest"
+                          ? "border-[var(--primary)] text-[var(--text)]"
+                          : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      <FileText className="w-4 h-4" />
+                      Digest
+                    </Link>
+                  )}
                 </nav>
               </div>
             ) : (
@@ -563,50 +603,90 @@ export function AppTopBar({
               <LayoutDashboard className="w-3.5 h-3.5" />
               Overview
             </Link>
-            <Link
-              href={repoPath(owner, repo, "chat")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
-                currentTab === "chat"
-                  ? "bg-[var(--primary)] text-white"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              Chat
-            </Link>
-            <Link
-              href={repoPath(owner, repo, "files")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
-                currentTab === "files"
-                  ? "bg-[var(--primary)] text-white"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-              }`}
-            >
-              <FileCode2 className="w-3.5 h-3.5" />
-              Files
-            </Link>
-            <Link
-              href={repoPath(owner, repo, "diagram")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
-                currentTab === "diagram"
-                  ? "bg-[var(--primary)] text-white"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-              }`}
-            >
-              <Network className="w-3.5 h-3.5" />
-              Diagram
-            </Link>
-            <Link
-              href={repoPath(owner, repo, "digest")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
-                currentTab === "digest"
-                  ? "bg-[var(--primary)] text-white"
-                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Digest
-            </Link>
+            {repoSession?.mode === "facts_only" ? (
+              <span
+                title="Chat is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                className="flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap bg-[var(--bg-elevated)] text-[var(--text-muted)] opacity-40 cursor-not-allowed select-none"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                Chat
+              </span>
+            ) : (
+              <Link
+                href={repoPath(owner, repo, "chat")}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
+                  currentTab === "chat"
+                    ? "bg-[var(--primary)] text-white"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                }`}
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                Chat
+              </Link>
+            )}
+            {repoSession?.mode === "facts_only" ? (
+              <span
+                title="Files viewer is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                className="flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap bg-[var(--bg-elevated)] text-[var(--text-muted)] opacity-40 cursor-not-allowed select-none"
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                Files
+              </span>
+            ) : (
+              <Link
+                href={repoPath(owner, repo, "files")}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
+                  currentTab === "files"
+                    ? "bg-[var(--primary)] text-white"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                }`}
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                Files
+              </Link>
+            )}
+            {repoSession?.mode === "facts_only" ? (
+              <span
+                title="Diagram is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                className="flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap bg-[var(--bg-elevated)] text-[var(--text-muted)] opacity-40 cursor-not-allowed select-none"
+              >
+                <Network className="w-3.5 h-3.5" />
+                Diagram
+              </span>
+            ) : (
+              <Link
+                href={repoPath(owner, repo, "diagram")}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
+                  currentTab === "diagram"
+                    ? "bg-[var(--primary)] text-white"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                }`}
+              >
+                <Network className="w-3.5 h-3.5" />
+                Diagram
+              </Link>
+            )}
+            {repoSession?.mode === "facts_only" ? (
+              <span
+                title="Digest is unavailable in facts-only mode: repository tree was truncated by GitHub."
+                className="flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap bg-[var(--bg-elevated)] text-[var(--text-muted)] opacity-40 cursor-not-allowed select-none"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Digest
+              </span>
+            ) : (
+              <Link
+                href={repoPath(owner, repo, "digest")}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
+                  currentTab === "digest"
+                    ? "bg-[var(--primary)] text-white"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Digest
+              </Link>
+            )}
           </div>
         )}
       </header>

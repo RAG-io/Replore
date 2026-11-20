@@ -101,3 +101,50 @@ describe("REPO_TOO_LARGE is a typed 422 on every index-backed route", () => {
     await expectTooLarge(await overview(getRequest("overview"), params));
   });
 });
+
+describe("decideTreeMode behavior", () => {
+  it("returns facts_only when truncated is true", async () => {
+    const { decideTreeMode } = await import("../src/core/indexer/tree-mode");
+    const result = decideTreeMode(1000, true, 60000);
+    expect(result.kind).toBe("facts_only");
+    expect(result.lightMode).toBe(true);
+  });
+
+  it("returns too_large when pathCount exceeds maxPaths", async () => {
+    const { decideTreeMode } = await import("../src/core/indexer/tree-mode");
+    const result = decideTreeMode(65000, false, 60000);
+    expect(result.kind).toBe("too_large");
+    expect(result.lightMode).toBe(false);
+  });
+
+  it("returns light mode for 20000-60000 paths", async () => {
+    const { decideTreeMode } = await import("../src/core/indexer/tree-mode");
+    const result = decideTreeMode(30000, false, 60000);
+    expect(result.kind).toBe("light");
+    expect(result.lightMode).toBe(true);
+  });
+});
+
+describe("environment validation", () => {
+  it("warns when MAX_TREE_PATHS is below 60000", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { envSchema } = await import("../src/core/config/env");
+    const res = envSchema.safeParse({ MAX_TREE_PATHS: "20000" });
+    expect(res.success).toBe(true);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("MAX_TREE_PATHS overrides the default; large repositories will be rejected")
+    );
+    warnSpy.mockRestore();
+  });
+
+  it("rejects trailing garbage clearly with 'must be a number'", async () => {
+    const { envSchema } = await import("../src/core/config/env");
+    const res = envSchema.safeParse({ CACHE_GLOBAL_MAX_MB: "300MB" });
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      const issue = res.error.issues.find((i) => i.path[0] === "CACHE_GLOBAL_MAX_MB");
+      expect(issue).toBeDefined();
+      expect(issue?.message).toBe("must be a number");
+    }
+  });
+});

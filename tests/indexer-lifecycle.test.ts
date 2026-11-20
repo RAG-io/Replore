@@ -67,10 +67,10 @@ describe("Repository indexer lifecycle & resilience", () => {
       });
     });
 
-    it("accepts up to 60,000 paths and rejects larger or truncated trees", () => {
+    it("accepts up to 60,000 paths and routes truncated trees to facts-only", () => {
       expect(decideTreeMode(60_000, false).kind).toBe("light");
       expect(decideTreeMode(60_001, false).kind).toBe("too_large");
-      expect(decideTreeMode(30_000, true).kind).toBe("too_large");
+      expect(decideTreeMode(30_000, true).kind).toBe("facts_only");
     });
   });
 

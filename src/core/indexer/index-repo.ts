@@ -45,7 +45,7 @@ export interface RepoIndex {
   owner: string;
   repo: string;
   commitSha: string;
-  mode: "full" | "light";
+  mode: "full" | "light" | "facts_only";
   indexVersion: number;
   tree: TreeFileEntry[];
   parsedFiles: ParsedFileResult[];
@@ -258,7 +258,7 @@ export async function getOrBuildRepoIndex(
 
         const restored: RepoIndex = {
           owner, repo, commitSha,
-          mode: (row.mode as "full" | "light") || "full",
+          mode: (row.mode as "full" | "light" | "facts_only") || "full",
           indexVersion: row.indexVersion,
           tree: row.tree as TreeFileEntry[],
           parsedFiles,
@@ -355,6 +355,7 @@ export async function getOrBuildRepoIndex(
 
     // ── 5. Fetch tree ─────────────────────────────────────────────────────
     let entries: TreeFileEntry[] = [];
+    let useFactsOnly = false;
     try {
       const treeResult = await getRepoTree(owner, repo, commitSha, token);
       const decision = decideTreeMode(
@@ -366,7 +367,14 @@ export async function getOrBuildRepoIndex(
         throw new Error("REPO_TOO_LARGE: Repository tree exceeds maximum supported size");
       }
       entries = treeResult.entries;
-      if (decision.lightMode) {
+      if (decision.kind === "facts_only") {
+        useFactsOnly = true;
+        useLightMode = true;
+        onProgress?.(
+          "status",
+          "Tree truncated by GitHub — using facts-only mode"
+        );
+      } else if (decision.lightMode) {
         useLightMode = true;
         onProgress?.(
           "status",
@@ -709,7 +717,7 @@ export async function getOrBuildRepoIndex(
 
     const index: RepoIndex = {
       owner, repo, commitSha,
-      mode: useLightMode ? "light" : "full",
+      mode: useFactsOnly ? "facts_only" : useLightMode ? "light" : "full",
       indexVersion: INDEX_VERSION,
       tree: entries,
       parsedFiles,

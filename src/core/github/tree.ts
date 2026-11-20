@@ -24,10 +24,6 @@ export async function getRepoTree(
       recursive: "1",
     });
 
-    if (data.truncated) {
-      return { entries: [], truncated: true };
-    }
-
     const files: TreeFileEntry[] = [];
     for (const item of data.tree) {
       if (item.type === "blob" && item.path && item.sha) {
@@ -38,6 +34,10 @@ export async function getRepoTree(
           mode: item.mode,
         });
       }
+    }
+
+    if (data.truncated) {
+      return { entries: files, truncated: true };
     }
 
     return { entries: files, truncated: false };

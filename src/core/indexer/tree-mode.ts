@@ -12,6 +12,7 @@ export const LIGHT_MODE_PATH_THRESHOLD = 20_000;
 export type TreeModeDecision =
   | { kind: "full"; lightMode: false }
   | { kind: "light"; lightMode: true }
+  | { kind: "facts_only"; lightMode: true }
   | { kind: "too_large"; lightMode: false };
 
 export function decideTreeMode(
@@ -19,7 +20,10 @@ export function decideTreeMode(
   truncated: boolean,
   maxPaths: number = INDEXING_LIMITS.maxTreePaths
 ): TreeModeDecision {
-  if (truncated || pathCount > maxPaths) {
+  if (truncated) {
+    return { kind: "facts_only", lightMode: true };
+  }
+  if (pathCount > maxPaths) {
     return { kind: "too_large", lightMode: false };
   }
   if (pathCount >= LIGHT_MODE_PATH_THRESHOLD) {

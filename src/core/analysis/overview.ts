@@ -28,7 +28,7 @@ export interface OverviewData {
   owner: string;
   repo: string;
   commitSha: string;
-  mode: "full" | "light";
+  mode: "full" | "light" | "facts_only";
   defaultBranch: string;
   description: string | null;
   topics: string[];

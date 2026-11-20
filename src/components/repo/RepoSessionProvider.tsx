@@ -13,7 +13,7 @@ export interface RepoSessionState {
   progressStage?: string;
   commitSha?: string;
   defaultBranch?: string;
-  mode: "full" | "light";
+  mode: "full" | "light" | "facts_only";
   error?: {
     code: string;
     message: string;
@@ -48,7 +48,7 @@ interface OpenReadyEvent {
   type: "ready";
   commitSha: string;
   defaultBranch: string;
-  mode: "full" | "light";
+  mode: "full" | "light" | "facts_only";
   quota?: unknown;
 }
 
@@ -80,7 +80,7 @@ export function RepoSessionProvider({
   const [progressStage, setProgressStage] = useState<string>("Resolving repository...");
   const [commitSha, setCommitSha] = useState<string | undefined>();
   const [defaultBranch, setDefaultBranch] = useState<string>("main");
-  const [mode, setMode] = useState<"full" | "light">("full");
+  const [mode, setMode] = useState<"full" | "light" | "facts_only">("full");
   const [error, setError] = useState<{ code: string; message: string; friendlyMessage: string; resetAt?: string } | undefined>();
   const [showQuotaModal, setShowQuotaModal] = useState(false);
   const [reposLimit, setReposLimit] = useState<number | undefined>();
