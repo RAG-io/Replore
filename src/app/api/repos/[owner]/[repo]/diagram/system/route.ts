@@ -18,7 +18,7 @@ import { buildSystemDiagramMermaid } from "@/core/analysis/system-diagram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 180;
+export const maxDuration = 120;
 
 const SHA_PATTERN = /^[a-f0-9]{7,40}$/i;
 const bodySchema = z

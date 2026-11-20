@@ -8,7 +8,7 @@ import type { PersistedGraph } from "./graph-builder";
  * Everything here is pure; persistence and LLM calls live in the store module.
  */
 
-export const ComponentKindSchema = z.enum([
+const COMPONENT_KINDS = [
   "ui",
   "api",
   "service",
@@ -18,9 +18,9 @@ export const ComponentKindSchema = z.enum([
   "cli",
   "external",
   "other",
-]);
+] as const;
 
-export const EdgeKindSchema = z.enum([
+const EDGE_KINDS = [
   "calls",
   "imports",
   "reads",
@@ -28,7 +28,67 @@ export const EdgeKindSchema = z.enum([
   "renders",
   "configures",
   "other",
-]);
+] as const;
+
+const COMPONENT_KIND_ALIASES: Record<string, (typeof COMPONENT_KINDS)[number]> = {
+  frontend: "ui",
+  client: "ui",
+  web: "ui",
+  backend: "api",
+  server: "api",
+  route: "api",
+  handler: "api",
+  database: "data",
+  storage: "data",
+  persistence: "data",
+  queue: "infra",
+  infrastructure: "infra",
+  config: "infra",
+  package: "library",
+  module: "library",
+  script: "cli",
+  command: "cli",
+  third_party: "external",
+  thirdparty: "external",
+  external_service: "external",
+};
+
+const EDGE_KIND_ALIASES: Record<string, (typeof EDGE_KINDS)[number]> = {
+  call: "calls",
+  invoke: "calls",
+  uses: "calls",
+  import: "imports",
+  depends: "imports",
+  dependency: "imports",
+  read: "reads",
+  write: "writes",
+  render: "renders",
+  configure: "configures",
+  config: "configures",
+  depends_on: "imports",
+  imports_from: "imports",
+};
+
+function normaliseKind<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  aliases: Record<string, T>
+): T {
+  if (typeof value !== "string") return "other" as T;
+  const normalised = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if ((allowed as readonly string[]).includes(normalised)) return normalised as T;
+  return aliases[normalised] ?? ("other" as T);
+}
+
+export const ComponentKindSchema = z.preprocess(
+  (value) => normaliseKind(value, COMPONENT_KINDS, COMPONENT_KIND_ALIASES),
+  z.enum(COMPONENT_KINDS)
+);
+
+export const EdgeKindSchema = z.preprocess(
+  (value) => normaliseKind(value, EDGE_KINDS, EDGE_KIND_ALIASES),
+  z.enum(EDGE_KINDS)
+);
 
 export const SystemDiagramSchema = z.object({
   title: z.string().max(120),
@@ -284,10 +344,65 @@ export function buildSystemDiagramMermaid(diagram: EnrichedSystemDiagram): strin
   return `${lines.join("\n")}\n`;
 }
 
-/** Text prompt input assembled from persisted index facts. */
-export function buildSystemDiagramPromptContext(index: RepoIndex): string {
-  const readme =
-    Object.entries(index.metaFiles ?? {}).find(([path]) => /^readme(\..+)?$/i.test(path))?.[1] ?? "";
+export const SYSTEM_DIAGRAM_PROMPT_LIMITS = {
+  readmeChars: 3_000,
+  structureRows: 12,
+  directories: 60,
+  graphNodes: 20,
+  graphEdges: 30,
+  nodeFiles: 3,
+  promptChars: 14_000,
+} as const;
+
+/** Rough token estimate used by the input measurement script (characters / 4). */
+export function estimatePromptTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+export interface SystemDiagramPromptStats {
+  readmeChars: number;
+  readmeTruncated: boolean;
+  structureRows: number;
+  directoriesIncluded: number;
+  directoriesTotal: number;
+  directoriesTruncated: boolean;
+  graphNodes: number;
+  graphEdgesIncluded: number;
+  graphEdgesTotal: number;
+  graphEdgesTruncated: boolean;
+}
+
+export interface SystemDiagramPromptInput {
+  text: string;
+  chars: number;
+  estimatedTokens: number;
+  stats: SystemDiagramPromptStats;
+}
+
+function directoryPaths(tree: RepoIndex["tree"]): string[] {
+  const paths = new Set<string>();
+  for (const entry of tree ?? []) {
+    const parts = entry.path.split("/");
+    if (parts.length < 2) continue;
+    paths.add(parts[0]!);
+    if (parts.length >= 3) paths.add(`${parts[0]}/${parts[1]}`);
+  }
+  return [...paths].sort((a, b) => {
+    const depth = a.split("/").length - b.split("/").length;
+    return depth || a.localeCompare(b);
+  });
+}
+
+/**
+ * Builds the bounded prompt input. Sections are capped so the whole input fits
+ * the fallback provider's per-minute token budget with room for the response.
+ */
+export function buildSystemDiagramPromptInput(index: RepoIndex): SystemDiagramPromptInput {
+  const limits = SYSTEM_DIAGRAM_PROMPT_LIMITS;
+  const readmeEntry = Object.entries(index.metaFiles ?? {})
+    .filter(([path]) => /^readme(\..+)?$/i.test(path.split("/").pop() ?? ""))
+    .sort(([a], [b]) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0];
+  const fullReadme = readmeEntry?.[1] ?? "";
   const stack = Array.isArray(index.stack)
     ? (index.stack as Array<{ label?: string }>).map((chip) => chip.label).filter(Boolean)
     : [];
@@ -295,8 +410,8 @@ export function buildSystemDiagramPromptContext(index: RepoIndex): string {
     .slice(0, 8)
     .map(([name, bytes]) => `${name} (${bytes} bytes)`)
     .join(", ");
-  const structure = (index.structure ?? [])
-    .slice(0, 16)
+  const structureRows = (index.structure ?? []).slice(0, limits.structureRows);
+  const structure = structureRows
     .map((item) => `${item.directory} (${item.fileCount} files)`)
     .join(", ");
   const entryPointsRaw = index.entryPoints as
@@ -306,42 +421,91 @@ export function buildSystemDiagramPromptContext(index: RepoIndex): string {
     .slice(0, 8)
     .map((item) => `${item.path}${item.reason ? ` (${item.reason})` : ""}`)
     .join(", ");
-  const directories = [
-    ...new Set(
-      (index.tree ?? [])
-        .map((entry) => entry.path.split("/").slice(0, 2).join("/"))
-        .filter((path) => path.includes("/"))
-    ),
-  ]
-    .slice(0, 80)
-    .join(", ");
+
+  const allDirectories = directoryPaths(index.tree);
+  const directoryList = allDirectories.slice(0, limits.directories).join(", ");
 
   const persisted = index.graph as PersistedGraph | null;
-  const graphNodes = (persisted?.nodes ?? [])
-    .slice(0, 20)
-    .map((node) => `${node.id} (${node.fileCount} files; top: ${(node.topFiles ?? []).slice(0, 3).join(", ") || "none"})`)
+  const allNodes = persisted?.nodes ?? [];
+  const graphNodes = allNodes
+    .slice(0, limits.graphNodes)
+    .map((node) => {
+      const files = (node.topFiles ?? [])
+        .slice(0, limits.nodeFiles)
+        .map((path) => path.slice(0, 100))
+        .join(", ");
+      const language = node.dominantLanguage ?? "unknown";
+      return `${node.id} (${node.fileCount} files; ${language}; top: ${files || "none"})`;
+    })
     .join("\n");
-  const graphEdges = (persisted?.edges ?? [])
-    .slice(0, 30)
+
+  const allEdges = [...(persisted?.edges ?? [])].sort(
+    (a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to)
+  );
+  const graphEdges = allEdges
+    .slice(0, limits.graphEdges)
     .map((edge) => `${edge.from} -> ${edge.to} (weight ${edge.weight})`)
     .join("\n");
 
-  return `Repository: ${index.owner}/${index.repo}
+  let readmeSnippet = fullReadme.slice(0, limits.readmeChars);
+  const buildText = (readme: string): string =>
+    `Repository: ${index.owner}/${index.repo}
 Mode: ${index.mode}
 Languages: ${languages || "unknown"}
 Stack: ${stack.join(", ") || "unknown"}
-Structure: ${structure || "unknown"}
+Structure (top ${limits.structureRows} rows): ${structure || "unknown"}
 Entry points: ${entryPoints || "unknown"}
-Directories (depth <= 2): ${directories || "unknown"}
+Directories (depth <= 2, up to ${limits.directories}): ${directoryList || "unknown"}
 
-Directory graph nodes:
+Directory graph nodes (id, files, language, top ${limits.nodeFiles} files; up to ${limits.graphNodes}):
 ${graphNodes || "none"}
 
-Directory graph edges:
+Directory graph edges (top ${limits.graphEdges} by weight):
 ${graphEdges || "none"}
 
-README (<= 6,000 chars):
-${readme.slice(0, 6000)}
+README (first ${limits.readmeChars} chars):
+${readme || "none"}
 
-Return a JSON system design with at most 14 components and 25 edges. Every non-external component needs at least one path that exists in the tree.`;
+Return a JSON system design with at most 14 components and 25 edges.
+Every non-external component needs at least one path that exists in the tree.
+Keep the JSON response under 2,000 output tokens.`;
+
+  let text = buildText(readmeSnippet);
+  let readmeTruncated = fullReadme.length > limits.readmeChars;
+
+  if (text.length > limits.promptChars) {
+    const excess = text.length - limits.promptChars;
+    const nextLength = Math.max(0, readmeSnippet.length - excess - 64);
+    readmeSnippet = fullReadme.slice(0, nextLength);
+    readmeTruncated = true;
+    text = buildText(readmeSnippet);
+    if (text.length > limits.promptChars) {
+      text = `${text.slice(0, limits.promptChars)}\n[prompt truncated to fit the input budget]`;
+    }
+  }
+
+  const stats: SystemDiagramPromptStats = {
+    readmeChars: readmeSnippet.length,
+    readmeTruncated,
+    structureRows: structureRows.length,
+    directoriesIncluded: Math.min(allDirectories.length, limits.directories),
+    directoriesTotal: allDirectories.length,
+    directoriesTruncated: allDirectories.length > limits.directories,
+    graphNodes: Math.min(allNodes.length, limits.graphNodes),
+    graphEdgesIncluded: Math.min(allEdges.length, limits.graphEdges),
+    graphEdgesTotal: allEdges.length,
+    graphEdgesTruncated: allEdges.length > limits.graphEdges,
+  };
+
+  return {
+    text,
+    chars: text.length,
+    estimatedTokens: estimatePromptTokens(text),
+    stats,
+  };
+}
+
+/** Text prompt input assembled from persisted index facts. */
+export function buildSystemDiagramPromptContext(index: RepoIndex): string {
+  return buildSystemDiagramPromptInput(index).text;
 }

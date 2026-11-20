@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { cpuDeltaMs, cpuMonthKey } from "../src/core/indexer/cpu-accounting";
 import { GLOBAL_BREAKERS, INDEXING_LIMITS } from "../src/core/config/limits";
 import { env } from "../src/core/config/env";
+import { decideTreeMode, LIGHT_MODE_PATH_THRESHOLD } from "../src/core/indexer/tree-mode";
 
 describe("Repository indexer lifecycle & resilience", () => {
   describe("CPU accounting & monthly tracking", () => {
@@ -42,6 +43,34 @@ describe("Repository indexer lifecycle & resilience", () => {
       expect(INDEXING_LIMITS.maxFilesIndexed).toBe(env.MAX_FILES_INDEXED);
       expect(INDEXING_LIMITS.maxFileBytes).toBe(env.MAX_FILE_KB * 1024);
       expect(INDEXING_LIMITS.maxTreePaths).toBe(env.MAX_TREE_PATHS);
+    });
+  });
+
+  describe("tree size decisions", () => {
+    it("keeps small trees in full mode", () => {
+      expect(decideTreeMode(LIGHT_MODE_PATH_THRESHOLD - 1, false)).toEqual({
+        kind: "full",
+        lightMode: false,
+      });
+    });
+
+    it("indexes a synthetic 30,000-path tree in light mode", () => {
+      const tree = Array.from({ length: 30_000 }, (_, index) => ({
+        path: `src/generated/file-${index}.ts`,
+        blobSha: `blob-${index}`,
+        size: 10,
+      }));
+      expect(tree).toHaveLength(30_000);
+      expect(decideTreeMode(tree.length, false)).toEqual({
+        kind: "light",
+        lightMode: true,
+      });
+    });
+
+    it("accepts up to 60,000 paths and rejects larger or truncated trees", () => {
+      expect(decideTreeMode(60_000, false).kind).toBe("light");
+      expect(decideTreeMode(60_001, false).kind).toBe("too_large");
+      expect(decideTreeMode(30_000, true).kind).toBe("too_large");
     });
   });
 

@@ -64,7 +64,7 @@ export const envSchema = z.object({
   MAX_FILES_INDEXED: z.coerce.number().default(4000),
   MAX_FILE_KB: z.coerce.number().default(128),
   MAX_TAR_ENTRIES: z.coerce.number().default(20000),
-  MAX_TREE_PATHS: z.coerce.number().default(20000),
+  MAX_TREE_PATHS: z.coerce.number().default(60000),
   MAX_WORKSPACE_MANIFESTS: z.coerce.number().default(200),
   MAX_GRAPH_NODES: z.coerce.number().default(40),
   MIN_GRAPH_NODES: z.coerce.number().default(8),

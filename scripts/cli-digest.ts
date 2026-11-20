@@ -201,6 +201,10 @@ async function main(): Promise<void> {
 
   const plannedPaths = new Set(plan.files.map((file) => file.path));
   const contents = new Map<string, string>();
+  for (const path of plannedPaths) {
+    const meta = index.metaFiles[path];
+    if (meta !== undefined) contents.set(path, meta);
+  }
   if (plannedPaths.size > 0) {
     await streamRepoTarball(
       owner,

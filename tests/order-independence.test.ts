@@ -240,14 +240,14 @@ packages:
   });
 
   describe("INDEX_VERSION bump & cache behaviour", () => {
-    it("INDEX_VERSION constant is exported as 5", () => {
-      expect(INDEX_VERSION).toBe(5);
+    it("INDEX_VERSION constant is exported as 6", () => {
+      expect(INDEX_VERSION).toBe(6);
     });
 
     it("verifies version check logic in getOrBuildRepoIndex", () => {
       // Version equality check: only rows with index_version === INDEX_VERSION are cache hits
-      const currentReadyRow = { status: "ready", indexVersion: 5 };
-      const staleReadyRow = { status: "ready", indexVersion: 4 };
+      const currentReadyRow = { status: "ready", indexVersion: 6 };
+      const staleReadyRow = { status: "ready", indexVersion: 5 };
 
       expect(currentReadyRow.status === "ready" && currentReadyRow.indexVersion === INDEX_VERSION).toBe(true);
       expect(staleReadyRow.status === "ready" && staleReadyRow.indexVersion === INDEX_VERSION).toBe(false);

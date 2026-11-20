@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { z } from "zod";
-import { LlmRouter } from "../src/core/llm/router";
+import { LlmRouter, resolveLlmTimeoutMs } from "../src/core/llm/router";
 import { redis } from "../src/core/redis/client";
 import { redactSecrets } from "../src/core/llm/redact";
 import { logLlmCall } from "../src/core/llm/telemetry";
@@ -33,6 +33,7 @@ vi.mock("../src/core/redis/client", () => {
       }),
       decrby: vi.fn(async () => 0),
       eval: vi.fn(async () => [1, 1]), // default: allowed = 1, used = 1
+      pttl: vi.fn(async () => -2),
       _store: store,
     },
   };
@@ -46,6 +47,7 @@ describe("LLM Layer — Router, Breakers, Caps & BYOK", () => {
     vi.clearAllMocks();
     (redis as unknown as { _store: Map<string, string> })._store.clear();
     vi.mocked(redis.eval).mockResolvedValue([1, 1]);
+    vi.mocked(redis.pttl).mockResolvedValue(-2);
     router = new LlmRouter();
 
     // Default environment mocks
@@ -341,6 +343,86 @@ describe("LLM Layer — Router, Breakers, Caps & BYOK", () => {
     expect(res.data.answer).toBe("fallback response");
     expect(redis.set).toHaveBeenCalledWith("brk:gemini", "1", { ex: 60 });
     expect(redis.decrby).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the 90s timeout to generation purposes only", () => {
+    expect(resolveLlmTimeoutMs("system_design")).toBe(90_000);
+    expect(resolveLlmTimeoutMs("overview_ai")).toBe(90_000);
+    expect(resolveLlmTimeoutMs("chat_answer")).toBe(30_000);
+    expect(resolveLlmTimeoutMs("selector")).toBe(30_000);
+    expect(resolveLlmTimeoutMs("system_design", 5_000)).toBe(5_000);
+  });
+
+  it("waits once for the shorter breaker before a generation request", async () => {
+    (redis as unknown as { _store: Map<string, string> })._store.set("brk:gemini", "1");
+    (redis as unknown as { _store: Map<string, string> })._store.set("brk:fallback", "1");
+    vi.mocked(redis.pttl).mockImplementation(async (key: string) =>
+      key === "brk:gemini" ? 5 : 60_000
+    );
+
+    const mockGemini = vi.spyOn(router.gemini, "generateJson").mockResolvedValue({
+      data: { answer: "after-wait", count: 1 },
+      usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+    });
+    const mockFallback = vi.spyOn(router.fallback, "generateJson");
+
+    const result = await router.generateJson({
+      system: "system prompt",
+      user: "user query",
+      schema: Schema,
+      purpose: "system_design",
+    });
+
+    expect(result.data.answer).toBe("after-wait");
+    expect(result.provider).toBe("gemini");
+    expect(mockGemini).toHaveBeenCalledTimes(1);
+    expect(mockFallback).not.toHaveBeenCalled();
+    expect(vi.mocked(redis.pttl)).toHaveBeenCalledWith("brk:gemini");
+    expect(vi.mocked(redis.pttl)).toHaveBeenCalledWith("brk:fallback");
+  });
+
+  it("still tries the fallback after the forced breaker retry if Gemini fails", async () => {
+    (redis as unknown as { _store: Map<string, string> })._store.set("brk:gemini", "1");
+    (redis as unknown as { _store: Map<string, string> })._store.set("brk:fallback", "1");
+    vi.mocked(redis.pttl).mockResolvedValue(1);
+
+    vi.spyOn(router.gemini, "generateJson").mockRejectedValue(
+      new Error("HTTP 503 Service Unavailable")
+    );
+    const mockFallback = vi.spyOn(router.fallback, "generateJson").mockResolvedValue({
+      data: { answer: "fallback-after-wait", count: 1 },
+    });
+
+    const result = await router.generateJson({
+      system: "system prompt",
+      user: "user query",
+      schema: Schema,
+      purpose: "system_design",
+    });
+
+    expect(result.data.answer).toBe("fallback-after-wait");
+    expect(result.provider).toBe("fallback");
+    expect(mockFallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait when an interactive purpose sees both breakers", async () => {
+    (redis as unknown as { _store: Map<string, string> })._store.set("brk:gemini", "1");
+    (redis as unknown as { _store: Map<string, string> })._store.set("brk:fallback", "1");
+    const mockGemini = vi.spyOn(router.gemini, "generateJson");
+    const mockFallback = vi.spyOn(router.fallback, "generateJson");
+
+    await expect(
+      router.generateJson({
+        system: "system prompt",
+        user: "user query",
+        schema: Schema,
+        purpose: "selector",
+      })
+    ).rejects.toThrow("GLOBAL_LLM_BUSY");
+
+    expect(vi.mocked(redis.pttl)).not.toHaveBeenCalled();
+    expect(mockGemini).not.toHaveBeenCalled();
+    expect(mockFallback).not.toHaveBeenCalled();
   });
 
   it("asserts exact Redis command lifecycle on failure (flag check, cap reserve, refund, breaker trip)", async () => {

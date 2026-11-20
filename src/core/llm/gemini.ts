@@ -56,6 +56,7 @@ export class GeminiProvider implements LlmProvider {
             systemInstruction: { parts: [{ text: req.system }] },
             responseMimeType: "application/json",
             temperature: temp ?? req.temperature ?? 0.2,
+            maxOutputTokens: req.maxOutputTokens,
             abortSignal: req.signal,
           },
         });

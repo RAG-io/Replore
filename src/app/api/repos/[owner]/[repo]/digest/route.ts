@@ -223,6 +223,12 @@ export async function POST(
 
     const plannedPaths = new Set(plan.files.map((file) => file.path));
     const contents = new Map<string, string>();
+    // Meta files come from the index so resolved README symlinks are available
+    // even when the archive does not contain a regular file for them.
+    for (const path of plannedPaths) {
+      const meta = index.metaFiles[path];
+      if (meta !== undefined) contents.set(path, meta);
+    }
     if (plannedPaths.size > 0) {
       await streamRepoTarball(
         owner,

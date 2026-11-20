@@ -155,6 +155,7 @@ export async function generateOverviewAiUncached(
       apiKey,
       signal,
       temperature: 0.2,
+      purpose: "overview_ai",
     });
 
     const treePathSet = new Set(index.tree.map((f) => f.path));

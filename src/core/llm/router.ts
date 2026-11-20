@@ -1,6 +1,6 @@
 import { GeminiProvider } from "./gemini";
 import { OpenAiCompatProvider } from "./openai-compat";
-import { JsonGenerateRequest, StreamTextRequest, Usage } from "./types";
+import { JsonGenerateRequest, LlmPurpose, StreamTextRequest, Usage } from "./types";
 import { env } from "../config/env";
 import { redis } from "../redis/client";
 import { RESERVE_COUNTER_LUA } from "../quota/lua";
@@ -58,6 +58,27 @@ function shouldTripBreaker(err: unknown): boolean {
 }
 
 const FIRST_TOKEN_TIMEOUT_MS = 15000;
+const GENERATION_TIMEOUT_MS = 90_000;
+const BREAKER_MAX_WAIT_MS = 20_000;
+const GENERATION_PURPOSES = new Set<LlmPurpose>(["system_design", "overview_ai"]);
+
+/**
+ * Non-interactive generation gets a longer budget than chat. A request-level
+ * override wins over both, so callers can tune a single call without changing
+ * the interactive defaults.
+ */
+export function resolveLlmTimeoutMs(
+  purpose: LlmPurpose | undefined,
+  overrideMs?: number
+): number {
+  if (overrideMs && overrideMs > 0) return overrideMs;
+  if (purpose && GENERATION_PURPOSES.has(purpose)) return GENERATION_TIMEOUT_MS;
+  return env.LLM_TIMEOUT_MS || 30000;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function withTimeout<T>(
   fn: (signal: AbortSignal) => Promise<T>,
@@ -177,6 +198,32 @@ export class LlmRouter {
     }
   }
 
+  /** Remaining breaker TTL in milliseconds, or null when unavailable. */
+  private async breakerRemainingMs(provider: "gemini" | "fallback"): Promise<number | null> {
+    try {
+      const ttl = await redis.pttl(`brk:${provider}`);
+      if (typeof ttl !== "number" || ttl < 0) return null;
+      return ttl;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Waits once for the shorter breaker to clear when both providers are blocked.
+   * The wait is capped so a generation request cannot hang indefinitely.
+   */
+  private async waitForBreakerRetry(): Promise<void> {
+    const [geminiMs, fallbackMs] = await Promise.all([
+      this.breakerRemainingMs("gemini"),
+      this.breakerRemainingMs("fallback"),
+    ]);
+    const known = [geminiMs, fallbackMs].filter((value): value is number => value !== null);
+    if (known.length === 0) return;
+    const waitMs = Math.min(Math.min(...known), BREAKER_MAX_WAIT_MS);
+    if (waitMs > 0) await sleep(waitMs);
+  }
+
   /** Trip Redis breaker flag brk:{provider} for durationSec */
   private async tripBreaker(provider: "gemini" | "fallback", durationSec: number): Promise<void> {
     try {
@@ -222,11 +269,13 @@ export class LlmRouter {
     }
   }
 
-  async generateJson<T>(req: JsonGenerateRequest<T>): Promise<{ data: T; usage?: Usage }> {
+  async generateJson<T>(
+    req: JsonGenerateRequest<T>
+  ): Promise<{ data: T; usage?: Usage; provider: "gemini" | "fallback" }> {
     const purpose = req.purpose || "other";
+    const callTimeoutMs = resolveLlmTimeoutMs(purpose, req.timeoutMs);
 
     // ── 1. BYOK Mode (Visitor Gemini Key) ──────────────────────────────────
-    const callTimeoutMs = env.LLM_TIMEOUT_MS || 30000;
 
     if (req.apiKey) {
       const start = Date.now();
@@ -247,7 +296,7 @@ export class LlmRouter {
           status: "success",
           byok: true,
         });
-        return result;
+        return { ...result, provider: "gemini" };
       } catch (err: unknown) {
         logLlmCall({
           provider: "gemini",
@@ -263,8 +312,24 @@ export class LlmRouter {
     }
 
     // ── 2. Primary Provider: Google Gemini ────────────────────────────────
-    const geminiConfigured = !!(env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"]);
-    const geminiBroken = await this.isProviderBroken("gemini");
+    const geminiConfigured = !!(process.env["GEMINI_API_KEY"] ?? env.GEMINI_API_KEY);
+    const fallbackConfigured = !!(process.env["FALLBACK_API_KEY"] ?? env.FALLBACK_API_KEY);
+    let geminiBroken = await this.isProviderBroken("gemini");
+    let fallbackBroken = geminiBroken ? await this.isProviderBroken("fallback") : false;
+    let forcedBreakerRetry = false;
+
+    if (
+      geminiConfigured &&
+      fallbackConfigured &&
+      geminiBroken &&
+      fallbackBroken &&
+      GENERATION_PURPOSES.has(purpose)
+    ) {
+      await this.waitForBreakerRetry();
+      geminiBroken = false;
+      fallbackBroken = false;
+      forcedBreakerRetry = true;
+    }
 
     if (geminiConfigured && !geminiBroken) {
       const cap = await this.reserveGlobalCap("gemini");
@@ -286,7 +351,7 @@ export class LlmRouter {
             latencyMs: Date.now() - start,
             status: "success",
           });
-          return result;
+          return { ...result, provider: "gemini" };
         } catch (err: unknown) {
           await this.refundGlobalCap(cap.key);
           const duration = parseRetryAfter(err);
@@ -300,14 +365,14 @@ export class LlmRouter {
             latencyMs: Date.now() - start,
             status: shouldTripBreaker(err) ? "rate_limited" : "error",
           });
+          if (!forcedBreakerRetry) {
+            fallbackBroken = await this.isProviderBroken("fallback");
+          }
         }
       }
     }
 
     // ── 3. Fallback Provider: OpenAI-Compatible (Groq / OpenRouter) ────────
-    const fallbackConfigured = !!(env.FALLBACK_API_KEY || process.env["FALLBACK_API_KEY"]);
-    const fallbackBroken = await this.isProviderBroken("fallback");
-
     if (fallbackConfigured && !fallbackBroken) {
       const cap = await this.reserveGlobalCap("fallback");
       if (!cap.allowed) {
@@ -331,7 +396,7 @@ export class LlmRouter {
           latencyMs: Date.now() - start,
           status: "success",
         });
-        return result;
+        return { ...result, provider: "fallback" };
       } catch (err: unknown) {
         await this.refundGlobalCap(cap.key);
         const duration = parseRetryAfter(err);
@@ -363,7 +428,7 @@ export class LlmRouter {
 
   async *streamText(req: StreamTextRequest): AsyncIterable<{ text: string } | { usage: Usage }> {
     const purpose = req.purpose || "other";
-    const callTimeoutMs = env.LLM_TIMEOUT_MS || 30000;
+    const callTimeoutMs = resolveLlmTimeoutMs(purpose);
 
     // ── 1. BYOK Mode (Visitor Gemini Key) ──────────────────────────────────
     if (req.apiKey) {
@@ -412,7 +477,7 @@ export class LlmRouter {
     }
 
     // ── 2. Primary Provider: Google Gemini ────────────────────────────────
-    const geminiConfigured = !!(env.GEMINI_API_KEY || process.env["GEMINI_API_KEY"]);
+    const geminiConfigured = !!(process.env["GEMINI_API_KEY"] ?? env.GEMINI_API_KEY);
     const geminiBroken = await this.isProviderBroken("gemini");
 
     if (geminiConfigured && !geminiBroken) {
@@ -485,7 +550,7 @@ export class LlmRouter {
     }
 
     // ── 3. Fallback Provider: OpenAI-Compatible ───────────────────────────
-    const fallbackConfigured = !!(env.FALLBACK_API_KEY || process.env["FALLBACK_API_KEY"]);
+    const fallbackConfigured = !!(process.env["FALLBACK_API_KEY"] ?? env.FALLBACK_API_KEY);
     const fallbackBroken = await this.isProviderBroken("fallback");
 
     if (fallbackConfigured && !fallbackBroken) {

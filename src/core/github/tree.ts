@@ -4,6 +4,8 @@ export interface TreeFileEntry {
   path: string;
   blobSha: string;
   size: number;
+  /** Git file mode (e.g. 100644 for files, 120000 for symlinks). */
+  mode?: string;
 }
 
 export async function getRepoTree(
@@ -33,6 +35,7 @@ export async function getRepoTree(
           path: item.path,
           blobSha: item.sha,
           size: item.size || 0,
+          mode: item.mode,
         });
       }
     }

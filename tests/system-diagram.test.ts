@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSystemDiagramMermaid,
+  buildSystemDiagramPromptInput,
+  SYSTEM_DIAGRAM_PROMPT_LIMITS,
   validateSystemDiagram,
   type EnrichedSystemDiagram,
   type SystemDiagramOutput,
 } from "../src/core/analysis/system-diagram";
+import type { RepoIndex } from "../src/core/indexer/index-repo";
 import {
   buildLayeredSvg,
   computeLayeredLayout,
@@ -181,6 +184,87 @@ describe("buildSystemDiagramMermaid", () => {
     expect(mermaid).toContain("ui_main");
     expect(mermaid).not.toContain('calls "now"');
     expect(mermaid.split("\n").every((line) => !line.includes("\n"))).toBe(true);
+  });
+});
+
+describe("buildSystemDiagramPromptInput", () => {
+  function oversizedIndex(): RepoIndex {
+    const tree = Array.from({ length: 200 }, (_, index) => ({
+      path: `pkg${index}/src/file${index}.ts`,
+      blobSha: `b${index}`,
+      size: 10,
+    }));
+    const nodes = Array.from({ length: 30 }, (_, index) => ({
+      id: `pkg${index}`,
+      fileCount: index + 1,
+      dominantLanguage: "TypeScript",
+      inWeight: 0,
+      outWeight: 0,
+      topFiles: Array.from({ length: 8 }, (__, fileIndex) => `pkg${index}/src/file${fileIndex}.ts`),
+    }));
+    const edges = Array.from({ length: 40 }, (_, index) => ({
+      from: `pkg${index}`,
+      to: `pkg${(index + 1) % 40}`,
+      weight: index + 1,
+      samples: [],
+    }));
+
+    return {
+      owner: "acme",
+      repo: "huge",
+      commitSha: "abcdef123456",
+      mode: "full",
+      indexVersion: 6,
+      tree,
+      parsedFiles: [],
+      metaFiles: { "README.md": "r".repeat(12_000) },
+      languages: { TypeScript: 1_000_000 },
+      loc: null,
+      totalLines: 0,
+      dirCount: 200,
+      sourceBytes: 2_000,
+      structure: Array.from({ length: 20 }, (_, index) => ({
+        directory: `pkg${index}`,
+        fileCount: 10,
+        moduleCount: 1,
+        dominantLanguage: "TypeScript",
+      })),
+      fileMap: new Map(),
+      workspacePackages: {},
+      stack: [{ label: "TypeScript" }, { label: "Node.js" }],
+      entryPoints: null,
+      graph: { depth: 1, mode: "directory", nodes, edges, edgeCount: 40, unresolvedCount: 0 },
+      stats: null,
+      cpuMs: 1,
+      createdAt: Date.now(),
+    } as RepoIndex;
+  }
+
+  it("trims oversized input to the prompt budget and records what was cut", () => {
+    const prompt = buildSystemDiagramPromptInput(oversizedIndex());
+    const limits = SYSTEM_DIAGRAM_PROMPT_LIMITS;
+
+    expect(prompt.estimatedTokens).toBeLessThanOrEqual(3_500);
+    expect(prompt.chars).toBeLessThanOrEqual(limits.promptChars);
+    expect(prompt.stats.readmeChars).toBeLessThanOrEqual(limits.readmeChars);
+    expect(prompt.stats.readmeTruncated).toBe(true);
+    expect(prompt.stats.structureRows).toBe(limits.structureRows);
+    expect(prompt.stats.directoriesIncluded).toBe(limits.directories);
+    expect(prompt.stats.directoriesTruncated).toBe(true);
+    expect(prompt.stats.graphNodes).toBe(limits.graphNodes);
+    expect(prompt.stats.graphEdgesIncluded).toBe(limits.graphEdges);
+    expect(prompt.stats.graphEdgesTruncated).toBe(true);
+  });
+
+  it("keeps the highest-weight edges and only three files per node", () => {
+    const prompt = buildSystemDiagramPromptInput(oversizedIndex());
+
+    expect(prompt.text).toContain("pkg39 -> pkg0 (weight 40)");
+    expect(prompt.text).not.toContain("pkg9 -> pkg10 (weight 10)");
+    expect(prompt.text).toContain(
+      "pkg0 (1 files; TypeScript; top: pkg0/src/file0.ts, pkg0/src/file1.ts, pkg0/src/file2.ts)"
+    );
+    expect(prompt.text).not.toContain("pkg0/src/file3.ts");
   });
 });
 

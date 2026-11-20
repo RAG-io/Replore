@@ -152,6 +152,7 @@ export async function generateSystemDiagramUncached(
       signal,
       temperature: 0.2,
       purpose: "system_design",
+      maxOutputTokens: 2000,
     });
 
     const enriched = enrichSystemDiagram(index, response.data);

@@ -4,7 +4,7 @@
  * Capabilities:
  *   - Index lock (SET NX PX 180000) on Redis; waiter polls Postgres every 1.5 s
  *   - CPU accounting: process.cpuUsage() delta → cpu_ms + INCRBY g:cpu:{month}
- *   - Light mode: CPU breaker ≥ 90%, archive too large, missing Content-Length → abort → restart
+ *   - Light mode: CPU breaker ≥ 90%, archive too large, missing Content-Length, or 20k–60k tree paths
  *   - Archive caps from env (MAX_ARCHIVE_MB, MAX_SOURCE_MB, MAX_FILES_INDEXED, …)
  *   - LOC counting per language for all eligible text files
  *   - Workspace packages bounded (depth ≤ 3, ≤ 30 files, ≤ 64 KB each)
@@ -13,6 +13,8 @@
  */
 
 import { getRepoTree, TreeFileEntry } from "../github/tree";
+import { resolveReadmeSymlinks } from "./readme-symlinks";
+import { decideTreeMode } from "./tree-mode";
 import { streamRepoTarball } from "../github/archive";
 import { parseSourceFile, ParsedFileResult } from "./parser";
 import { getLanguageForPath, detectLanguageName, detectLanguagesFromTree } from "./languages";
@@ -355,10 +357,22 @@ export async function getOrBuildRepoIndex(
     let entries: TreeFileEntry[] = [];
     try {
       const treeResult = await getRepoTree(owner, repo, commitSha, token);
-      if (treeResult.truncated || treeResult.entries.length > INDEXING_LIMITS.maxTreePaths) {
+      const decision = decideTreeMode(
+        treeResult.entries.length,
+        treeResult.truncated,
+        INDEXING_LIMITS.maxTreePaths
+      );
+      if (decision.kind === "too_large") {
         throw new Error("REPO_TOO_LARGE: Repository tree exceeds maximum supported size");
       }
       entries = treeResult.entries;
+      if (decision.lightMode) {
+        useLightMode = true;
+        onProgress?.(
+          "status",
+          `Large tree (${entries.length.toLocaleString()} paths) — using light mode`
+        );
+      }
     } catch (err) {
       const msg = (err as Error).message;
       if (msg.includes("REPO_TOO_LARGE")) throw err;
@@ -545,7 +559,22 @@ export async function getOrBuildRepoIndex(
       }
     }
 
-    // ── 8. Post-archive computations ──────────────────────────────────────
+    // ── 8. Resolve README symlinks to their in-repo targets ───────────────
+    const readmeResolution = await resolveReadmeSymlinks({
+      owner,
+      repo,
+      token,
+      entries,
+      metaFiles,
+    });
+    if (readmeResolution.resolved.length > 0) {
+      onProgress?.(
+        "indexing",
+        `Resolved README symlink${readmeResolution.resolved.length === 1 ? "" : "s"}: ${readmeResolution.resolved.join(", ")}`
+      );
+    }
+
+    // ── 9. Post-archive computations ──────────────────────────────────────
     const collectedWorkspace = collectWorkspacePackages(workspaceManifestInputs);
     const workspacePackages = collectedWorkspace.packages;
     const allDepNames = Object.values(collectedWorkspace.manifests).flatMap((m) => m.dependencyNames);
@@ -607,7 +636,7 @@ export async function getOrBuildRepoIndex(
       return { directory, fileCount, moduleCount, dominantLanguage };
     }).sort((a, b) => b.fileCount - a.fileCount || a.directory.localeCompare(b.directory));
 
-    // ── 9. Deterministic analysis ────────────────────────────────
+    // ── 10. Deterministic analysis ───────────────────────────────
     let stack: unknown = null;
     let entryPoints: unknown = null;
     let graph: unknown = null;
@@ -671,7 +700,7 @@ export async function getOrBuildRepoIndex(
       entryPoints = { entries: epList, startReading: [], howToRun };
     }
 
-    // ── 10. CPU delta ─────────────────────────────────────────────────────
+    // ── 11. CPU delta ─────────────────────────────────────────────────────
     const cpuEnd: CpuUsageSnapshot = process.cpuUsage();
     const cpuMs = cpuDeltaMs(cpuStart, cpuEnd);
     await incrementCpuCounter(cpuMs);
@@ -703,7 +732,7 @@ export async function getOrBuildRepoIndex(
 
     indexCache.set(cacheKey, index);
 
-    // ── 11. Persist to Postgres ───────────────────────────────────────────
+    // ── 12. Persist to Postgres ───────────────────────────────────────────
     onProgress?.("saving", "Saving index...");
     try {
       await db

@@ -23,6 +23,10 @@ export interface JsonGenerateRequest<T> {
   signal?: AbortSignal;
   purpose?: LlmPurpose;
   apiKey?: string; // BYOK visitor key
+  /** Maximum completion tokens. Omitted when the provider default is desired. */
+  maxOutputTokens?: number;
+  /** Explicit per-call timeout. Falls back to the purpose default. */
+  timeoutMs?: number;
 }
 
 export interface StreamTextRequest {

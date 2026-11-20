@@ -154,7 +154,11 @@ describe("getOrGenerateSystemDiagram", () => {
     expect(outcome.status).toBe("ok");
     expect(mocks.reserveAiExtraQuota).not.toHaveBeenCalled();
     expect(mocks.generateJson).toHaveBeenCalledWith(
-      expect.objectContaining({ apiKey: "visitor-key", purpose: "system_design" })
+      expect.objectContaining({
+        apiKey: "visitor-key",
+        purpose: "system_design",
+        maxOutputTokens: 2000,
+      })
     );
   });
 

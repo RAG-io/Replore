@@ -65,6 +65,7 @@ export class OpenAiCompatProvider implements LlmProvider {
             ],
             response_format: forcePromptJson ? undefined : { type: "json_object" },
             temperature: temp ?? req.temperature ?? 0.2,
+            max_tokens: req.maxOutputTokens,
           },
           { signal: req.signal }
         );
