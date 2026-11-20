@@ -1,10 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback } from "react";
 import { Logo } from "@/components/brand/Logo";
 import { GithubIcon } from "@/components/brand/GithubIcon";
 
 export function LandingFooter() {
+  const pathname = usePathname();
+  const router = useRouter();
+
+  const handleHashClick = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+      const hash = href.startsWith("/#") ? href.slice(1) : null;
+      if (!hash) return;
+      e.preventDefault();
+      if (pathname === "/") {
+        document.querySelector(hash)?.scrollIntoView({ behavior: "smooth" });
+      } else {
+        router.push(href);
+      }
+    },
+    [pathname, router]
+  );
+
   return (
     <footer className="border-t border-[var(--border)] py-12 md:py-16 bg-[var(--bg)] text-xs text-[var(--text-muted)]">
       <div className="max-w-[1120px] mx-auto px-6 space-y-8">
@@ -18,10 +37,10 @@ export function LandingFooter() {
 
           {/* Navigation Links */}
           <nav className="flex flex-wrap items-center gap-6 text-xs">
-            <Link href="#features" className="hover:text-[var(--text)] transition-colors no-underline">
+            <Link href="/#features" onClick={(e) => handleHashClick(e, "/#features")} className="hover:text-[var(--text)] transition-colors no-underline">
               Features
             </Link>
-            <Link href="#how-it-works" className="hover:text-[var(--text)] transition-colors no-underline">
+            <Link href="/#how-it-works" onClick={(e) => handleHashClick(e, "/#how-it-works")} className="hover:text-[var(--text)] transition-colors no-underline">
               How it works
             </Link>
             <Link href="/pricing" className="hover:text-[var(--text)] transition-colors no-underline">

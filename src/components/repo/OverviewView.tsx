@@ -380,9 +380,10 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
         <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--warning)]/10 border border-[var(--warning)]/30 flex items-start gap-3 text-xs text-[var(--warning)]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            <strong>Light-mode indexing is active.</strong> This repository exceeds the
-            free-tier indexing limits, so AST parsing and deep import analysis are
-            restricted. Deterministic facts below still come from the repository tree.
+            <strong>Light-mode indexing is active.</strong> This repository is large
+            (20,000+ paths), so it was indexed from the repository tree and metadata
+            without AST parsing or deep import analysis. Deterministic facts below
+            still come from the real tree.
           </span>
         </div>
       ) : null}

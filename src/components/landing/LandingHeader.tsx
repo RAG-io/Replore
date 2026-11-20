@@ -1,17 +1,22 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/brand/Logo";
 
 const NAV_LINKS = [
-  { href: "#features", label: "Features" },
-  { href: "#how-it-works", label: "How it works" },
+  { href: "/#features", label: "Features" },
+  { href: "/#how-it-works", label: "How it works" },
   { href: "/pricing", label: "Pricing" },
 ] as const;
 
+type NavLink = (typeof NAV_LINKS)[number];
+
 export function LandingHeader() {
   const [scrolled, setScrolled] = useState(false);
+  const pathname = usePathname();
+  const router = useRouter();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -20,6 +25,29 @@ export function LandingHeader() {
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
+
+  /**
+   * Hash-aware navigation handler.
+   * - On the landing page (`/`): prevent default and scroll the element into view.
+   * - On any other page: push the full `/#hash` URL so the browser navigates to
+   *   the root and then scrolls to the anchor once the page has mounted.
+   */
+  const handleNavClick = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>, link: NavLink) => {
+      const hash = link.href.startsWith("/#") ? link.href.slice(1) : null;
+      if (!hash) return; // plain path — let Link handle it
+
+      if (pathname === "/") {
+        e.preventDefault();
+        document.querySelector(hash)?.scrollIntoView({ behavior: "smooth" });
+      } else {
+        // Navigate to root with hash; browser scrolls once page settles.
+        e.preventDefault();
+        router.push(link.href);
+      }
+    },
+    [pathname, router]
+  );
 
   return (
     <header
@@ -41,6 +69,7 @@ export function LandingHeader() {
             <Link
               key={link.href}
               href={link.href}
+              onClick={(e) => handleNavClick(e, link)}
               className="text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text)] transition-colors no-underline"
             >
               {link.label}

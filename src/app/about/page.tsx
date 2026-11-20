@@ -48,7 +48,7 @@ export default function AboutPage() {
             <h2 className="text-xl font-bold text-[var(--text)]">Limitations & Approximations</h2>
             <ul className="space-y-2 text-sm text-[var(--text-muted)] list-disc list-inside">
               <li>Supports public GitHub repositories only. Private repositories cannot be opened.</li>
-              <li>Repositories over 50 MB compressed or 20,000 files fall back to light-mode indexing.</li>
+              <li>Repositories with 20,000–60,000 paths use light-mode indexing. Larger or truncated trees are not supported.</li>
               <li>Approximate line counts are derived from tarball byte estimates.</li>
               <li>Rate limiting is enforced anonymously per IP hash and signed visitor cookie.</li>
             </ul>
