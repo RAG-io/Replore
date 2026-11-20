@@ -45,7 +45,17 @@ function indentTree(paths: string[]): string {
     .join("\n");
 }
 
-export function buildMarkdownReport(overview: OverviewData, generatedAt = new Date()): string {
+export interface ReportSystemDiagram {
+  title: string;
+  summary: string;
+  mermaid: string;
+}
+
+export function buildMarkdownReport(
+  overview: OverviewData,
+  generatedAt = new Date(),
+  systemDiagram?: ReportSystemDiagram | null
+): string {
   const lines: string[] = [];
 
   lines.push(`# ${overview.owner}/${overview.repo}`);
@@ -145,6 +155,19 @@ export function buildMarkdownReport(overview: OverviewData, generatedAt = new Da
       for (const note of overview.howToRun.notes) lines.push(`> ${note}`);
       lines.push("");
     }
+  }
+
+  if (systemDiagram && systemDiagram.mermaid.trim()) {
+    lines.push("## System design");
+    lines.push("");
+    lines.push(`**${cell(systemDiagram.title)}**`);
+    lines.push("");
+    lines.push(systemDiagram.summary.replace(/\n+/g, " ").trim());
+    lines.push("");
+    lines.push("```mermaid");
+    lines.push(systemDiagram.mermaid.trimEnd());
+    lines.push("```");
+    lines.push("");
   }
 
   if (overview.largestFiles.length > 0) {

@@ -69,7 +69,7 @@ describe("Phase 6: Burst Limiter, Route Guards & Refund Logic", () => {
       quotaMock.reserveQuestionQuota.mockRejectedValueOnce(
         new Error("QUOTA_BACKEND_DOWN: Redis ECONNREFUSED")
       );
-      await expect(reserveQuestionQuota("actor123", 1)).rejects.toThrow("QUOTA_BACKEND_DOWN");
+      await expect(reserveQuestionQuota("actor123", "ip-hash", 1)).rejects.toThrow("QUOTA_BACKEND_DOWN");
     });
   });
 

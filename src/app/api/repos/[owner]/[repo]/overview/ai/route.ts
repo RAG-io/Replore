@@ -71,7 +71,7 @@ export async function POST(
   let charged = false;
   if (!apiKey) {
     try {
-      const reservation = await reserveAiExtraQuota(actor.id, 1);
+      const reservation = await reserveAiExtraQuota(actor.id, actor.ipHash, 1);
       if (!reservation.allowed) {
         const usage = await getActorQuotaUsage(actor.id).catch(() => null);
         const response = NextResponse.json({
@@ -104,7 +104,7 @@ export async function POST(
     });
 
     if (!generated) {
-      if (charged) await refundCounter(actor.id, "aiextras", 1).catch(() => {});
+      if (charged) await refundCounter(actor.id, "aiextras", 1, actor.ipHash).catch(() => {});
       const response = NextResponse.json({ available: false, cached: false, reason: "llm" });
       if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
       return response;
@@ -120,8 +120,21 @@ export async function POST(
     });
     if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
     return response;
-  } catch {
-    if (charged) await refundCounter(actor.id, "aiextras", 1).catch(() => {});
+  } catch (err: unknown) {
+    if (charged) await refundCounter(actor.id, "aiextras", 1, actor.ipHash).catch(() => {});
+    if (((err as Error).message ?? "").includes("REPO_TOO_LARGE")) {
+      const response = NextResponse.json(
+        {
+          error: {
+            code: "REPO_TOO_LARGE",
+            message: "This repository is too large to analyze on the free tier. Try a smaller repository.",
+          },
+        },
+        { status: 422 }
+      );
+      if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
+      return response;
+    }
     const response = NextResponse.json({ available: false, cached: false, reason: "llm" });
     if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
     return response;

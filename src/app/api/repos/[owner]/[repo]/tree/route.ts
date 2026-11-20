@@ -100,6 +100,17 @@ export async function GET(
       return NextResponse.json({ error: { code: err.code, message: err.message, resetAt: err.resetAt } }, { status: 503 });
     }
     const msg = (err as Error).message || "";
+    if (msg.includes("REPO_TOO_LARGE")) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "REPO_TOO_LARGE",
+            message: "This repository is too large to analyze on the free tier. Try a smaller repository.",
+          },
+        },
+        { status: 422 }
+      );
+    }
     const status = (err as { status?: number }).status;
     const isRateLimit =
       status === 403 ||

@@ -17,7 +17,8 @@ export async function streamRepoTarball(
   commitSha: string,
   token?: string,
   onFile?: (file: StreamedFileEntry) => Promise<void> | void,
-  plannedPaths?: Set<string>
+  plannedPaths?: Set<string>,
+  options?: { maxFileBytes?: number }
 ): Promise<{ totalFiles: number; totalBytes: number }> {
   const authToken = token || env.GITHUB_SERVER_PAT;
 
@@ -104,7 +105,7 @@ export async function streamRepoTarball(
     let compressedBytes = 0;
     const maxEntries = env.MAX_TAR_ENTRIES;
     const maxBytes = env.MAX_UNCOMPRESSED_MB * 1024 * 1024;
-    const maxFileBytes = env.MAX_FILE_KB * 1024;
+    const maxFileBytes = options?.maxFileBytes ?? env.MAX_FILE_KB * 1024;
 
     extract.on("entry", async (header, stream, next) => {
       totalEntries++;

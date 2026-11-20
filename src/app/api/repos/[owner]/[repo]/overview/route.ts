@@ -115,7 +115,18 @@ export async function GET(
     return NextResponse.json(data, {
       headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" },
     });
-  } catch {
+  } catch (err: unknown) {
+    if (((err as Error).message ?? "").includes("REPO_TOO_LARGE")) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "REPO_TOO_LARGE",
+            message: "This repository is too large to analyze on the free tier. Try a smaller repository.",
+          },
+        },
+        { status: 422 }
+      );
+    }
     return NextResponse.json(
       {
         error: {

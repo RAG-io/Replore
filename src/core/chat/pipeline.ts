@@ -49,6 +49,7 @@ export interface ChatPipelineRequest {
   token?: string;
   apiKey?: string;
   actorId?: string;
+  ipHash?: string;
   signal?: AbortSignal;
   /** Optional observer used by CLI tooling to report per-stage timings. */
   onStageTiming?: (stage: PipelineStage, ms: number, detail?: StageTimingDetail) => void;
@@ -104,6 +105,7 @@ export async function* runChatPipeline(
     token,
     apiKey,
     actorId,
+    ipHash,
     signal,
     onStageTiming,
   } = req;
@@ -256,6 +258,7 @@ export async function* runChatPipeline(
       commitSha: index.commitSha,
       index,
       actorId,
+      ipHash,
       apiKey,
       signal,
     });

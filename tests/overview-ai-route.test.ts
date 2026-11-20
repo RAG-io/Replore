@@ -107,7 +107,7 @@ describe("POST /overview/ai", () => {
     const body = await response.json();
     expect(body).toMatchObject({ available: true, cached: false, summary: generated.summary });
     expect(mocks.reserveAiExtraQuota).toHaveBeenCalledTimes(1);
-    expect(mocks.reserveAiExtraQuota).toHaveBeenCalledWith("actor-1", 1);
+    expect(mocks.reserveAiExtraQuota).toHaveBeenCalledWith("actor-1", "ip-hash", 1);
     expect(mocks.generateOverviewAiUncached).toHaveBeenCalledWith(
       expect.objectContaining({ commitSha: "abcdef1", fallbackOnError: false })
     );
@@ -146,6 +146,6 @@ describe("POST /overview/ai", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).toMatchObject({ available: false, cached: false, reason: "llm" });
-    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "aiextras", 1);
+    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "aiextras", 1, "ip-hash");
   });
 });

@@ -102,7 +102,7 @@ describe("chat route terminal sequencing", () => {
     const types = events.map((event) => event.type);
 
     expect(types.indexOf("quota")).toBeLessThan(types.indexOf("done"));
-    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "questions", 1);
+    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "questions", 1, "ip-hash");
   });
 
   it("does not refund a fully streamed, uncached answer", async () => {
@@ -122,7 +122,7 @@ describe("chat route refunds", () => {
     const events = await readEvents(await POST(request()));
 
     expect(events.some((event) => event.type === "error")).toBe(true);
-    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "questions", 1);
+    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "questions", 1, "ip-hash");
   });
 
   it("refunds when the client aborts before the first delta", async () => {
@@ -145,7 +145,7 @@ describe("chat route refunds", () => {
 
     const events = await readEvents(response);
     expect(events.some((event) => event.type === "delta")).toBe(false);
-    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "questions", 1);
+    expect(mocks.refundCounter).toHaveBeenCalledWith("actor-1", "questions", 1, "ip-hash");
   });
 });
 

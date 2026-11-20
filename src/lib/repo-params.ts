@@ -67,7 +67,7 @@ export function parseRepoParams(
   return { owner: result.owner, repo: result.repo };
 }
 
-export type RepoTab = "overview" | "chat" | "files" | "diagram";
+export type RepoTab = "overview" | "chat" | "files" | "diagram" | "digest";
 
 /**
  * Constructs canonical repository URLs without hand-built string concatenation.

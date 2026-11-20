@@ -24,6 +24,7 @@ import {
   Trash2,
   MessageSquare,
   FileCode2,
+  FileText,
   LayoutDashboard,
   Network,
 } from "lucide-react";
@@ -85,6 +86,7 @@ export function AppTopBar({
     if (pathname.endsWith("/chat")) return "chat";
     if (pathname.endsWith("/files")) return "files";
     if (pathname.endsWith("/diagram")) return "diagram";
+    if (pathname.endsWith("/digest")) return "digest";
     return "overview";
   }, [pathname, owner, repo]);
 
@@ -303,6 +305,18 @@ export function AppTopBar({
                   >
                     <Network className="w-4 h-4" />
                     Diagram
+                  </Link>
+
+                  <Link
+                    href={repoPath(owner, repo, "digest")}
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium transition-colors border-b-2 ${
+                      currentTab === "digest"
+                        ? "border-[var(--primary)] text-[var(--text)]"
+                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    <FileText className="w-4 h-4" />
+                    Digest
                   </Link>
                 </nav>
               </div>
@@ -581,6 +595,17 @@ export function AppTopBar({
             >
               <Network className="w-3.5 h-3.5" />
               Diagram
+            </Link>
+            <Link
+              href={repoPath(owner, repo, "digest")}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] text-xs font-medium whitespace-nowrap transition-colors ${
+                currentTab === "digest"
+                  ? "bg-[var(--primary)] text-white"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Digest
             </Link>
           </div>
         )}

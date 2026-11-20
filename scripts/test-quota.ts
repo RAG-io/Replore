@@ -181,11 +181,11 @@ async function runTests() {
 
   // C. Question Quota (Counter Lua)
   console.log(`\n  [C] Testing Question Quota (Limit = ${QUOTA_LIMITS.questionsPerDay}/day):`);
-  const q1 = await reserveQuestionQuota(testActor, 1);
+  const q1 = await reserveQuestionQuota(testActor, testIpHash, 1);
   console.log("    1. Reserve Question (1 unit):", q1);
   if (!q1.allowed || q1.used !== 1) throw new Error("Question reserve failed");
 
-  await refundCounter(testActor, "questions", 1);
+  await refundCounter(testActor, "questions", 1, testIpHash);
   const qSummaryAfterRefund = await getActorQuotaUsage(testActor);
   console.log("    2. Refunded 1 question unit. Current questions used:", qSummaryAfterRefund.questions.used);
   if (qSummaryAfterRefund.questions.used !== 0) {
@@ -195,13 +195,13 @@ async function runTests() {
 
   // D. AI Extras Quota
   console.log(`\n  [D] Testing AI Extras Quota (Limit = ${QUOTA_LIMITS.aiExtrasPerDay}/day):`);
-  const ai1 = await reserveAiExtraQuota(testActor, 1);
+  const ai1 = await reserveAiExtraQuota(testActor, testIpHash, 1);
   console.log("    1. Reserve AI Extra (1 unit):", ai1);
   if (!ai1.allowed || ai1.used !== 1) throw new Error("AI Extra reserve failed");
 
   // E. Digest Quota
   console.log(`\n  [E] Testing Digest Quota (Limit = ${QUOTA_LIMITS.digestsPerDay}/day):`);
-  const d1 = await reserveDigestQuota(testActor, 1);
+  const d1 = await reserveDigestQuota(testActor, testIpHash, 1);
   console.log("    1. Reserve Digest (1 unit):", d1);
   if (!d1.allowed || d1.used !== 1) throw new Error("Digest reserve failed");
 

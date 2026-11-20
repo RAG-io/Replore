@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
   if (shouldReserveQuestionQuota) {
     let reservation;
     try {
-      reservation = await reserveQuestionQuota(actor.id, 1);
+      reservation = await reserveQuestionQuota(actor.id, actor.ipHash, 1);
     } catch (err: unknown) {
       return new Response(
         JSON.stringify({
@@ -132,6 +132,7 @@ export async function POST(req: NextRequest) {
     history,
     apiKey: byokKey,
     actorId: actor.id,
+    ipHash: actor.ipHash,
     signal: req.signal,
   };
 
@@ -191,7 +192,7 @@ export async function POST(req: NextRequest) {
         // Refund question unit on: cache hit, early error before first delta, or abort before output
         if (didReserveQuestionQuota) {
           if (wasCached || !emittedAnyDelta || req.signal.aborted || hadStreamError) {
-            await refundCounter(actor.id, "questions", 1).catch(() => {});
+            await refundCounter(actor.id, "questions", 1, actor.ipHash).catch(() => {});
           }
         }
 

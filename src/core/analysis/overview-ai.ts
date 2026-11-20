@@ -34,6 +34,7 @@ export interface GetOrGenerateOverviewAiOptions {
   commitSha: string;
   index: RepoIndex;
   actorId?: string;
+  ipHash?: string;
   apiKey?: string;
   signal?: AbortSignal;
 }
@@ -212,14 +213,14 @@ export async function generateOverviewAiUncached(
 export async function getOrGenerateOverviewAi(
   options: GetOrGenerateOverviewAiOptions
 ): Promise<OverviewAiResult> {
-  const { owner, repo, commitSha, index, actorId, apiKey, signal } = options;
+  const { owner, repo, commitSha, index, actorId, ipHash, apiKey, signal } = options;
 
   const cached = await readOverviewAiCache(owner, repo, commitSha);
   if (cached) return cached;
 
   if (actorId && !apiKey) {
     try {
-      const res = await reserveAiExtraQuota(actorId, 1);
+      const res = await reserveAiExtraQuota(actorId, ipHash ?? "", 1);
       if (!res.allowed) return getDeterministicOverviewFallback(index);
     } catch {
       return getDeterministicOverviewFallback(index);

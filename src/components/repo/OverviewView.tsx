@@ -7,7 +7,7 @@ import { useRepoSession } from "@/components/repo/RepoSessionProvider";
 import { repoPath } from "@/lib/repo-params";
 import { friendlyErrorMessage, formatResetTimeLocal } from "@/lib/error-messages";
 import { languageColor } from "@/lib/language-colors";
-import { buildMarkdownReport } from "@/core/report/markdown-report";
+import { buildMarkdownReport, type ReportSystemDiagram } from "@/core/report/markdown-report";
 import type { OverviewData } from "@/core/analysis/overview";
 import {
   AlertTriangle,
@@ -112,6 +112,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
   const [aiState, setAiState] = useState<AiState>("idle");
   const [aiReason, setAiReason] = useState<AiPayload["reason"] | null>(null);
   const [aiResetAt, setAiResetAt] = useState<string | undefined>();
+  const [reportDiagram, setReportDiagram] = useState<ReportSystemDiagram | null>(null);
   const requestedAiSha = useRef<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -237,9 +238,40 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
   );
 
   const report = useMemo(
-    () => (overview ? buildMarkdownReport(overview) : ""),
-    [overview]
+    () => (overview ? buildMarkdownReport(overview, new Date(), reportDiagram) : ""),
+    [overview, reportDiagram]
   );
+
+  useEffect(() => {
+    if (session.status !== "ready") return;
+    let ignore = false;
+    const sha = session.commitSha ? `?sha=${encodeURIComponent(session.commitSha)}` : "";
+    fetch(
+      `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/diagram/system${sha}`
+    )
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json()) as {
+          available?: boolean;
+          mermaid?: string;
+          diagram?: { title?: string; summary?: string };
+        };
+      })
+      .then((data) => {
+        if (ignore || !data?.available || !data?.diagram?.title || !data.mermaid) return;
+        setReportDiagram({
+          title: data.diagram.title,
+          summary: data.diagram.summary ?? "",
+          mermaid: data.mermaid,
+        });
+      })
+      .catch(() => {
+        if (!ignore) setReportDiagram(null);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [session.status, session.commitSha, owner, repo]);
 
   const copyText = async (kind: "share" | "markdown", text: string) => {
     try {

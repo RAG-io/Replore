@@ -9,8 +9,10 @@ import {
   Copy,
   Download,
   FileCode2,
+  FileText,
   Hash,
   LayoutDashboard,
+  Network,
   Loader2,
   MessageSquare,
   Search,
@@ -151,12 +153,35 @@ export function CommandPalette({
     if (!owner || !repo) return;
     try {
       const shaQuery = commitSha ? `?sha=${encodeURIComponent(commitSha)}` : "";
-      const response = await fetch(
-        `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/overview${shaQuery}`
-      );
-      if (!response.ok) throw new Error("Report unavailable");
-      const data = (await response.json()) as OverviewData;
-      const markdown = buildMarkdownReport(data);
+      const base = `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+      const [overviewResponse, diagramResponse] = await Promise.all([
+        fetch(`${base}/overview${shaQuery}`),
+        fetch(`${base}/diagram/system${shaQuery}`).catch(() => null),
+      ]);
+      if (!overviewResponse.ok) throw new Error("Report unavailable");
+      const data = (await overviewResponse.json()) as OverviewData;
+
+      let systemDiagram: { title: string; summary: string; mermaid: string } | null = null;
+      if (diagramResponse?.ok) {
+        try {
+          const diagramData = (await diagramResponse.json()) as {
+            available?: boolean;
+            mermaid?: string;
+            diagram?: { title?: string; summary?: string };
+          };
+          if (diagramData.available && diagramData.mermaid && diagramData.diagram?.title) {
+            systemDiagram = {
+              title: diagramData.diagram.title,
+              summary: diagramData.diagram.summary ?? "",
+              mermaid: diagramData.mermaid,
+            };
+          }
+        } catch {
+          systemDiagram = null;
+        }
+      }
+
+      const markdown = buildMarkdownReport(data, new Date(), systemDiagram);
       const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -204,6 +229,22 @@ export function CommandPalette({
           keywords: "browse tree source",
           icon: <FileCode2 className="h-4 w-4" />,
           run: () => go(repoPath(owner, repo, "files")),
+        },
+        {
+          id: "diagram",
+          label: "Go to Diagram",
+          hint: "Dependencies and system design",
+          keywords: "graph architecture layers",
+          icon: <Network className="h-4 w-4" />,
+          run: () => go(repoPath(owner, repo, "diagram")),
+        },
+        {
+          id: "digest",
+          label: "Go to Digest",
+          hint: "ASCII tree and token-budget digest",
+          keywords: "tree export text",
+          icon: <FileText className="h-4 w-4" />,
+          run: () => go(repoPath(owner, repo, "digest")),
         },
         {
           id: "export-report",

@@ -130,13 +130,20 @@ export async function GET(
     res.headers.set("X-Replore-Commit", sha);
     return res;
   } catch (err: unknown) {
-    return NextResponse.json(
-      {
-        error: {
-          code: "INDEX_FAILED",
-          message: (err as Error).message || "The search index could not be loaded.",
+    const message = (err as Error).message || "The search index could not be loaded.";
+    if (message.includes("REPO_TOO_LARGE")) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "REPO_TOO_LARGE",
+            message: "This repository is too large to analyze on the free tier. Try a smaller repository.",
+          },
         },
-      },
+        { status: 422 }
+      );
+    }
+    return NextResponse.json(
+      { error: { code: "INDEX_FAILED", message } },
       { status: 500 }
     );
   }
