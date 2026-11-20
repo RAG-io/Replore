@@ -82,7 +82,7 @@ async function main(): Promise<void> {
     schema: SystemDiagramSchema,
     temperature: 0.2,
     purpose: "system_design",
-    maxOutputTokens: 2000,
+    maxOutputTokens: 3500,
   });
   const latencyMs = Date.now() - started;
 
@@ -97,9 +97,22 @@ async function main(): Promise<void> {
         `out ${response.usage.completionTokens.toLocaleString()}, ` +
         `total ${response.usage.totalTokens.toLocaleString()}`
     );
+    if (response.usage.finishReason) {
+      console.log(`Finish reason    : ${response.usage.finishReason}`);
+    }
+    if (response.usage.attempts && response.usage.attempts.length > 0) {
+      for (const att of response.usage.attempts) {
+        console.log(
+          `  Attempt ${att.attempt}      : finish reason "${att.finishReason ?? "unknown"}", output tokens ${att.outputTokens?.toLocaleString() ?? "unknown"}`
+        );
+      }
+    }
   }
   console.log(`Title            : ${diagram.title}`);
   console.log(`Components       : ${diagram.components.length}`);
+  for (const c of diagram.components) {
+    console.log(`  - [${c.kind}] ${c.name} (${c.id})`);
+  }
   console.log(`Edges            : ${diagram.edges.length}`);
   console.log(`Verified edges   : ${diagram.meta.verifiedEdges}`);
   console.log(`Inferred edges   : ${diagram.meta.inferredEdges}`);

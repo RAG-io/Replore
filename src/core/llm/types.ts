@@ -8,10 +8,19 @@ export type LlmPurpose =
   | "smoke_test"
   | "other";
 
+export interface LlmAttempt {
+  attempt: number;
+  finishReason?: string;
+  outputTokens?: number;
+  promptTokens?: number;
+}
+
 export interface Usage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  finishReason?: string;
+  attempts?: LlmAttempt[];
 }
 
 export interface JsonGenerateRequest<T> {

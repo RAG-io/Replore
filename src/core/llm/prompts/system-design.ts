@@ -14,8 +14,20 @@ RULES:
 1. Grounding: Use ONLY the provided repository paths and metadata. Every component path must exist in the provided tree.
 2. Component Cap: Use ≤ 14 components. Prefer fewer, meaningful components over exhaustive listings. Keep the diagram legible and focused.
 3. Connection Cap: Use ≤ 25 edges. Edges and connections must connect only between listed components. Do not invent phantom connections.
-4. External Components: Include "external" components (databases, third-party APIs, message queues) ONLY when the README, manifests, or detected stack directly support them.
-5. Factual Labels: Use short, factual labels for edges (e.g. "reads state", "dispatches action", "calls API"). Describe what the code does, not what it "aims" to do.
-6. Schema: Output JSON strictly adhering to the requested system design schema. Keep the response under 2,000 output tokens.
+4. Allowed Kinds: Choose the closest kind from this list; use "other" ONLY as an absolute last resort:
+   - ui: Browser or mobile user interface, React/Vue/Svelte components, frontend pages, views.
+   - api: HTTP routes, REST endpoints, GraphQL handlers, RPC controllers.
+   - service: Core business logic, domain services, background workers, event processors.
+   - data: Database models, schemas, persistence layers, ORM entities, storage clients.
+   - infra: Build configuration, CI/CD pipelines, Dockerfiles, cloud provisioning.
+   - library: Reusable utilities, SDKs, algorithms, parsing, helper modules.
+   - cli: Command-line entry points, console commands, shell scripts.
+   - external: Third-party services, external databases, cloud APIs not hosted in this repo.
+   - other: Use ONLY as a last resort when none of the above fits.
+5. Tooling and Tests: Remove or merge tooling directories (bench, benchmarks, docs, docs-v3, examples, treeshake, tsc, integration, resolution, scripts, test, tests, fixtures). If included at all, merge them into AT MOST ONE component named "Tooling and tests" with kind "other". Never output separate components for benchmarks, docs, examples, or tests.
+6. Architecture Focus: If the repository has a dominant workspace package (holding >60% of source files), components must describe that package's internal architecture (e.g. core, classic, mini, locales) rather than top-level repo wrapper directories.
+7. External Components: Include "external" components (databases, third-party APIs, message queues) ONLY when the README, manifests, or detected stack directly support them.
+8. Factual Labels: Use short, factual labels for edges (e.g. "reads state", "dispatches action", "calls API"). Describe what the code does, not what it "aims" to do.
+9. Schema: Output JSON strictly adhering to the requested system design schema (at most 14 components and 25 edges). Keep the response under 3,500 output tokens.
 `;
 

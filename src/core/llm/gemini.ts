@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env";
-import { JsonGenerateRequest, LlmProvider, StreamTextRequest, Usage } from "./types";
+import { JsonGenerateRequest, LlmAttempt, LlmProvider, StreamTextRequest, Usage } from "./types";
 import { sanitizeErrorMessage } from "./redact";
 
 function isContextLengthError(msg: string): boolean {
@@ -89,6 +89,58 @@ export class GeminiProvider implements LlmProvider {
       };
     };
 
+    const firstCandidate = response.candidates?.[0];
+    const firstFinishReason = firstCandidate?.finishReason ?? undefined;
+    const firstTokens = response.usageMetadata?.candidatesTokenCount ?? undefined;
+    const attempts: LlmAttempt[] = [
+      {
+        attempt: 1,
+        finishReason: firstFinishReason,
+        outputTokens: firstTokens,
+        promptTokens: response.usageMetadata?.promptTokenCount,
+      },
+    ];
+
+    if (firstFinishReason === "MAX_TOKENS") {
+      const shrinkPrompt = `${userPrompt}\n\nIMPORTANT: The previous output exceeded the token budget and was cut off. Re-generate the system design with a strictly smaller limit: use AT MOST 10 components and AT MOST 16 edges. Output ONLY valid JSON matching the schema.`;
+      const retryResponse = await callApi(shrinkPrompt, 0.1);
+      const secondFinishReason = retryResponse.candidates?.[0]?.finishReason ?? undefined;
+      const secondTokens = retryResponse.usageMetadata?.candidatesTokenCount ?? undefined;
+      attempts.push({
+        attempt: 2,
+        finishReason: secondFinishReason,
+        outputTokens: secondTokens,
+        promptTokens: retryResponse.usageMetadata?.promptTokenCount,
+      });
+
+      let retryRaw = retryResponse.text || "{}";
+      retryRaw = retryRaw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+
+      let shrunkParsed: unknown;
+      try {
+        shrunkParsed = JSON.parse(retryRaw);
+      } catch {
+        throw new Error("LLM_INVALID_OUTPUT: Model output could not be parsed as JSON after length-retry.");
+      }
+
+      const shrunkValidation = req.schema.safeParse(shrunkParsed);
+      if (!shrunkValidation.success) {
+        throw new Error(
+          "LLM_INVALID_OUTPUT: Schema validation failed after length-retry: " +
+            JSON.stringify(shrunkValidation.error.issues)
+        );
+      }
+
+      return {
+        data: shrunkValidation.data,
+        usage: {
+          ...(extractUsage(retryResponse) ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }),
+          finishReason: secondFinishReason,
+          attempts,
+        },
+      };
+    }
+
     const rawText = response.text || "";
     let parsed: unknown;
     try {
@@ -97,6 +149,14 @@ export class GeminiProvider implements LlmProvider {
       // Exactly ONE repair retry if initial JSON parse fails
       const repairPrompt = `The previous response was not valid JSON:\n${rawText}\n\nParse error: ${(parseErr as Error).message}\n\nPlease output ONLY valid JSON matching the requested schema.`;
       const retryResponse = await callApi(repairPrompt, 0.1);
+      const secondFinishReason = retryResponse.candidates?.[0]?.finishReason ?? undefined;
+      const secondTokens = retryResponse.usageMetadata?.candidatesTokenCount ?? undefined;
+      attempts.push({
+        attempt: 2,
+        finishReason: secondFinishReason,
+        outputTokens: secondTokens,
+        promptTokens: retryResponse.usageMetadata?.promptTokenCount,
+      });
       try {
         parsed = JSON.parse(retryResponse.text || "{}");
       } catch {
@@ -114,6 +174,14 @@ export class GeminiProvider implements LlmProvider {
       )}\n\nPrevious invalid JSON:\n${JSON.stringify(parsed, null, 2)}\n\nPlease correct it to strictly match the schema. Output JSON only.`;
 
       const retryResponse = await callApi(repairPrompt, 0.1);
+      const secondFinishReason = retryResponse.candidates?.[0]?.finishReason ?? undefined;
+      const secondTokens = retryResponse.usageMetadata?.candidatesTokenCount ?? undefined;
+      attempts.push({
+        attempt: 2,
+        finishReason: secondFinishReason,
+        outputTokens: secondTokens,
+        promptTokens: retryResponse.usageMetadata?.promptTokenCount,
+      });
       let fixedParsed: unknown;
       try {
         fixedParsed = JSON.parse(retryResponse.text || "{}");
@@ -131,13 +199,21 @@ export class GeminiProvider implements LlmProvider {
 
       return {
         data: secondValidation.data,
-        usage: extractUsage(retryResponse),
+        usage: {
+          ...(extractUsage(retryResponse) ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }),
+          finishReason: secondFinishReason,
+          attempts,
+        },
       };
     }
 
     return {
       data: validation.data,
-      usage: extractUsage(response),
+      usage: {
+        ...(extractUsage(response) ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }),
+        finishReason: firstFinishReason,
+        attempts,
+      },
     };
   }
 

@@ -157,7 +157,7 @@ describe("getOrGenerateSystemDiagram", () => {
       expect.objectContaining({
         apiKey: "visitor-key",
         purpose: "system_design",
-        maxOutputTokens: 2000,
+        maxOutputTokens: 3500,
       })
     );
   });

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { RepoIndex } from "../indexer/index-repo";
-import type { FileEdge } from "./import-resolver";
+import {
+  buildResolverContext,
+  resolveAllImports,
+  type FileEdge,
+} from "./import-resolver";
 import type { PersistedGraph } from "./graph-builder";
 
 /**
@@ -90,19 +94,49 @@ export const EdgeKindSchema = z.preprocess(
   z.enum(EDGE_KINDS)
 );
 
+// Tolerant component preprocessor: coerces model variants to our schema.
+// Some models output `path` (string) instead of `paths` (array), and may
+// omit `name` or `role`. We normalise silently before Zod validation.
+function coerceComponent(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const c = raw as Record<string, unknown>;
+  // path → paths coercion
+  if (!Array.isArray(c["paths"])) {
+    if (typeof c["path"] === "string") {
+      c["paths"] = [c["path"]];
+    } else if (typeof c["paths"] === "string") {
+      c["paths"] = [c["paths"]];
+    } else {
+      c["paths"] = [];
+    }
+  }
+  // name defaults to id when absent
+  if (!c["name"] && typeof c["id"] === "string") {
+    c["name"] = c["id"];
+  }
+  // role defaults to empty string when absent
+  if (c["role"] === undefined || c["role"] === null) {
+    c["role"] = "";
+  }
+  return c;
+}
+
 export const SystemDiagramSchema = z.object({
   title: z.string().max(120),
-  summary: z.string().max(400),
+  summary: z.string().max(400).default(""),
   components: z
     .array(
-      z.object({
-        id: z.string().min(1).max(60),
-        name: z.string().min(1).max(80),
-        role: z.string().max(120),
-        kind: ComponentKindSchema,
-        paths: z.array(z.string().max(300)).max(20),
-        tech: z.array(z.string().max(40)).max(8).optional(),
-      })
+      z.preprocess(
+        coerceComponent,
+        z.object({
+          id: z.string().min(1).max(60),
+          name: z.string().min(1).max(80),
+          role: z.string().max(120),
+          kind: ComponentKindSchema,
+          paths: z.array(z.string().max(300)).max(20),
+          tech: z.array(z.string().max(40)).max(8).optional(),
+        })
+      )
     )
     .max(14),
   edges: z
@@ -224,6 +258,53 @@ function edgeSupport(
   };
 }
 
+export const TOOLING_DIR_NAMES = new Set([
+  "bench",
+  "benchmarks",
+  "docs",
+  "docs-v3",
+  "examples",
+  "example",
+  "treeshake",
+  "tsc",
+  "integration",
+  "resolution",
+  "scripts",
+  "test",
+  "tests",
+  "__tests__",
+  "__testfixtures__",
+  "fixtures",
+  "testdata",
+  "evals",
+]);
+
+function isToolingComponent(c: EnrichedSystemComponent): boolean {
+  if (c.kind === "external") return false;
+  const idLower = c.id.toLowerCase();
+  const nameLower = c.name.toLowerCase();
+  if (TOOLING_DIR_NAMES.has(idLower)) return true;
+  if (
+    nameLower.includes("benchmark") ||
+    nameLower.includes("bench") ||
+    nameLower.includes("test") ||
+    nameLower.includes("fixture") ||
+    nameLower === "docs"
+  ) {
+    return true;
+  }
+  if (
+    c.paths.length > 0 &&
+    c.paths.every((p) => {
+      const seg = p.replace(/\\/g, "/").replace(/^\.?\//, "").split("/")[0]?.toLowerCase();
+      return seg ? TOOLING_DIR_NAMES.has(seg) : false;
+    })
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Sanitises the model output against the real tree and import graph.
  * Invalid paths/components/edges are dropped rather than repaired with guesses.
@@ -269,14 +350,56 @@ export function validateSystemDiagram(
     });
   }
 
+  // Merge multiple tooling directories into at most one component named "Tooling and tests" with kind "other"
+  const toolingComps = components.filter(isToolingComponent);
+  const idRemap = new Map<string, string>();
+  if (toolingComps.length > 1) {
+    const mergedId = "tooling";
+    const mergedPaths = Array.from(new Set(toolingComps.flatMap((c) => c.paths)));
+    const mergedTooling: EnrichedSystemComponent = {
+      id: mergedId,
+      name: "Tooling and tests",
+      role: "Development tooling, tests, benchmarks and documentation",
+      kind: "other",
+      paths: mergedPaths.slice(0, 20),
+    };
+    for (const c of toolingComps) {
+      idRemap.set(c.id, mergedId);
+    }
+    const toolingIdSet = new Set(toolingComps.map((c) => c.id));
+    const nonTooling = components.filter((c) => !toolingIdSet.has(c.id));
+    nonTooling.push(mergedTooling);
+    droppedComponents += toolingComps.length - 1;
+    components.length = 0;
+    components.push(...nonTooling);
+  } else if (toolingComps.length === 1 && toolingComps[0]) {
+    toolingComps[0].kind = "other";
+  }
+
   const componentsById = new Map(components.map((component) => [component.id, component]));
   const edges: EnrichedSystemEdge[] = [];
+  const seenEdgePairs = new Set<string>();
 
-  for (const edge of raw.edges) {
-    if (!componentsById.has(edge.from) || !componentsById.has(edge.to) || edge.from === edge.to) {
+  for (const rawEdge of raw.edges) {
+    const fromId = idRemap.get(rawEdge.from) ?? rawEdge.from;
+    const toId = idRemap.get(rawEdge.to) ?? rawEdge.to;
+    if (!componentsById.has(fromId) || !componentsById.has(toId) || fromId === toId) {
       droppedEdges++;
       continue;
     }
+    const pairKey = `${fromId}->${toId}`;
+    if (seenEdgePairs.has(pairKey)) {
+      droppedEdges++;
+      continue;
+    }
+    seenEdgePairs.add(pairKey);
+
+    const edge: SystemEdge = {
+      from: fromId,
+      to: toId,
+      label: rawEdge.label,
+      kind: rawEdge.kind,
+    };
     const support = options.lightMode
       ? { support: "inferred" as const, evidenceCount: 0, samples: [], note: "light mode" }
       : edgeSupport(edge, componentsById, options.resolvedEdges);
@@ -384,13 +507,136 @@ function directoryPaths(tree: RepoIndex["tree"]): string[] {
   for (const entry of tree ?? []) {
     const parts = entry.path.split("/");
     if (parts.length < 2) continue;
+    const top = parts[0]!.toLowerCase();
+    if (TOOLING_DIR_NAMES.has(top)) continue;
     paths.add(parts[0]!);
-    if (parts.length >= 3) paths.add(`${parts[0]}/${parts[1]}`);
+    if (parts.length >= 3) {
+      const second = parts[1]!.toLowerCase();
+      if (!TOOLING_DIR_NAMES.has(second)) {
+        paths.add(`${parts[0]}/${parts[1]}`);
+      }
+    }
   }
   return [...paths].sort((a, b) => {
     const depth = a.split("/").length - b.split("/").length;
     return depth || a.localeCompare(b);
   });
+}
+
+interface DominantPackageInfo {
+  name: string;
+  dir: string;
+  percentage: number;
+  internalDirectories: string[];
+  nodes: Array<{ id: string; fileCount: number; dominantLanguage: string; topFiles: string[] }>;
+  edges: Array<{ from: string; to: string; weight: number }>;
+}
+
+function findDominantWorkspacePackage(index: RepoIndex): DominantPackageInfo | null {
+  const workspacePkgs = Object.entries(index.workspacePackages ?? {});
+  if (workspacePkgs.length === 0) return null;
+
+  const parsedFiles = index.parsedFiles ?? [];
+  if (parsedFiles.length < 5) return null;
+
+  for (const [name, rawDir] of workspacePkgs) {
+    const pkgDir = rawDir.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "");
+    const pkgFiles = parsedFiles.filter((f) => underPath(f.path, pkgDir));
+    const ratio = pkgFiles.length / parsedFiles.length;
+    if (ratio > 0.6) {
+      const dirMap = new Map<string, { files: string[]; langCounts: Record<string, number> }>();
+
+      for (const file of pkgFiles) {
+        const rel = file.path.startsWith(`${pkgDir}/`)
+          ? file.path.slice(pkgDir.length + 1)
+          : file.path;
+        const segs = rel.split("/");
+        if (segs.length < 2) continue;
+        let subDirSegs: string[];
+        if (segs.length >= 4 && !segs[2]!.includes(".")) {
+          subDirSegs = [segs[0]!, segs[1]!, segs[2]!];
+        } else if (segs.length >= 3 && !segs[1]!.includes(".")) {
+          subDirSegs = [segs[0]!, segs[1]!];
+        } else {
+          subDirSegs = [segs[0]!];
+        }
+
+        if (subDirSegs.some((s) => TOOLING_DIR_NAMES.has(s.toLowerCase()))) continue;
+
+        const subDirPath = `${pkgDir}/${subDirSegs.join("/")}`;
+        let entry = dirMap.get(subDirPath);
+        if (!entry) {
+          entry = { files: [], langCounts: {} };
+          dirMap.set(subDirPath, entry);
+        }
+        entry.files.push(file.path);
+        const lang = file.language || "unknown";
+        entry.langCounts[lang] = (entry.langCounts[lang] ?? 0) + 1;
+      }
+
+      if (dirMap.size >= 2) {
+        const nodes = Array.from(dirMap.entries())
+          .map(([dir, info]) => {
+            const dominantLang =
+              Object.entries(info.langCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unknown";
+            return {
+              id: dir,
+              fileCount: info.files.length,
+              dominantLanguage: dominantLang,
+              topFiles: info.files.slice(0, 3),
+            };
+          })
+          .sort((a, b) => b.fileCount - a.fileCount);
+
+        const fileToDir = new Map<string, string>();
+        for (const [dir, info] of dirMap.entries()) {
+          for (const f of info.files) {
+            fileToDir.set(f, dir);
+          }
+        }
+
+        const edgeWeights = new Map<string, number>();
+        const pathSet = new Set(index.tree.map((e) => e.path));
+        const resolver = buildResolverContext(pathSet, index.workspacePackages ?? {}, index.metaFiles ?? {});
+        const resolved = resolveAllImports(
+          pkgFiles.map((f) => ({ path: f.path, language: f.language, imports: f.imports ?? [] })),
+          resolver
+        );
+
+        for (const edge of resolved.edges) {
+          const fromDir = fileToDir.get(edge.fromPath);
+          const toDir = fileToDir.get(edge.toPath);
+          if (fromDir && toDir && fromDir !== toDir) {
+            const key = `${fromDir}->${toDir}`;
+            edgeWeights.set(key, (edgeWeights.get(key) ?? 0) + 1);
+          }
+        }
+
+        const edges = Array.from(edgeWeights.entries())
+          .map(([key, weight]) => {
+            const [from, to] = key.split("->");
+            return { from: from!, to: to!, weight };
+          })
+          .sort((a, b) => b.weight - a.weight);
+
+        const internalDirectories = Array.from(dirMap.keys()).sort((a, b) => {
+          const depth = a.split("/").length - b.split("/").length;
+          return depth || a.localeCompare(b);
+        });
+
+        return {
+          name,
+          dir: pkgDir,
+          percentage: Math.round(ratio * 100),
+          internalDirectories,
+          nodes,
+          edges,
+        };
+      }
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -410,7 +656,12 @@ export function buildSystemDiagramPromptInput(index: RepoIndex): SystemDiagramPr
     .slice(0, 8)
     .map(([name, bytes]) => `${name} (${bytes} bytes)`)
     .join(", ");
-  const structureRows = (index.structure ?? []).slice(0, limits.structureRows);
+  const structureRows = (index.structure ?? [])
+    .filter((row) => {
+      const top = row.directory.split("/")[0]?.toLowerCase();
+      return top ? !TOOLING_DIR_NAMES.has(top) : true;
+    })
+    .slice(0, limits.structureRows);
   const structure = structureRows
     .map((item) => `${item.directory} (${item.fileCount} files)`)
     .join(", ");
@@ -422,30 +673,84 @@ export function buildSystemDiagramPromptInput(index: RepoIndex): SystemDiagramPr
     .map((item) => `${item.path}${item.reason ? ` (${item.reason})` : ""}`)
     .join(", ");
 
-  const allDirectories = directoryPaths(index.tree);
-  const directoryList = allDirectories.slice(0, limits.directories).join(", ");
+  const dominantPkg = findDominantWorkspacePackage(index);
 
-  const persisted = index.graph as PersistedGraph | null;
-  const allNodes = persisted?.nodes ?? [];
-  const graphNodes = allNodes
-    .slice(0, limits.graphNodes)
-    .map((node) => {
-      const files = (node.topFiles ?? [])
-        .slice(0, limits.nodeFiles)
-        .map((path) => path.slice(0, 100))
-        .join(", ");
-      const language = node.dominantLanguage ?? "unknown";
-      return `${node.id} (${node.fileCount} files; ${language}; top: ${files || "none"})`;
-    })
-    .join("\n");
+  let directoryList: string;
+  let allDirectoriesCount: number;
+  let allDirectoriesTotal: number;
+  let graphNodesText: string;
+  let graphNodesCount: number;
+  let graphEdgesText: string;
+  let graphEdgesIncluded: number;
+  let graphEdgesTotal: number;
+  let dominantNote = "";
 
-  const allEdges = [...(persisted?.edges ?? [])].sort(
-    (a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to)
-  );
-  const graphEdges = allEdges
-    .slice(0, limits.graphEdges)
-    .map((edge) => `${edge.from} -> ${edge.to} (weight ${edge.weight})`)
-    .join("\n");
+  if (dominantPkg) {
+    const dirList = dominantPkg.internalDirectories.slice(0, limits.directories);
+    directoryList = dirList.join(", ");
+    allDirectoriesCount = dirList.length;
+    allDirectoriesTotal = dominantPkg.internalDirectories.length;
+
+    const nodesSlice = dominantPkg.nodes.slice(0, limits.graphNodes);
+    graphNodesText = nodesSlice
+      .map((node) => {
+        const files = node.topFiles.slice(0, limits.nodeFiles).join(", ");
+        return `${node.id} (${node.fileCount} files; ${node.dominantLanguage}; top: ${files || "none"})`;
+      })
+      .join("\n");
+    graphNodesCount = nodesSlice.length;
+
+    const edgesSlice = dominantPkg.edges.slice(0, limits.graphEdges);
+    graphEdgesText = edgesSlice
+      .map((edge) => `${edge.from} -> ${edge.to} (weight ${edge.weight})`)
+      .join("\n");
+    graphEdgesIncluded = edgesSlice.length;
+    graphEdgesTotal = dominantPkg.edges.length;
+
+    dominantNote = `Architecture note: Dominant package "${dominantPkg.name}" (${dominantPkg.dir}) holds ${dominantPkg.percentage}% of source files. Focus components on its internal architecture (e.g. ${dominantPkg.nodes.slice(0, 5).map((n) => n.id.split("/").pop()).join(", ")}) rather than top-level repo wrappers.\n`;
+  } else {
+    const allDirectories = directoryPaths(index.tree);
+    directoryList = allDirectories.slice(0, limits.directories).join(", ");
+    allDirectoriesCount = Math.min(allDirectories.length, limits.directories);
+    allDirectoriesTotal = allDirectories.length;
+
+    const persisted = index.graph as PersistedGraph | null;
+    const allNodes = (persisted?.nodes ?? []).filter((node) => {
+      const first = node.id.split("/")[0]?.toLowerCase();
+      return first ? !TOOLING_DIR_NAMES.has(first) : true;
+    });
+    graphNodesText = allNodes
+      .slice(0, limits.graphNodes)
+      .map((node) => {
+        const files = (node.topFiles ?? [])
+          .slice(0, limits.nodeFiles)
+          .map((path) => path.slice(0, 100))
+          .join(", ");
+        const language = node.dominantLanguage ?? "unknown";
+        return `${node.id} (${node.fileCount} files; ${language}; top: ${files || "none"})`;
+      })
+      .join("\n");
+    graphNodesCount = Math.min(allNodes.length, limits.graphNodes);
+
+    const allEdges = [...(persisted?.edges ?? [])]
+      .filter((e) => {
+        const fromTop = e.from.split("/")[0]?.toLowerCase();
+        const toTop = e.to.split("/")[0]?.toLowerCase();
+        return (
+          (!fromTop || !TOOLING_DIR_NAMES.has(fromTop)) &&
+          (!toTop || !TOOLING_DIR_NAMES.has(toTop))
+        );
+      })
+      .sort(
+        (a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to)
+      );
+    graphEdgesText = allEdges
+      .slice(0, limits.graphEdges)
+      .map((edge) => `${edge.from} -> ${edge.to} (weight ${edge.weight})`)
+      .join("\n");
+    graphEdgesIncluded = Math.min(allEdges.length, limits.graphEdges);
+    graphEdgesTotal = allEdges.length;
+  }
 
   let readmeSnippet = fullReadme.slice(0, limits.readmeChars);
   const buildText = (readme: string): string =>
@@ -456,19 +761,19 @@ Stack: ${stack.join(", ") || "unknown"}
 Structure (top ${limits.structureRows} rows): ${structure || "unknown"}
 Entry points: ${entryPoints || "unknown"}
 Directories (depth <= 2, up to ${limits.directories}): ${directoryList || "unknown"}
-
+${dominantNote}
 Directory graph nodes (id, files, language, top ${limits.nodeFiles} files; up to ${limits.graphNodes}):
-${graphNodes || "none"}
+${graphNodesText || "none"}
 
 Directory graph edges (top ${limits.graphEdges} by weight):
-${graphEdges || "none"}
+${graphEdgesText || "none"}
 
 README (first ${limits.readmeChars} chars):
 ${readme || "none"}
 
 Return a JSON system design with at most 14 components and 25 edges.
 Every non-external component needs at least one path that exists in the tree.
-Keep the JSON response under 2,000 output tokens.`;
+Keep the JSON response under 3,500 output tokens.`;
 
   let text = buildText(readmeSnippet);
   let readmeTruncated = fullReadme.length > limits.readmeChars;
@@ -488,13 +793,13 @@ Keep the JSON response under 2,000 output tokens.`;
     readmeChars: readmeSnippet.length,
     readmeTruncated,
     structureRows: structureRows.length,
-    directoriesIncluded: Math.min(allDirectories.length, limits.directories),
-    directoriesTotal: allDirectories.length,
-    directoriesTruncated: allDirectories.length > limits.directories,
-    graphNodes: Math.min(allNodes.length, limits.graphNodes),
-    graphEdgesIncluded: Math.min(allEdges.length, limits.graphEdges),
-    graphEdgesTotal: allEdges.length,
-    graphEdgesTruncated: allEdges.length > limits.graphEdges,
+    directoriesIncluded: allDirectoriesCount,
+    directoriesTotal: allDirectoriesTotal,
+    directoriesTruncated: allDirectoriesTotal > limits.directories,
+    graphNodes: graphNodesCount,
+    graphEdgesIncluded,
+    graphEdgesTotal,
+    graphEdgesTruncated: graphEdgesTotal > limits.graphEdges,
   };
 
   return {

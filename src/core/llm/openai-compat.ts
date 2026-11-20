@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { env } from "../config/env";
-import { JsonGenerateRequest, LlmProvider, StreamTextRequest, Usage } from "./types";
+import { JsonGenerateRequest, LlmAttempt, LlmProvider, StreamTextRequest, Usage } from "./types";
 import { sanitizeErrorMessage } from "./redact";
 
 function isContextLengthError(msg: string): boolean {
@@ -50,30 +50,46 @@ export class OpenAiCompatProvider implements LlmProvider {
     const model = req.model || env.FALLBACK_MODEL;
     let userPrompt = req.user;
 
-    const callApi = async (uPrompt: string, forcePromptJson = false, temp?: number) => {
+    const callApi = async (
+      uPrompt: string,
+      forcePromptJson = false,
+      temp?: number,
+      allowReasoning = true
+    ): Promise<OpenAI.Chat.Completions.ChatCompletion> => {
       const systemMessage = forcePromptJson
         ? `${req.system}\n\nIMPORTANT: Return ONLY a valid JSON object matching the requested schema. Do not enclose in markdown code fences. No other text.`
         : req.system;
 
+      const params: Parameters<typeof openai.chat.completions.create>[0] = {
+        model,
+        messages: [
+          { role: "system", content: systemMessage },
+          { role: "user", content: uPrompt },
+        ],
+        response_format: forcePromptJson ? undefined : { type: "json_object" },
+        temperature: temp ?? req.temperature ?? 0.2,
+        max_tokens: req.maxOutputTokens,
+      };
+
+      if (allowReasoning) {
+        // Pass low-reasoning setting for reasoning models
+        (params as unknown as Record<string, unknown>).reasoning_effort = "low";
+      }
+
       try {
-        return await openai.chat.completions.create(
-          {
-            model,
-            messages: [
-              { role: "system", content: systemMessage },
-              { role: "user", content: uPrompt },
-            ],
-            response_format: forcePromptJson ? undefined : { type: "json_object" },
-            temperature: temp ?? req.temperature ?? 0.2,
-            max_tokens: req.maxOutputTokens,
-          },
-          { signal: req.signal }
-        );
+        return await openai.chat.completions.create(params, { signal: req.signal }) as OpenAI.Chat.Completions.ChatCompletion;
       } catch (err: unknown) {
         const errMsg = (err as Error).message;
+        // If reasoning_effort is unsupported by the model, retry without it
+        if (
+          allowReasoning &&
+          (errMsg.includes("reasoning_effort") || errMsg.includes("unrecognized request argument"))
+        ) {
+          return await callApi(uPrompt, forcePromptJson, temp, false);
+        }
         // If response_format is unsupported by the fallback model, retry without it using prompt-based JSON
         if (!forcePromptJson && (errMsg.includes("response_format") || errMsg.includes("400"))) {
-          return await callApi(uPrompt, true, temp);
+          return await callApi(uPrompt, true, temp, false);
         }
         throw new Error(sanitizeErrorMessage(err));
       }
@@ -101,6 +117,59 @@ export class OpenAiCompatProvider implements LlmProvider {
       };
     };
 
+    const attempts: LlmAttempt[] = [];
+    const firstFinishReason = completion.choices[0]?.finish_reason ?? undefined;
+    const firstTokens = completion.usage?.completion_tokens ?? undefined;
+    attempts.push({
+      attempt: 1,
+      finishReason: firstFinishReason,
+      outputTokens: firstTokens,
+      promptTokens: completion.usage?.prompt_tokens,
+    });
+
+    // If finish reason is length, retry once with a smaller component limit (<= 10 components, <= 16 edges) instead of a plain repair
+    if (firstFinishReason === "length") {
+      const shrinkPrompt = `${userPrompt}\n\nIMPORTANT: The previous output exceeded the token budget and was cut off. Re-generate the system design with a strictly smaller limit: use AT MOST 10 components and AT MOST 16 edges. Output ONLY valid JSON matching the schema.`;
+      const retryCompletion = await callApi(shrinkPrompt, false, 0.1);
+      const secondFinishReason = retryCompletion.choices[0]?.finish_reason ?? undefined;
+      const secondTokens = retryCompletion.usage?.completion_tokens ?? undefined;
+      attempts.push({
+        attempt: 2,
+        finishReason: secondFinishReason,
+        outputTokens: secondTokens,
+        promptTokens: retryCompletion.usage?.prompt_tokens,
+      });
+
+      let retryRaw = retryCompletion.choices[0]?.message?.content || "{}";
+      retryRaw = retryRaw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+
+      let shrunkParsed: unknown;
+      try {
+        shrunkParsed = JSON.parse(retryRaw);
+      } catch {
+        throw new Error("LLM_INVALID_OUTPUT: Fallback model output could not be parsed as JSON after length-retry.");
+      }
+
+      const shrunkValidation = req.schema.safeParse(shrunkParsed);
+      if (!shrunkValidation.success) {
+        throw new Error(
+          "LLM_INVALID_OUTPUT: Fallback schema validation failed after length-retry: " +
+            JSON.stringify(shrunkValidation.error.issues)
+        );
+      }
+
+      return {
+        data: shrunkValidation.data,
+        usage: {
+          promptTokens: retryCompletion.usage?.prompt_tokens ?? 0,
+          completionTokens: retryCompletion.usage?.completion_tokens ?? 0,
+          totalTokens: retryCompletion.usage?.total_tokens ?? 0,
+          finishReason: secondFinishReason,
+          attempts,
+        },
+      };
+    }
+
     let raw = completion.choices[0]?.message?.content || "{}";
     // Strip optional markdown fences if model returned them
     raw = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
@@ -111,7 +180,15 @@ export class OpenAiCompatProvider implements LlmProvider {
     } catch (parseErr: unknown) {
       // Exactly ONE repair retry if initial JSON parse fails
       const repairPrompt = `The previous response was not valid JSON:\n${raw}\n\nParse error: ${(parseErr as Error).message}\n\nPlease output ONLY valid JSON matching the requested schema.`;
-      const retryCompletion = await callApi(repairPrompt, true, 0.1);
+      const retryCompletion = await callApi(repairPrompt, true, 0.1, false);
+      const secondFinishReason = retryCompletion.choices[0]?.finish_reason ?? undefined;
+      const secondTokens = retryCompletion.usage?.completion_tokens ?? undefined;
+      attempts.push({
+        attempt: 2,
+        finishReason: secondFinishReason,
+        outputTokens: secondTokens,
+        promptTokens: retryCompletion.usage?.prompt_tokens,
+      });
       let retryRaw = retryCompletion.choices[0]?.message?.content || "{}";
       retryRaw = retryRaw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
       try {
@@ -130,7 +207,15 @@ export class OpenAiCompatProvider implements LlmProvider {
         2
       )}\n\nPrevious invalid JSON:\n${JSON.stringify(parsed, null, 2)}\n\nPlease correct it to strictly match the schema. Output JSON only.`;
 
-      const retryCompletion = await callApi(repairPrompt, true, 0.1);
+      const retryCompletion = await callApi(repairPrompt, true, 0.1, false);
+      const secondFinishReason = retryCompletion.choices[0]?.finish_reason ?? undefined;
+      const secondTokens = retryCompletion.usage?.completion_tokens ?? undefined;
+      attempts.push({
+        attempt: 2,
+        finishReason: secondFinishReason,
+        outputTokens: secondTokens,
+        promptTokens: retryCompletion.usage?.prompt_tokens,
+      });
       let retryRaw = retryCompletion.choices[0]?.message?.content || "{}";
       retryRaw = retryRaw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
 
@@ -151,13 +236,21 @@ export class OpenAiCompatProvider implements LlmProvider {
 
       return {
         data: secondValidation.data,
-        usage: extractUsage(retryCompletion),
+        usage: {
+          ...(extractUsage(retryCompletion) ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }),
+          finishReason: secondFinishReason,
+          attempts,
+        },
       };
     }
 
     return {
       data: validation.data,
-      usage: extractUsage(completion),
+      usage: {
+        ...(extractUsage(completion) ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }),
+        finishReason: firstFinishReason,
+        attempts,
+      },
     };
   }
 
