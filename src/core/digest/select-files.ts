@@ -185,12 +185,77 @@ export function isGeneratedPath(path: string): boolean {
   );
 }
 
+export const BOILERPLATE_NAMES = new Set([
+  "code_of_conduct",
+  "contributing",
+  "agents",
+  "claude",
+  "security",
+  "changelog",
+  "license",
+  "licence",
+  "funding",
+  "migration",
+]);
+
+export function isBoilerplatePath(path: string): boolean {
+  if (isReadmePath(path)) return false;
+  // Any dotfile or file within a dot-directory (e.g. .nojekyll, .editorconfig, .gitignore, .claude/...)
+  const segments = path.split("/");
+  if (segments.some((seg) => seg.startsWith("."))) return true;
+  const base = segments[segments.length - 1] ?? path;
+  const baseWithoutExt = base.replace(/\.[^.]+$/, "").toLowerCase();
+  return BOILERPLATE_NAMES.has(baseWithoutExt);
+}
+
+export const DIGEST_DEMOTION_SEGMENTS = new Set([
+  "bench",
+  "benchmarks",
+  "tsc",
+  "docs",
+  "docs-v3",
+  "examples",
+  "example",
+  "scripts",
+  "test",
+  "tests",
+  "__tests__",
+  "fixtures",
+  "playground",
+  "integration",
+  "resolution",
+  "treeshake",
+]);
+
+export function isDigestDemotedPath(filePath: string): boolean {
+  const normalised = filePath.replace(/\\/g, "/").toLowerCase();
+  const segments = normalised.split("/");
+  return segments.some((seg) => DIGEST_DEMOTION_SEGMENTS.has(seg));
+}
+
+function isDemotionExempt(
+  prefix: string,
+  includeMatchers: Array<(p: string) => boolean>,
+  filePath: string
+): boolean {
+  if (prefix) {
+    const prefixLower = prefix.toLowerCase();
+    for (const seg of DIGEST_DEMOTION_SEGMENTS) {
+      if (prefixLower.includes(seg)) return true;
+    }
+  }
+  if (includeMatchers.length > 0 && matchesAny(filePath, includeMatchers)) {
+    return true;
+  }
+  return false;
+}
+
 function depthOf(path: string): number {
   return path.split("/").length - 1;
 }
 
 function topLevelDoc(path: string): boolean {
-  return !path.includes("/") && /\.(md|mdx|txt|rst)$/i.test(path);
+  return !path.includes("/") && isReadmePath(path);
 }
 
 function whyTags(
@@ -255,6 +320,12 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     if (excludeGenerated && isGeneratedPath(entry.path)) {
       omitted.push({ path: entry.path, reason: "generated file" });
       continue;
+    }
+    if (options.mode === "budget" && isBoilerplatePath(entry.path)) {
+      if (includeMatchers.length === 0 || !matchesAny(entry.path, includeMatchers)) {
+        omitted.push({ path: entry.path, reason: "boilerplate" });
+        continue;
+      }
     }
     if (entry.size > maxFileBytes) {
       omitted.push({ path: entry.path, reason: "over size limit" });
@@ -497,7 +568,16 @@ function isPrivateToolingManifest(path: string): boolean {
 
     const scored = remaining
       .map((entry) => {
-        const tokens = estimateTokens(entry.size);
+        const rawTokens = estimateTokens(entry.size);
+        const symbols = input.symbolMap?.get(entry.path);
+        const isOutlineCand = !!(symbols && symbols.length > 0);
+        const isCoreOrSchemas =
+          entry.path.endsWith("/core.ts") ||
+          entry.path.endsWith("/schemas.ts") ||
+          entry.path === "core.ts" ||
+          entry.path === "schemas.ts";
+        const willOutline = isOutlineCand && (rawTokens > 3000 || isCoreOrSchemas);
+        const effectiveTokens = willOutline ? Math.min(rawTokens, 800) : rawTokens;
         const score = scoreFile(
           {
             importInDegree: importInDegree?.get(entry.path) ?? 0,
@@ -505,32 +585,49 @@ function isPrivateToolingManifest(path: string): boolean {
             isTopLevelDoc: topLevelDoc(entry.path),
             symbolCount: symbolCounts?.get(entry.path) ?? 0,
             depth: depthOf(entry.path),
-            estimatedTokens: tokens,
+            estimatedTokens: effectiveTokens,
           },
           maxima
         );
-        return { entry, tokens, score, density: scoreDensity(score, tokens) };
+        return { entry, tokens: rawTokens, score, density: scoreDensity(score, effectiveTokens) };
       })
       .sort((a, b) => b.density - a.density || a.entry.path.localeCompare(b.entry.path));
 
-    for (const item of scored) {
+    const isExempt = (p: string) => isDemotionExempt(prefix, includeMatchers, p);
+    const primary = scored.filter(
+      (item) => !isDigestDemotedPath(item.entry.path) || isExempt(item.entry.path)
+    );
+    const demoted = scored.filter(
+      (item) => isDigestDemotedPath(item.entry.path) && !isExempt(item.entry.path)
+    );
+    const candidateQueue = [...primary, ...demoted];
+
+    const SECTION_OVERHEAD_CHARS = 128;
+
+    for (const item of candidateQueue) {
       const symbols = input.symbolMap?.get(item.entry.path);
       const isOutlineCandidate = !!(symbols && symbols.length > 0);
       let effectiveChars = item.entry.size;
       let outlineText: string | undefined;
       let isOutline = false;
 
-      if (isOutlineCandidate && item.tokens > 3000) {
+      const isCoreOrSchemas =
+        item.entry.path.endsWith("/core.ts") ||
+        item.entry.path.endsWith("/schemas.ts") ||
+        item.entry.path === "core.ts" ||
+        item.entry.path === "schemas.ts";
+
+      if (isOutlineCandidate && (item.tokens > 3000 || isCoreOrSchemas)) {
         outlineText = formatSymbolOutline(symbols!);
         effectiveChars = outlineText.length;
         isOutline = true;
       }
 
-      const usedChars = getUsedChars(files);
-      if (usedChars + effectiveChars > fileCharBudget) {
+      const usedChars = getUsedChars(files) + files.length * SECTION_OVERHEAD_CHARS;
+      if (usedChars + effectiveChars + SECTION_OVERHEAD_CHARS > fileCharBudget) {
         if (!isOutline && isOutlineCandidate) {
           const altOutline = formatSymbolOutline(symbols!);
-          if (usedChars + altOutline.length <= fileCharBudget) {
+          if (usedChars + altOutline.length + SECTION_OVERHEAD_CHARS <= fileCharBudget) {
             outlineText = altOutline;
             effectiveChars = altOutline.length;
             isOutline = true;

@@ -24,6 +24,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
+process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EPIPE") process.exit(0);
+});
+
 function loadLocalEnv(): void {
   for (const name of [".env.local", ".env"]) {
     const envPath = path.join(process.cwd(), name);

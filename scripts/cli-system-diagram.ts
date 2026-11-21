@@ -118,6 +118,20 @@ async function main(): Promise<void> {
   console.log(`Verified edges   : ${diagram.meta.verifiedEdges}`);
   console.log(`Inferred edges   : ${diagram.meta.inferredEdges}`);
   console.log(`Dropped          : ${diagram.meta.droppedPaths} paths, ${diagram.meta.droppedComponents} components, ${diagram.meta.droppedEdges} edges`);
+  if (diagram.meta.droppedDetails) {
+    if (diagram.meta.droppedDetails.components.length > 0) {
+      console.log(`Dropped components (${diagram.meta.droppedDetails.components.length}):`);
+      for (const c of diagram.meta.droppedDetails.components) {
+        console.log(`  - ${c.id}: ${c.reason}`);
+      }
+    }
+    if (diagram.meta.droppedDetails.edges.length > 0) {
+      console.log(`Dropped edges (${diagram.meta.droppedDetails.edges.length}):`);
+      for (const e of diagram.meta.droppedDetails.edges) {
+        console.log(`  - ${e.from} -> ${e.to}: ${e.reason}`);
+      }
+    }
+  }
   console.log(
     `Usable diagram   : ${diagram.components.length >= 2 && diagram.edges.length > 0 ? "yes" : "no"}`
   );

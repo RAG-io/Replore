@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildSystemDiagramMermaid,
   buildSystemDiagramPromptInput,
+  coerceEdge,
   SYSTEM_DIAGRAM_PROMPT_LIMITS,
   validateSystemDiagram,
   type EnrichedSystemDiagram,
   type SystemDiagramOutput,
 } from "../src/core/analysis/system-diagram";
+import { extractImportStatements } from "../scripts/eval/eval-diagram";
 import type { RepoIndex } from "../src/core/indexer/index-repo";
 import {
   buildLayeredSvg,
@@ -411,5 +413,109 @@ describe("computeDependencyLayout", () => {
     const layout = computeDependencyLayout([], []);
     expect(layout.positions.size).toBe(0);
     expect(layout.width).toBe(960);
+  });
+});
+
+describe("coerceEdge and edge aliases", () => {
+  it("coerces all from-aliases (source, src, from_id, fromId, start, origin)", () => {
+    expect(coerceEdge({ source: "a", to: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ src: "a", to: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ from_id: "a", to: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ fromId: "a", to: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ start: "a", to: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ origin: "a", to: "b" })).toMatchObject({ from: "a", to: "b" });
+  });
+
+  it("coerces all to-aliases (target, dst, to_id, toId, end, destination)", () => {
+    expect(coerceEdge({ from: "a", target: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ from: "a", dst: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ from: "a", to_id: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ from: "a", toId: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ from: "a", end: "b" })).toMatchObject({ from: "a", to: "b" });
+    expect(coerceEdge({ from: "a", destination: "b" })).toMatchObject({ from: "a", to: "b" });
+  });
+
+  it("maps component names to component IDs", () => {
+    const nameToId = new Map([
+      ["web ui", "ui"],
+      ["database", "db"],
+    ]);
+    expect(coerceEdge({ from: "Web UI", to: "Database" }, nameToId)).toMatchObject({
+      from: "ui",
+      to: "db",
+    });
+  });
+
+  it("truncates long edge labels to 40 characters", () => {
+    const longLabel = "This is a very long label that exceeds forty characters and should be trimmed";
+    const result = coerceEdge({ from: "a", to: "b", label: longLabel }) as { label: string };
+    expect(result.label.length).toBeLessThanOrEqual(40);
+    expect(result.label).toBe(longLabel.slice(0, 40));
+  });
+});
+
+describe("verified edge downgrade rule", () => {
+  it("downgrades verified edge with zero evidence count to inferred", () => {
+    const input: SystemDiagramOutput = {
+      title: "Test",
+      summary: "Test",
+      components: [
+        { id: "c1", name: "Comp 1", role: "Role 1", kind: "service", paths: ["src/ui"] },
+        { id: "c2", name: "Comp 2", role: "Role 2", kind: "service", paths: ["src/api"] },
+      ],
+      edges: [
+        { from: "c2", to: "c1", kind: "calls" },
+      ],
+    };
+    const result = validateSystemDiagram(input, {
+      treePaths,
+      resolvedEdges: [], // zero resolved edges
+      lightMode: false,
+    });
+    expect(result.edges[0]?.evidenceCount).toBe(0);
+    expect(result.edges[0]?.support).toBe("inferred");
+  });
+});
+
+describe("extractImportStatements import forms", () => {
+  it("parses Python 'from . import utils' and 'from . import packages, utils'", () => {
+    const content = "from . import packages, utils";
+    const res = extractImportStatements(content, "Python");
+    expect(res).toHaveLength(1);
+    expect(res[0]?.specifiers).toContain(".packages");
+    expect(res[0]?.specifiers).toContain(".utils");
+  });
+
+  it("parses Python multi-line parenthesized imports", () => {
+    const content = [
+      "from .models import (",
+      "    Response,",
+      "    Request,",
+      ")",
+    ].join("\n");
+    const res = extractImportStatements(content, "Python");
+    expect(res).toHaveLength(1);
+    expect(res[0]?.specifiers).toContain(".models.Response");
+    expect(res[0]?.specifiers).toContain(".models.Request");
+  });
+
+  it("parses Python 'import pkg.utils'", () => {
+    const content = "import pkg.utils";
+    const res = extractImportStatements(content, "Python");
+    expect(res).toHaveLength(1);
+    expect(res[0]?.specifiers).toContain("pkg.utils");
+  });
+
+  it("parses JS/TS imports and requires", () => {
+    const content = [
+      "import { foo } from './foo';",
+      "export * from '../bar';",
+      "const baz = require('baz');",
+    ].join("\n");
+    const res = extractImportStatements(content, "TypeScript");
+    expect(res).toHaveLength(3);
+    expect(res[0]?.specifiers).toEqual(["./foo"]);
+    expect(res[1]?.specifiers).toEqual(["../bar"]);
+    expect(res[2]?.specifiers).toEqual(["baz"]);
   });
 });

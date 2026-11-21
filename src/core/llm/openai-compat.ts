@@ -60,13 +60,88 @@ export class OpenAiCompatProvider implements LlmProvider {
         ? `${req.system}\n\nIMPORTANT: Return ONLY a valid JSON object matching the requested schema. Do not enclose in markdown code fences. No other text.`
         : req.system;
 
+      let responseFormat: Parameters<typeof openai.chat.completions.create>[0]["response_format"] =
+        forcePromptJson ? undefined : { type: "json_object" };
+
+      if (!forcePromptJson && req.purpose === "system_design") {
+        responseFormat = {
+          type: "json_schema",
+          json_schema: {
+            name: "system_design",
+            strict: true,
+            schema: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                summary: { type: "string" },
+                components: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string" },
+                      name: { type: "string" },
+                      role: { type: "string" },
+                      kind: {
+                        type: "string",
+                        enum: [
+                          "ui",
+                          "api",
+                          "service",
+                          "data",
+                          "infra",
+                          "library",
+                          "cli",
+                          "external",
+                          "other",
+                        ],
+                      },
+                      paths: { type: "array", items: { type: "string" } },
+                    },
+                    required: ["id", "name", "role", "kind", "paths"],
+                    additionalProperties: false,
+                  },
+                },
+                edges: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      from: { type: "string" },
+                      to: { type: "string" },
+                      kind: {
+                        type: "string",
+                        enum: [
+                          "calls",
+                          "imports",
+                          "reads",
+                          "writes",
+                          "renders",
+                          "configures",
+                          "other",
+                        ],
+                      },
+                      label: { type: "string" },
+                    },
+                    required: ["from", "to", "kind", "label"],
+                    additionalProperties: false,
+                  },
+                },
+              },
+              required: ["title", "summary", "components", "edges"],
+              additionalProperties: false,
+            },
+          },
+        } as Parameters<typeof openai.chat.completions.create>[0]["response_format"];
+      }
+
       const params: Parameters<typeof openai.chat.completions.create>[0] = {
         model,
         messages: [
           { role: "system", content: systemMessage },
           { role: "user", content: uPrompt },
         ],
-        response_format: forcePromptJson ? undefined : { type: "json_object" },
+        response_format: responseFormat,
         temperature: temp ?? req.temperature ?? 0.2,
         max_tokens: req.maxOutputTokens,
       };
@@ -202,10 +277,17 @@ export class OpenAiCompatProvider implements LlmProvider {
 
     const validation = req.schema.safeParse(parsed);
     if (!validation.success) {
+      let rawEdgeKeys = "";
+      if (parsed && typeof parsed === "object" && Array.isArray((parsed as Record<string, unknown>).edges)) {
+        const rawEdges = (parsed as Record<string, unknown>).edges as unknown[];
+        if (rawEdges.length > 0 && rawEdges[0] && typeof rawEdges[0] === "object") {
+          rawEdgeKeys = ` [raw edge keys: ${Object.keys(rawEdges[0] as object).join(", ")}]`;
+        }
+      }
       const issueMessages = validation.error.issues
         .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
         .join("; ");
-      firstAttempt.error = `Schema validation failed: ${issueMessages}`;
+      firstAttempt.error = `Schema validation failed: ${issueMessages}${rawEdgeKeys}`;
       // Exactly ONE repair retry with zod validation error details
       const repairPrompt = `JSON validation failed with errors:\n${JSON.stringify(
         validation.error.issues,

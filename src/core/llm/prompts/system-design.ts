@@ -4,7 +4,7 @@ import { GLOBAL_UNTRUSTED_RULE } from "./global";
  * Replore — System Design System Prompt.
  * Schema-only system architecture decomposition (<= 14 components).
  */
-export const SYSTEM_DESIGN_PROMPT_VERSION = 1;
+export const SYSTEM_DESIGN_PROMPT_VERSION = 2;
 
 export const SYSTEM_DESIGN_PROMPT = `${GLOBAL_UNTRUSTED_RULE}
 
@@ -28,6 +28,36 @@ RULES:
 6. Architecture Focus: If the repository has a dominant workspace package (holding >60% of source files), components must describe that package's internal architecture (e.g. core, classic, mini, locales) rather than top-level repo wrapper directories.
 7. External Components: Include "external" components (databases, third-party APIs, message queues) ONLY when the README, manifests, or detected stack directly support them.
 8. Factual Labels: Use short, factual labels for edges (e.g. "reads state", "dispatches action", "calls API"). Describe what the code does, not what it "aims" to do.
-9. Schema: Output JSON strictly adhering to the requested system design schema (at most 14 components and 25 edges). Keep the response under 3,500 output tokens.
+9. Schema: Output JSON strictly adhering to the requested system design schema (at most 14 components and 25 edges). Every edge MUST have exact keys "from", "to", "kind", "label". Keep the response under 3,500 output tokens.
+
+Minimal JSON example with the exact keys:
+{
+  "title": "System Architecture",
+  "summary": "Core architectural components and data flow.",
+  "components": [
+    {
+      "id": "core",
+      "name": "Core Library",
+      "role": "Schema validation and parsing primitives",
+      "kind": "library",
+      "paths": ["packages/core"]
+    },
+    {
+      "id": "api",
+      "name": "API Service",
+      "role": "HTTP endpoint handlers and routing",
+      "kind": "api",
+      "paths": ["src/api"]
+    }
+  ],
+  "edges": [
+    {
+      "from": "api",
+      "to": "core",
+      "kind": "calls",
+      "label": "validates request with"
+    }
+  ]
+}
 `;
 

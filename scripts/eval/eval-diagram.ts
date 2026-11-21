@@ -99,6 +99,128 @@ interface SystemRow {
   reason?: string;
 }
 
+export function extractImportStatements(
+  content: string,
+  language: string
+): Array<{ line: string; specifiers: string[] }> {
+  const results: Array<{ line: string; specifiers: string[] }> = [];
+  const lines = content.split(/\r?\n/);
+
+  if (language === "Python") {
+    let inParen = false;
+    let parenPrefix = "";
+    let parenLine = "";
+
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i]!.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+
+      if (inParen) {
+        parenLine += " " + trimmed;
+        if (trimmed.includes(")")) {
+          inParen = false;
+          const inside = parenLine.slice(parenLine.indexOf("(") + 1, parenLine.lastIndexOf(")"));
+          const names = inside
+            .split(",")
+            .map((s) => s.trim().split(/\s+as\s+/)[0]!.trim())
+            .filter((s) => s && !s.startsWith("#"));
+
+          const specifiers = new Set<string>();
+          if (parenPrefix) {
+            specifiers.add(parenPrefix);
+            for (const name of names) {
+              if (parenPrefix === "." || parenPrefix.startsWith(".")) {
+                specifiers.add(parenPrefix === "." ? `.${name}` : `${parenPrefix}.${name}`);
+              } else {
+                specifiers.add(`${parenPrefix}.${name}`);
+              }
+            }
+          } else {
+            for (const name of names) specifiers.add(name);
+          }
+          results.push({ line: parenLine.trim(), specifiers: Array.from(specifiers) });
+          parenLine = "";
+          parenPrefix = "";
+        }
+        continue;
+      }
+
+      // Check for multi-line parenthesized from ... import (
+      const parenFromMatch = trimmed.match(/^from\s+([a-zA-Z0-9_.]+)\s+import\s*\(/);
+      if (parenFromMatch && parenFromMatch[1]) {
+        inParen = true;
+        parenPrefix = parenFromMatch[1];
+        parenLine = trimmed;
+        if (trimmed.includes(")")) {
+          inParen = false;
+          const inside = trimmed.slice(trimmed.indexOf("(") + 1, trimmed.lastIndexOf(")"));
+          const names = inside
+            .split(",")
+            .map((s) => s.trim().split(/\s+as\s+/)[0]!.trim())
+            .filter(Boolean);
+          const specifiers = new Set<string>([parenPrefix]);
+          for (const name of names) {
+            if (parenPrefix === "." || parenPrefix.startsWith(".")) {
+              specifiers.add(parenPrefix === "." ? `.${name}` : `${parenPrefix}.${name}`);
+            } else {
+              specifiers.add(`${parenPrefix}.${name}`);
+            }
+          }
+          results.push({ line: trimmed, specifiers: Array.from(specifiers) });
+          parenLine = "";
+          parenPrefix = "";
+        }
+        continue;
+      }
+
+      // Standard from ... import ...
+      const fromMatch = trimmed.match(/^from\s+([a-zA-Z0-9_.]+)\s+import\s+([^#]+)/);
+      if (fromMatch && fromMatch[1] && fromMatch[2]) {
+        const prefix = fromMatch[1];
+        const rawNames = fromMatch[2]
+          .split(",")
+          .map((s) => s.trim().split(/\s+as\s+/)[0]!.trim())
+          .filter(Boolean);
+        const specifiers = new Set<string>([prefix]);
+        for (const name of rawNames) {
+          if (prefix === "." || prefix.startsWith(".")) {
+            specifiers.add(prefix === "." ? `.${name}` : `${prefix}.${name}`);
+          } else {
+            specifiers.add(`${prefix}.${name}`);
+          }
+        }
+        results.push({ line: trimmed, specifiers: Array.from(specifiers) });
+        continue;
+      }
+
+      // import pkg.utils or import a, b
+      const impMatch = trimmed.match(/^import\s+([^#]+)/);
+      if (impMatch && impMatch[1]) {
+        const rawNames = impMatch[1]
+          .split(",")
+          .map((s) => s.trim().split(/\s+as\s+/)[0]!.trim())
+          .filter(Boolean);
+        results.push({ line: trimmed, specifiers: rawNames });
+        continue;
+      }
+    }
+  } else {
+    // JS/TS
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/*")) continue;
+      const jsMatch =
+        trimmed.match(/(?:import|export)\s+(?:.*?from\s+)?['"]([^'"]+)['"]/) ||
+        trimmed.match(/require\(\s*['"]([^'"]+)['"]\s*\)/);
+      if (jsMatch && jsMatch[1]) {
+        results.push({ line: trimmed, specifiers: [jsMatch[1]] });
+      }
+    }
+  }
+
+  return results;
+}
+
 interface EdgeSampleVerification {
   from: string;
   to: string;
@@ -166,34 +288,11 @@ async function verifySampledEdges(
     for (const fromFile of fromFiles) {
       const content = fileContents.get(fromFile);
       if (!content) continue;
-      const language = detectLanguageName(fromFile) ?? "TypeScript";
-      const lines = content.split(/\r?\n/);
+      const language = detectLanguageName(fromFile) ?? (fromFile.endsWith(".py") ? "Python" : "TypeScript");
+      const statements = extractImportStatements(content, language);
 
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
-
-        let specifier: string | null = null;
-        const jsMatch =
-          trimmed.match(/(?:import|export)\s+(?:.*?from\s+)?['"]([^'"]+)['"]/) ||
-          trimmed.match(/require\(\s*['"]([^'"]+)['"]\s*\)/);
-        if (jsMatch && jsMatch[1]) {
-          specifier = jsMatch[1];
-        }
-
-        if (!specifier && (language === "Python" || fromFile.endsWith(".py"))) {
-          const pyFromMatch = trimmed.match(/^from\s+([a-zA-Z0-9_.]+)\s+import/);
-          if (pyFromMatch && pyFromMatch[1]) {
-            specifier = pyFromMatch[1];
-          } else {
-            const pyImpMatch = trimmed.match(/^import\s+([a-zA-Z0-9_.]+)/);
-            if (pyImpMatch && pyImpMatch[1]) {
-              specifier = pyImpMatch[1];
-            }
-          }
-        }
-
-        if (specifier) {
+      for (const stmt of statements) {
+        for (const specifier of stmt.specifiers) {
           const resolved = resolveImport(fromFile, specifier, language, resolverCtx);
           if (resolved.kind === "internal") {
             const isOther = s.to === "(other)";
@@ -205,11 +304,12 @@ async function verifySampledEdges(
               (isOther &&
                 !pkgDirs.some((dir) => resolved.toPath === dir || resolved.toPath.startsWith(dir + "/")));
             if (hit) {
-              matchedLine = trimmed;
+              matchedLine = stmt.line;
               break;
             }
           }
         }
+        if (matchedLine) break;
       }
       if (matchedLine) break;
     }

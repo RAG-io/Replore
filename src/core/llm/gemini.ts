@@ -167,10 +167,17 @@ export class GeminiProvider implements LlmProvider {
 
     const validation = req.schema.safeParse(parsed);
     if (!validation.success) {
+      let rawEdgeKeys = "";
+      if (parsed && typeof parsed === "object" && Array.isArray((parsed as Record<string, unknown>).edges)) {
+        const rawEdges = (parsed as Record<string, unknown>).edges as unknown[];
+        if (rawEdges.length > 0 && rawEdges[0] && typeof rawEdges[0] === "object") {
+          rawEdgeKeys = ` [raw edge keys: ${Object.keys(rawEdges[0] as object).join(", ")}]`;
+        }
+      }
       const issueMessages = validation.error.issues
         .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
         .join("; ");
-      firstAttempt.error = `Schema validation failed: ${issueMessages}`;
+      firstAttempt.error = `Schema validation failed: ${issueMessages}${rawEdgeKeys}`;
       // Exactly ONE repair retry with zod validation error details
       const repairPrompt = `JSON validation failed with errors:\n${JSON.stringify(
         validation.error.issues,

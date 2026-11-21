@@ -97,7 +97,7 @@ export const EdgeKindSchema = z.preprocess(
 // Tolerant component preprocessor: coerces model variants to our schema.
 // Some models output `path` (string) instead of `paths` (array), and may
 // omit `name` or `role`. We normalise silently before Zod validation.
-function coerceComponent(raw: unknown): unknown {
+export function coerceComponent(raw: unknown): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const c = raw as Record<string, unknown>;
   // path → paths coercion
@@ -118,11 +118,65 @@ function coerceComponent(raw: unknown): unknown {
   if (c["role"] === undefined || c["role"] === null) {
     c["role"] = "";
   }
+  if (typeof c["name"] === "string" && c["name"].length > 80) {
+    c["name"] = c["name"].slice(0, 80);
+  }
+  if (typeof c["role"] === "string" && c["role"].length > 120) {
+    c["role"] = c["role"].slice(0, 120);
+  }
   return c;
 }
 
+/**
+ * Coerce edge property aliases to `from` and `to`.
+ * Aliases for from: source, src, from_id, fromId, start, origin
+ * Aliases for to: target, dst, to_id, toId, end, destination
+ * Also maps component name to component id when nameToId mapping is supplied.
+ */
+export function coerceEdge(
+  raw: unknown,
+  nameToId?: Map<string, string>
+): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const edge = raw as Record<string, unknown>;
+
+  const rawFrom =
+    edge["from"] ??
+    edge["source"] ??
+    edge["src"] ??
+    edge["from_id"] ??
+    edge["fromId"] ??
+    edge["start"] ??
+    edge["origin"];
+
+  if (typeof rawFrom === "string") {
+    const trimmed = rawFrom.trim();
+    edge["from"] = nameToId?.get(trimmed.toLowerCase()) ?? trimmed;
+  }
+
+  const rawTo =
+    edge["to"] ??
+    edge["target"] ??
+    edge["dst"] ??
+    edge["to_id"] ??
+    edge["toId"] ??
+    edge["end"] ??
+    edge["destination"];
+
+  if (typeof rawTo === "string") {
+    const trimmed = rawTo.trim();
+    edge["to"] = nameToId?.get(trimmed.toLowerCase()) ?? trimmed;
+  }
+
+  if (typeof edge["label"] === "string" && edge["label"].length > 40) {
+    edge["label"] = edge["label"].slice(0, 40);
+  }
+
+  return edge;
+}
+
 // Tolerant diagram preprocessor: coerces model variants to our schema.
-function coerceDiagram(raw: unknown): unknown {
+export function coerceDiagram(raw: unknown): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const d = raw as Record<string, unknown>;
   if (!d["title"] || typeof d["title"] !== "string") {
@@ -131,6 +185,37 @@ function coerceDiagram(raw: unknown): unknown {
   if (!d["summary"] || typeof d["summary"] !== "string") {
     d["summary"] = (typeof d["description"] === "string" && d["description"]) || "";
   }
+
+  // Pre-process components and build name-to-id mapping
+  const nameToId = new Map<string, string>();
+  if (Array.isArray(d["components"])) {
+    for (const c of d["components"]) {
+      if (c && typeof c === "object") {
+        coerceComponent(c);
+        const comp = c as Record<string, unknown>;
+        const id = typeof comp["id"] === "string" ? comp["id"].trim() : "";
+        const name = typeof comp["name"] === "string" ? comp["name"].trim() : "";
+        if (id) {
+          nameToId.set(id.toLowerCase(), id);
+          if (name) {
+            nameToId.set(name.toLowerCase(), id);
+          }
+        } else if (name) {
+          nameToId.set(name.toLowerCase(), name);
+        }
+      }
+    }
+  }
+
+  // Coerce edge aliases and map component names to ids
+  if (Array.isArray(d["edges"])) {
+    for (const e of d["edges"]) {
+      if (e && typeof e === "object") {
+        coerceEdge(e as Record<string, unknown>, nameToId);
+      }
+    }
+  }
+
   return d;
 }
 
@@ -157,12 +242,15 @@ export const SystemDiagramSchema = z.preprocess(
       .max(14),
     edges: z
       .array(
-        z.object({
-          from: z.string().min(1).max(60),
-          to: z.string().min(1).max(60),
-          label: z.string().max(40).optional(),
-          kind: EdgeKindSchema,
-        })
+        z.preprocess(
+          (raw) => coerceEdge(raw),
+          z.object({
+            from: z.string().min(1).max(60),
+            to: z.string().min(1).max(60),
+            label: z.string().max(40).optional(),
+            kind: EdgeKindSchema,
+          })
+        )
       )
       .max(25),
     groups: z
@@ -195,6 +283,11 @@ export interface EnrichedSystemComponent extends SystemComponent {
   paths: string[];
 }
 
+export interface DroppedItemDetails {
+  components: Array<{ id: string; reason: string }>;
+  edges: Array<{ from: string; to: string; reason: string }>;
+}
+
 export interface EnrichedSystemDiagram {
   title: string;
   summary: string;
@@ -208,6 +301,7 @@ export interface EnrichedSystemDiagram {
     droppedPaths: number;
     droppedComponents: number;
     droppedEdges: number;
+    droppedDetails?: DroppedItemDetails;
   };
 }
 
@@ -334,13 +428,24 @@ export function validateSystemDiagram(
   let droppedComponents = 0;
   let droppedEdges = 0;
 
+  const droppedDetails: DroppedItemDetails = {
+    components: [],
+    edges: [],
+  };
+
   const seenIds = new Set<string>();
   const components: EnrichedSystemComponent[] = [];
 
   for (const component of raw.components) {
     const id = component.id.trim();
-    if (!id || seenIds.has(id)) {
+    if (!id) {
       droppedComponents++;
+      droppedDetails.components.push({ id: "(empty)", reason: "empty component id" });
+      continue;
+    }
+    if (seenIds.has(id)) {
+      droppedComponents++;
+      droppedDetails.components.push({ id, reason: "duplicate component id" });
       continue;
     }
 
@@ -353,6 +458,7 @@ export function validateSystemDiagram(
 
     if (component.kind !== "external" && validPaths.length === 0) {
       droppedComponents++;
+      droppedDetails.components.push({ id, reason: "paths not found in repository tree" });
       continue;
     }
 
@@ -387,6 +493,12 @@ export function validateSystemDiagram(
     const nonTooling = components.filter((c) => !toolingIdSet.has(c.id));
     nonTooling.push(mergedTooling);
     droppedComponents += toolingComps.length - 1;
+    for (let i = 1; i < toolingComps.length; i++) {
+      droppedDetails.components.push({
+        id: toolingComps[i]!.id,
+        reason: 'merged into "Tooling and tests"',
+      });
+    }
     components.length = 0;
     components.push(...nonTooling);
   } else if (toolingComps.length === 1 && toolingComps[0]) {
@@ -402,11 +514,18 @@ export function validateSystemDiagram(
     const toId = idRemap.get(rawEdge.to) ?? rawEdge.to;
     if (!componentsById.has(fromId) || !componentsById.has(toId) || fromId === toId) {
       droppedEdges++;
+      const reason = !componentsById.has(fromId)
+        ? `from-component "${fromId}" not found or dropped`
+        : !componentsById.has(toId)
+          ? `to-component "${toId}" not found or dropped`
+          : `self-edge "${fromId}" after tooling merge`;
+      droppedDetails.edges.push({ from: rawEdge.from, to: rawEdge.to, reason });
       continue;
     }
     const pairKey = `${fromId}->${toId}`;
     if (seenEdgePairs.has(pairKey)) {
       droppedEdges++;
+      droppedDetails.edges.push({ from: rawEdge.from, to: rawEdge.to, reason: `duplicate edge "${pairKey}"` });
       continue;
     }
     seenEdgePairs.add(pairKey);
@@ -420,13 +539,19 @@ export function validateSystemDiagram(
     const support = options.lightMode
       ? { support: "inferred" as const, evidenceCount: 0, samples: [], note: "light mode" }
       : edgeSupport(edge, componentsById, options.resolvedEdges);
+
+    // Rule: a verified edge whose import cannot be confirmed in source must be downgraded
+    // to inferred by the server-side validator, never stored as verified.
+    const isVerified = support.evidenceCount > 0;
+    const verifiedSupport: EdgeSupport = isVerified ? "verified" : "inferred";
+
     edges.push({
       ...edge,
       label: edge.label?.slice(0, 40),
-      support: support.support,
+      support: verifiedSupport,
       evidenceCount: support.evidenceCount,
-      samples: support.samples,
-      note: support.note,
+      samples: isVerified ? support.samples : [],
+      note: isVerified ? support.note : (support.note ?? ((rawEdge as Record<string, unknown>).support === "verified" ? "no source import confirmed" : undefined)),
     });
   }
 
@@ -450,6 +575,7 @@ export function validateSystemDiagram(
       droppedPaths,
       droppedComponents,
       droppedEdges,
+      droppedDetails,
     },
   };
 }

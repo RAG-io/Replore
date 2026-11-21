@@ -467,3 +467,80 @@ describe("tree ordering with synthetic Next.js-like tree", () => {
     expect(tree).not.toContain("1.ts");
   });
 });
+
+describe("budget mode file exclusion and demotion", () => {
+  it("excludes boilerplate files except README in budget mode", () => {
+    const tree = [
+      { path: "README.md", size: 100 },
+      { path: "CODE_OF_CONDUCT.md", size: 100 },
+      { path: "CONTRIBUTING.md", size: 100 },
+      { path: "AGENTS.md", size: 100 },
+      { path: "CLAUDE.md", size: 100 },
+      { path: "SECURITY.md", size: 100 },
+      { path: "CHANGELOG.md", size: 100 },
+      { path: "LICENSE", size: 100 },
+      { path: "FUNDING.yml", size: 100 },
+      { path: "MIGRATION.md", size: 100 },
+      { path: ".editorconfig", size: 100 },
+      { path: ".gitignore", size: 100 },
+      { path: ".nojekyll", size: 100 },
+      { path: ".claude/config.json", size: 100 },
+      { path: "src/main.ts", size: 100 },
+    ];
+    const plan = buildDigestPlan({
+      tree,
+      options: { mode: "budget", budgetTokens: 10000, includeTree: false },
+    });
+    const paths = plan.files.map((f) => f.path);
+    expect(paths).toContain("README.md");
+    expect(paths).toContain("src/main.ts");
+    expect(paths).not.toContain("CODE_OF_CONDUCT.md");
+    expect(paths).not.toContain("CONTRIBUTING.md");
+    expect(paths).not.toContain("AGENTS.md");
+    expect(paths).not.toContain("CLAUDE.md");
+    expect(paths).not.toContain("SECURITY.md");
+    expect(paths).not.toContain("CHANGELOG.md");
+    expect(paths).not.toContain("LICENSE");
+    expect(paths).not.toContain("FUNDING.yml");
+    expect(paths).not.toContain("MIGRATION.md");
+    expect(paths).not.toContain(".editorconfig");
+    expect(paths).not.toContain(".gitignore");
+    expect(paths).not.toContain(".nojekyll");
+    expect(paths).not.toContain(".claude/config.json");
+  });
+
+  it("demotes tooling and documentation directories below primary code", () => {
+    const tree = [
+      { path: "bench/perf.ts", size: 100 },
+      { path: "benchmarks/speed.ts", size: 100 },
+      { path: "docs/index.md", size: 100 },
+      { path: "examples/demo.ts", size: 100 },
+      { path: "scripts/build.ts", size: 100 },
+      { path: "test/test.ts", size: 100 },
+      { path: "fixtures/fixture.json", size: 100 },
+      { path: "src/core.ts", size: 100 },
+    ];
+    const plan = buildDigestPlan({
+      tree,
+      options: { mode: "budget", budgetTokens: 10000, includeTree: false },
+    });
+    const paths = plan.files.map((f) => f.path);
+    expect(paths[0]).toBe("src/core.ts");
+  });
+
+  it("fills leftover budget with demoted candidate files", () => {
+    const tree = [
+      { path: "src/main.ts", size: 200 },
+      { path: "bench/bench1.ts", size: 200 },
+      { path: "bench/bench2.ts", size: 200 },
+    ];
+    // Budget is plenty for src/main.ts and some demoted files
+    const plan = buildDigestPlan({
+      tree,
+      options: { mode: "budget", budgetTokens: 200, includeTree: false },
+    });
+    const paths = plan.files.map((f) => f.path);
+    expect(paths).toContain("src/main.ts");
+    expect(paths.some((p) => p.startsWith("bench/"))).toBe(true);
+  });
+});

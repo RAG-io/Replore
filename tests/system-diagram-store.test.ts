@@ -49,7 +49,7 @@ const raw: SystemDiagramOutput = {
 
 const cachedRaw: SystemDiagramOutput = {
   ...raw,
-  version: 1,
+  version: 2,
 };
 
 const index = {
