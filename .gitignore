@@ -58,6 +58,7 @@ REPLORE_.md
 docs/
 docs/audit.md
 ui.png
+colinhacks-zod-digest.txt
 
 # TypeScript incremental build info
 tsconfig.tsbuildinfo
