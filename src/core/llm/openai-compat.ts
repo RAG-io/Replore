@@ -117,18 +117,19 @@ export class OpenAiCompatProvider implements LlmProvider {
       };
     };
 
-    const attempts: LlmAttempt[] = [];
     const firstFinishReason = completion.choices[0]?.finish_reason ?? undefined;
     const firstTokens = completion.usage?.completion_tokens ?? undefined;
-    attempts.push({
+    const firstAttempt: LlmAttempt = {
       attempt: 1,
       finishReason: firstFinishReason,
       outputTokens: firstTokens,
       promptTokens: completion.usage?.prompt_tokens,
-    });
+    };
+    const attempts: LlmAttempt[] = [firstAttempt];
 
     // If finish reason is length, retry once with a smaller component limit (<= 10 components, <= 16 edges) instead of a plain repair
     if (firstFinishReason === "length") {
+      firstAttempt.error = "Truncated output (length)";
       const shrinkPrompt = `${userPrompt}\n\nIMPORTANT: The previous output exceeded the token budget and was cut off. Re-generate the system design with a strictly smaller limit: use AT MOST 10 components and AT MOST 16 edges. Output ONLY valid JSON matching the schema.`;
       const retryCompletion = await callApi(shrinkPrompt, false, 0.1);
       const secondFinishReason = retryCompletion.choices[0]?.finish_reason ?? undefined;
@@ -178,6 +179,7 @@ export class OpenAiCompatProvider implements LlmProvider {
     try {
       parsed = JSON.parse(raw);
     } catch (parseErr: unknown) {
+      firstAttempt.error = `Invalid JSON: ${(parseErr as Error).message}`;
       // Exactly ONE repair retry if initial JSON parse fails
       const repairPrompt = `The previous response was not valid JSON:\n${raw}\n\nParse error: ${(parseErr as Error).message}\n\nPlease output ONLY valid JSON matching the requested schema.`;
       const retryCompletion = await callApi(repairPrompt, true, 0.1, false);
@@ -200,6 +202,10 @@ export class OpenAiCompatProvider implements LlmProvider {
 
     const validation = req.schema.safeParse(parsed);
     if (!validation.success) {
+      const issueMessages = validation.error.issues
+        .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
+        .join("; ");
+      firstAttempt.error = `Schema validation failed: ${issueMessages}`;
       // Exactly ONE repair retry with zod validation error details
       const repairPrompt = `JSON validation failed with errors:\n${JSON.stringify(
         validation.error.issues,

@@ -47,6 +47,11 @@ const raw: SystemDiagramOutput = {
   edges: [{ from: "ui", to: "api", label: "calls", kind: "calls" }],
 };
 
+const cachedRaw: SystemDiagramOutput = {
+  ...raw,
+  version: 1,
+};
+
 const index = {
   owner: "acme",
   repo: "project",
@@ -117,7 +122,7 @@ describe("getOrGenerateSystemDiagram", () => {
   });
 
   it("does not charge when a shared design already exists", async () => {
-    mocks.selectLimit.mockResolvedValue([{ payload: raw }]);
+    mocks.selectLimit.mockResolvedValue([{ payload: cachedRaw }]);
 
     const outcome = await getOrGenerateSystemDiagram(options);
 
@@ -128,8 +133,19 @@ describe("getOrGenerateSystemDiagram", () => {
     expect(mocks.generateJson).not.toHaveBeenCalled();
   });
 
-  it("recomputes edge support from the current index when reading the cache", async () => {
+  it("treats old rows without a version or with mismatched version as a cache miss", async () => {
     mocks.selectLimit.mockResolvedValue([{ payload: raw }]);
+
+    const outcome = await getOrGenerateSystemDiagram(options);
+
+    expect(outcome.status).toBe("ok");
+    if (outcome.status !== "ok") return;
+    expect(outcome.cached).toBe(false);
+    expect(mocks.generateJson).toHaveBeenCalled();
+  });
+
+  it("recomputes edge support from the current index when reading the cache", async () => {
+    mocks.selectLimit.mockResolvedValue([{ payload: cachedRaw }]);
 
     const outcome = await getOrGenerateSystemDiagram(options);
 
@@ -230,8 +246,13 @@ describe("readSystemDiagramRaw", () => {
     await expect(readSystemDiagramRaw("acme", "project", "abcdef123456")).resolves.toBeNull();
   });
 
-  it("returns the parsed payload", async () => {
+  it("returns null for an old payload without version or with mismatched version", async () => {
     mocks.selectLimit.mockResolvedValue([{ payload: raw }]);
-    await expect(readSystemDiagramRaw("acme", "project", "abcdef123456")).resolves.toEqual(raw);
+    await expect(readSystemDiagramRaw("acme", "project", "abcdef123456")).resolves.toBeNull();
+  });
+
+  it("returns the parsed payload", async () => {
+    mocks.selectLimit.mockResolvedValue([{ payload: cachedRaw }]);
+    await expect(readSystemDiagramRaw("acme", "project", "abcdef123456")).resolves.toEqual(cachedRaw);
   });
 });

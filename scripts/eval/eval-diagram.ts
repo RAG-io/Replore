@@ -99,6 +99,129 @@ interface SystemRow {
   reason?: string;
 }
 
+interface EdgeSampleVerification {
+  from: string;
+  to: string;
+  candidateFromPaths: string[];
+  targetPaths: string[];
+}
+
+async function verifySampledEdges(
+  owner: string,
+  repo: string,
+  commitSha: string,
+  index: RepoIndex,
+  samples: EdgeSampleVerification[],
+  labelType: "system-design" | "dependency"
+): Promise<void> {
+  if (samples.length === 0) return;
+  console.log(`  Sampled verified ${labelType} edges (${owner}/${repo}):`);
+
+  const { streamRepoTarball } = await import("../../src/core/github/archive");
+  const { buildResolverContext, resolveImport } = await import(
+    "../../src/core/analysis/import-resolver"
+  );
+  const { detectLanguageName } = await import("../../src/core/indexer/languages");
+
+  const pathSet = new Set(index.tree.map((e) => e.path));
+  const resolverCtx = buildResolverContext(
+    pathSet,
+    index.workspacePackages ?? {},
+    index.metaFiles ?? {}
+  );
+
+  const plannedPaths = new Set<string>();
+  const edgeFiles = new Map<EdgeSampleVerification, string[]>();
+
+  for (const s of samples) {
+    const fromFiles = s.candidateFromPaths.filter((p) => pathSet.has(p)).slice(0, 3);
+    edgeFiles.set(s, fromFiles);
+    for (const f of fromFiles) {
+      plannedPaths.add(f);
+    }
+  }
+
+  const fileContents = new Map<string, string>();
+  if (plannedPaths.size > 0) {
+    try {
+      await streamRepoTarball(
+        owner,
+        repo,
+        commitSha,
+        undefined,
+        (file) => {
+          fileContents.set(file.path, file.content);
+        },
+        plannedPaths
+      );
+    } catch {
+      // Fallback/network error handled gracefully
+    }
+  }
+
+  for (const s of samples) {
+    const fromFiles = edgeFiles.get(s) ?? [];
+    let matchedLine: string | null = null;
+
+    for (const fromFile of fromFiles) {
+      const content = fileContents.get(fromFile);
+      if (!content) continue;
+      const language = detectLanguageName(fromFile) ?? "TypeScript";
+      const lines = content.split(/\r?\n/);
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
+
+        let specifier: string | null = null;
+        const jsMatch =
+          trimmed.match(/(?:import|export)\s+(?:.*?from\s+)?['"]([^'"]+)['"]/) ||
+          trimmed.match(/require\(\s*['"]([^'"]+)['"]\s*\)/);
+        if (jsMatch && jsMatch[1]) {
+          specifier = jsMatch[1];
+        }
+
+        if (!specifier && (language === "Python" || fromFile.endsWith(".py"))) {
+          const pyFromMatch = trimmed.match(/^from\s+([a-zA-Z0-9_.]+)\s+import/);
+          if (pyFromMatch && pyFromMatch[1]) {
+            specifier = pyFromMatch[1];
+          } else {
+            const pyImpMatch = trimmed.match(/^import\s+([a-zA-Z0-9_.]+)/);
+            if (pyImpMatch && pyImpMatch[1]) {
+              specifier = pyImpMatch[1];
+            }
+          }
+        }
+
+        if (specifier) {
+          const resolved = resolveImport(fromFile, specifier, language, resolverCtx);
+          if (resolved.kind === "internal") {
+            const isOther = s.to === "(other)";
+            const pkgDirs = Object.values(index.workspacePackages ?? {}).filter(Boolean);
+            const hit =
+              s.targetPaths.some(
+                (tp) => resolved.toPath === tp || resolved.toPath.startsWith(tp + "/")
+              ) ||
+              (isOther &&
+                !pkgDirs.some((dir) => resolved.toPath === dir || resolved.toPath.startsWith(dir + "/")));
+            if (hit) {
+              matchedLine = trimmed;
+              break;
+            }
+          }
+        }
+      }
+      if (matchedLine) break;
+    }
+
+    if (matchedLine) {
+      console.log(`    [PASS] ${s.from} -> ${s.to}: ${matchedLine}`);
+    } else {
+      console.log(`    [FAIL] ${s.from} -> ${s.to}`);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   loadLocalEnv();
 
@@ -177,66 +300,64 @@ async function main(): Promise<void> {
       `  ${persisted.mode} · ${persisted.nodes.length} modules · ${persisted.edges.length} edges · deterministic=${deterministic}`
     );
 
+    const sample = persisted.edges.slice(0, 10);
+    if (sample.length > 0) {
+      const samples: EdgeSampleVerification[] = sample.map((edge) => {
+        const isOtherFrom = edge.from === "(other)";
+        const isOtherTo = edge.to === "(other)";
+        const fromDir = isOtherFrom ? null : (index.workspacePackages?.[edge.from] ?? edge.from);
+        const toDir = isOtherTo ? null : (index.workspacePackages?.[edge.to] ?? edge.to);
+        const candidateFiles = [
+          ...(edge.samples?.map((s) => s.from) ?? []),
+          ...(fromDir
+            ? index.tree
+                .filter((e) => e.path === fromDir || e.path.startsWith(fromDir + "/"))
+                .map((e) => e.path)
+            : []),
+        ];
+        const targetPaths = [
+          ...(edge.samples?.map((s) => s.to) ?? []),
+          ...(toDir ? [toDir, edge.to] : []),
+        ];
+        return {
+          from: edge.from,
+          to: edge.to,
+          candidateFromPaths: Array.from(new Set(candidateFiles)),
+          targetPaths: Array.from(new Set(targetPaths)),
+        };
+      });
+
+      await verifySampledEdges(owner, repo, commitSha, index, samples, "dependency");
+    }
+
     const { readSystemDiagram } = await import(
       "../../src/core/analysis/system-diagram-store"
     );
     const cachedDiagram = await readSystemDiagram(owner, repo, commitSha, index);
     if (!options.system && cachedDiagram) {
-      const verifiedEdges = cachedDiagram.edges.filter((e) => e.support === "verified");
-      console.log(`  Sampled verified edges (${owner}/${repo}):`);
-      for (const edge of verifiedEdges.slice(0, 10)) {
+      const verifiedEdges = cachedDiagram.edges.filter((e) => e.support === "verified").slice(0, 10);
+      const samples: EdgeSampleVerification[] = verifiedEdges.map((edge) => {
         const fromComp = cachedDiagram.components.find((c) => c.id === edge.from);
         const toComp = cachedDiagram.components.find((c) => c.id === edge.to);
         const fromPaths = fromComp?.paths ?? [];
         const toPaths = toComp?.paths ?? [];
-        const evidence = edge.samples[0];
-        const matched = firstEdges.some(
-          (fe) =>
-            fromPaths.some((p) => fe.fromPath === p || fe.fromPath.startsWith(p + "/")) &&
-            toPaths.some((p) => fe.toPath === p || fe.toPath.startsWith(p + "/"))
-        );
-        if (matched) {
-          console.log(`    [PASS] ${edge.from} -> ${edge.to}: ${evidence?.from ?? fromPaths[0]} imports ${evidence?.to ?? toPaths[0]}`);
-        } else {
-          console.log(`    [FAIL] ${edge.from} -> ${edge.to}`);
-        }
-      }
+        const candidateFiles = [
+          ...(edge.samples?.map((s) => s.from) ?? []),
+          ...index.tree
+            .filter((e) => fromPaths.some((p) => e.path === p || e.path.startsWith(p + "/")))
+            .map((e) => e.path),
+        ];
+        return {
+          from: edge.from,
+          to: edge.to,
+          candidateFromPaths: Array.from(new Set(candidateFiles)),
+          targetPaths: toPaths,
+        };
+      });
+
+      await verifySampledEdges(owner, repo, commitSha, index, samples, "system-design");
       const inferredShare = ((cachedDiagram.meta.inferredEdges / cachedDiagram.edges.length) * 100).toFixed(1);
       console.log(`    Inferred share: ${inferredShare}% (${cachedDiagram.meta.inferredEdges}/${cachedDiagram.edges.length})`);
-    } else if (!options.system) {
-      const sample = persisted.edges.slice(0, 10);
-      if (sample.length > 0) {
-        console.log(`  Sampled verified dependency edges (${owner}/${repo}):`);
-        for (const edge of sample) {
-          const samplePair = edge.samples[0];
-          const matched =
-            samplePair &&
-            firstEdges.some(
-              (fe) => fe.fromPath === samplePair.from && fe.toPath === samplePair.to
-            );
-          if (matched && samplePair) {
-            console.log(
-              `    [PASS] ${edge.from} -> ${edge.to}: ${samplePair.from} imports ${samplePair.to}`
-            );
-          } else {
-            const anyEdge = firstEdges.find(
-              (fe) =>
-                (fe.fromPath.includes(edge.from) || fe.fromPath.startsWith(edge.from)) &&
-                (fe.toPath.includes(edge.to) || fe.toPath.startsWith(edge.to))
-            );
-            if (anyEdge) {
-              console.log(
-                `    [PASS] ${edge.from} -> ${edge.to}: ${anyEdge.fromPath} imports ${anyEdge.toPath}`
-              );
-            } else {
-              console.log(`    [FAIL] ${edge.from} -> ${edge.to}`);
-            }
-          }
-        }
-        const total = persisted.edges.length + persisted.unresolvedCount;
-        const unresShare = total > 0 ? ((persisted.unresolvedCount / total) * 100).toFixed(1) : "0.0";
-        console.log(`    Inferred share: ${unresShare}%`);
-      }
     }
 
     if (options.system) {
@@ -296,25 +417,27 @@ async function main(): Promise<void> {
             `  system design: ${diagram.components.length} components · ${diagram.edges.length} edges · ${layout.ranks.length} ranks · ${Date.now() - started} ms`
           );
 
-          const verifiedEdges = diagram.edges.filter((e) => e.support === "verified");
-          console.log(`  Sampled verified edges (${owner}/${repo}):`);
-          for (const edge of verifiedEdges.slice(0, 10)) {
+          const verifiedEdges = diagram.edges.filter((e) => e.support === "verified").slice(0, 10);
+          const samples: EdgeSampleVerification[] = verifiedEdges.map((edge) => {
             const fromComp = diagram.components.find((c) => c.id === edge.from);
             const toComp = diagram.components.find((c) => c.id === edge.to);
             const fromPaths = fromComp?.paths ?? [];
             const toPaths = toComp?.paths ?? [];
-            const evidence = edge.samples[0];
-            const matched = firstEdges.some(
-              (fe) =>
-                fromPaths.some((p) => fe.fromPath === p || fe.fromPath.startsWith(p + "/")) &&
-                toPaths.some((p) => fe.toPath === p || fe.toPath.startsWith(p + "/"))
-            );
-            if (matched) {
-              console.log(`    [PASS] ${edge.from} -> ${edge.to}: ${evidence?.from ?? fromPaths[0]} imports ${evidence?.to ?? toPaths[0]}`);
-            } else {
-              console.log(`    [FAIL] ${edge.from} -> ${edge.to}`);
-            }
-          }
+            const candidateFiles = [
+              ...(edge.samples?.map((s) => s.from) ?? []),
+              ...index.tree
+                .filter((e) => fromPaths.some((p) => e.path === p || e.path.startsWith(p + "/")))
+                .map((e) => e.path),
+            ];
+            return {
+              from: edge.from,
+              to: edge.to,
+              candidateFromPaths: Array.from(new Set(candidateFiles)),
+              targetPaths: toPaths,
+            };
+          });
+
+          await verifySampledEdges(owner, repo, commitSha, index, samples, "system-design");
           const inferredShare = ((diagram.meta.inferredEdges / diagram.edges.length) * 100).toFixed(1);
           console.log(`    Inferred share: ${inferredShare}% (${diagram.meta.inferredEdges}/${diagram.edges.length})`);
         }

@@ -102,8 +102,9 @@ async function main(): Promise<void> {
     }
     if (response.usage.attempts && response.usage.attempts.length > 0) {
       for (const att of response.usage.attempts) {
+        const failureInfo = att.error ? ` [failed: ${att.error}]` : "";
         console.log(
-          `  Attempt ${att.attempt}      : finish reason "${att.finishReason ?? "unknown"}", output tokens ${att.outputTokens?.toLocaleString() ?? "unknown"}`
+          `  Attempt ${att.attempt}      : finish reason "${att.finishReason ?? "unknown"}", output tokens ${att.outputTokens?.toLocaleString() ?? "unknown"}${failureInfo}`
         );
       }
     }

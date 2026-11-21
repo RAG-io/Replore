@@ -13,6 +13,7 @@ export interface LlmAttempt {
   finishReason?: string;
   outputTokens?: number;
   promptTokens?: number;
+  error?: string;
 }
 
 export interface Usage {

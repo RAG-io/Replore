@@ -121,44 +121,61 @@ function coerceComponent(raw: unknown): unknown {
   return c;
 }
 
-export const SystemDiagramSchema = z.object({
-  title: z.string().max(120),
-  summary: z.string().max(400).default(""),
-  components: z
-    .array(
-      z.preprocess(
-        coerceComponent,
+// Tolerant diagram preprocessor: coerces model variants to our schema.
+function coerceDiagram(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const d = raw as Record<string, unknown>;
+  if (!d["title"] || typeof d["title"] !== "string") {
+    d["title"] = (typeof d["name"] === "string" && d["name"]) || "System Architecture";
+  }
+  if (!d["summary"] || typeof d["summary"] !== "string") {
+    d["summary"] = (typeof d["description"] === "string" && d["description"]) || "";
+  }
+  return d;
+}
+
+export const SystemDiagramSchema = z.preprocess(
+  coerceDiagram,
+  z.object({
+    version: z.number().optional(),
+    title: z.string().max(120),
+    summary: z.string().max(400).default(""),
+    components: z
+      .array(
+        z.preprocess(
+          coerceComponent,
+          z.object({
+            id: z.string().min(1).max(60),
+            name: z.string().min(1).max(80),
+            role: z.string().max(120),
+            kind: ComponentKindSchema,
+            paths: z.array(z.string().max(300)).max(20),
+            tech: z.array(z.string().max(40)).max(8).optional(),
+          })
+        )
+      )
+      .max(14),
+    edges: z
+      .array(
         z.object({
-          id: z.string().min(1).max(60),
-          name: z.string().min(1).max(80),
-          role: z.string().max(120),
-          kind: ComponentKindSchema,
-          paths: z.array(z.string().max(300)).max(20),
-          tech: z.array(z.string().max(40)).max(8).optional(),
+          from: z.string().min(1).max(60),
+          to: z.string().min(1).max(60),
+          label: z.string().max(40).optional(),
+          kind: EdgeKindSchema,
         })
       )
-    )
-    .max(14),
-  edges: z
-    .array(
-      z.object({
-        from: z.string().min(1).max(60),
-        to: z.string().min(1).max(60),
-        label: z.string().max(40).optional(),
-        kind: EdgeKindSchema,
-      })
-    )
-    .max(25),
-  groups: z
-    .array(
-      z.object({
-        name: z.string().min(1).max(60),
-        componentIds: z.array(z.string().max(60)).max(14),
-      })
-    )
-    .max(8)
-    .optional(),
-});
+      .max(25),
+    groups: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(60),
+          componentIds: z.array(z.string().max(60)).max(14),
+        })
+      )
+      .max(8)
+      .optional(),
+  })
+);
 
 export type SystemDiagramOutput = z.infer<typeof SystemDiagramSchema>;
 export type SystemComponent = SystemDiagramOutput["components"][number];

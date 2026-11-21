@@ -75,12 +75,12 @@ export function buildDigestContext(index: RepoIndex): DigestContext {
   }
 
   const entryPointsRaw = index.entryPoints as
-    | { startReading?: Array<{ path: string }> }
+    | { detected?: Array<{ path: string }>; startReading?: Array<{ path: string }> }
     | Array<{ path: string }>
     | null;
   const entryPoints = Array.isArray(entryPointsRaw)
     ? entryPointsRaw.map((item) => item.path)
-    : (entryPointsRaw?.startReading ?? []).map((item) => item.path);
+    : (entryPointsRaw?.detected ?? []).map((item) => item.path);
 
   return {
     importInDegree,

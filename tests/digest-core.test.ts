@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderAsciiTree } from "../src/core/digest/ascii-tree";
-import { buildDigestPlan } from "../src/core/digest/select-files";
+import { buildDigestPlan, formatSymbolOutline } from "../src/core/digest/select-files";
 import { renderDigest } from "../src/core/digest/render";
 import { estimateTokens, scoreFile, SCORE_WEIGHTS } from "../src/core/digest/score";
 
@@ -330,6 +330,43 @@ describe("outline substitution and mid-file truncation", () => {
     expect(largeFile?.why).toContain("outline");
     expect(largeFile?.outlineText).toContain("class Parser");
     expect(largeFile?.outlineText).toContain("function parse");
+  });
+
+  it("caps symbol outlines at ~800 tokens and truncates with '… N more symbols'", () => {
+    const manySymbols = Array.from({ length: 200 }, (_, i) => ({
+      name: `extremelyLongDescriptiveFunctionNameNumber${i}`,
+      kind: "function",
+      startLine: i * 20 + 1,
+      endLine: i * 20 + 18,
+      exported: true,
+    }));
+    const outline = formatSymbolOutline(manySymbols);
+    expect(estimateTokens(outline.length)).toBeLessThanOrEqual(800);
+    expect(outline).toMatch(/\/\/ … \d+ more symbols/);
+  });
+
+  it("labels entry point only for files in detected entry-point list, and high in-degree files get imported by N only", () => {
+    const plan = buildDigestPlan({
+      tree: [
+        { path: "README.md", size: 100 },
+        { path: "src/index.ts", size: 500 },
+        { path: "src/core-helper.ts", size: 500 },
+      ],
+      entryPoints: ["src/index.ts"],
+      importInDegree: new Map([
+        ["src/index.ts", 2],
+        ["src/core-helper.ts", 45],
+      ]),
+      options: { mode: "budget", budgetTokens: 10000, includeTree: false },
+    });
+    const entryFile = plan.files.find((f) => f.path === "src/index.ts");
+    const helperFile = plan.files.find((f) => f.path === "src/core-helper.ts");
+
+    expect(entryFile?.why).toContain("entry point");
+    expect(entryFile?.why).toContain("imported by 2");
+
+    expect(helperFile?.why).not.toContain("entry point");
+    expect(helperFile?.why).toContain("imported by 45");
   });
 
   it("never truncates a file mid-content in budget mode", () => {

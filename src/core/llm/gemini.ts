@@ -92,16 +92,16 @@ export class GeminiProvider implements LlmProvider {
     const firstCandidate = response.candidates?.[0];
     const firstFinishReason = firstCandidate?.finishReason ?? undefined;
     const firstTokens = response.usageMetadata?.candidatesTokenCount ?? undefined;
-    const attempts: LlmAttempt[] = [
-      {
-        attempt: 1,
-        finishReason: firstFinishReason,
-        outputTokens: firstTokens,
-        promptTokens: response.usageMetadata?.promptTokenCount,
-      },
-    ];
+    const firstAttempt: LlmAttempt = {
+      attempt: 1,
+      finishReason: firstFinishReason,
+      outputTokens: firstTokens,
+      promptTokens: response.usageMetadata?.promptTokenCount,
+    };
+    const attempts: LlmAttempt[] = [firstAttempt];
 
     if (firstFinishReason === "MAX_TOKENS") {
+      firstAttempt.error = "Truncated output (MAX_TOKENS)";
       const shrinkPrompt = `${userPrompt}\n\nIMPORTANT: The previous output exceeded the token budget and was cut off. Re-generate the system design with a strictly smaller limit: use AT MOST 10 components and AT MOST 16 edges. Output ONLY valid JSON matching the schema.`;
       const retryResponse = await callApi(shrinkPrompt, 0.1);
       const secondFinishReason = retryResponse.candidates?.[0]?.finishReason ?? undefined;
@@ -146,6 +146,7 @@ export class GeminiProvider implements LlmProvider {
     try {
       parsed = JSON.parse(rawText);
     } catch (parseErr: unknown) {
+      firstAttempt.error = `Invalid JSON: ${(parseErr as Error).message}`;
       // Exactly ONE repair retry if initial JSON parse fails
       const repairPrompt = `The previous response was not valid JSON:\n${rawText}\n\nParse error: ${(parseErr as Error).message}\n\nPlease output ONLY valid JSON matching the requested schema.`;
       const retryResponse = await callApi(repairPrompt, 0.1);
@@ -166,6 +167,10 @@ export class GeminiProvider implements LlmProvider {
 
     const validation = req.schema.safeParse(parsed);
     if (!validation.success) {
+      const issueMessages = validation.error.issues
+        .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
+        .join("; ");
+      firstAttempt.error = `Schema validation failed: ${issueMessages}`;
       // Exactly ONE repair retry with zod validation error details
       const repairPrompt = `JSON validation failed with errors:\n${JSON.stringify(
         validation.error.issues,

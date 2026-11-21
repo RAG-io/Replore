@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { repoInsights } from "../db/schema";
 import { llmRouter } from "../llm/router";
-import { SYSTEM_DESIGN_PROMPT } from "../llm/prompts/system-design";
+import { SYSTEM_DESIGN_PROMPT, SYSTEM_DESIGN_PROMPT_VERSION } from "../llm/prompts/system-design";
 import { env } from "../config/env";
 import { refundCounter, reserveAiExtraQuota, type QuotaReservationResult } from "../quota/quota";
 import type { RepoIndex } from "../indexer/index-repo";
@@ -83,6 +83,11 @@ export async function readSystemDiagramRaw(
       .limit(1);
 
     if (!row?.payload) return null;
+    const rawPayload = row.payload as Record<string, unknown>;
+    // Cache miss if payload has no version or version does not match prompt version
+    if (typeof rawPayload !== "object" || rawPayload.version !== SYSTEM_DESIGN_PROMPT_VERSION) {
+      return null;
+    }
     const parsed = SystemDiagramSchema.safeParse(row.payload);
     return parsed.success ? parsed.data : null;
   } catch {
@@ -110,9 +115,13 @@ async function persistOutput(
   output: SystemDiagramOutput
 ): Promise<void> {
   try {
+    const payloadWithVersion = {
+      ...output,
+      version: SYSTEM_DESIGN_PROMPT_VERSION,
+    };
     await db
       .insert(repoInsights)
-      .values({ owner, repo, commitSha, kind: INSIGHT_KIND, payload: output })
+      .values({ owner, repo, commitSha, kind: INSIGHT_KIND, payload: payloadWithVersion })
       .onConflictDoUpdate({
         target: [
           repoInsights.owner,
@@ -120,7 +129,7 @@ async function persistOutput(
           repoInsights.commitSha,
           repoInsights.kind,
         ],
-        set: { payload: output },
+        set: { payload: payloadWithVersion },
       });
   } catch {
     // Persistence is best effort; the response is still useful.

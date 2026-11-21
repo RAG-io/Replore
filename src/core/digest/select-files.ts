@@ -77,16 +77,37 @@ export interface BuildDigestPlanInput {
   options: DigestOptions;
 }
 
-export function formatSymbolOutline(symbols: SymbolOutlineItem[]): string {
-  const lines: string[] = ["// outline"];
+export const OUTLINE_MAX_TOKENS = 800;
+
+export function formatSymbolOutline(
+  symbols: SymbolOutlineItem[],
+  maxTokens: number = OUTLINE_MAX_TOKENS
+): string {
+  const maxChars = maxTokens * 4;
+  const header = "// outline";
   if (symbols.length === 0) {
-    lines.push("// (no symbols parsed)");
-  } else {
-    for (const sym of symbols) {
-      const exp = sym.exported ? "export " : "";
-      lines.push(`${exp}${sym.kind} ${sym.name} (lines ${sym.startLine}–${sym.endLine})`);
-    }
+    return `${header}\n// (no symbols parsed)`;
   }
+
+  const lines: string[] = [header];
+  let currentChars = header.length;
+
+  for (let i = 0; i < symbols.length; i++) {
+    const sym = symbols[i]!;
+    const exp = sym.exported ? "export " : "";
+    const line = `${exp}${sym.kind} ${sym.name} (lines ${sym.startLine}–${sym.endLine})`;
+    const remaining = symbols.length - i;
+    const truncationLine = `// … ${remaining} more symbols`;
+
+    if (currentChars + 1 + line.length + 1 + truncationLine.length > maxChars && i > 0) {
+      lines.push(truncationLine);
+      return lines.join("\n");
+    }
+
+    lines.push(line);
+    currentChars += 1 + line.length;
+  }
+
   return lines.join("\n");
 }
 
@@ -174,12 +195,13 @@ function topLevelDoc(path: string): boolean {
 
 function whyTags(
   file: DigestFile,
-  importInDegree: Map<string, number>
+  importInDegree: Map<string, number>,
+  entryPointSet?: Set<string>
 ): string[] {
   const tags: string[] = [];
   if (isReadmePath(file.path)) tags.push("readme");
   if (isManifestPath(file.path)) tags.push("manifest");
-  if (file.required && !isReadmePath(file.path) && !isManifestPath(file.path)) {
+  if (!isReadmePath(file.path) && !isManifestPath(file.path) && entryPointSet?.has(file.path)) {
     tags.push("entry point");
   }
   const importedBy = importInDegree.get(file.path) ?? 0;
@@ -538,7 +560,7 @@ function isPrivateToolingManifest(path: string): boolean {
   }
 
   for (const file of files) {
-    const defaultTags = whyTags(file, importInDegree ?? new Map());
+    const defaultTags = whyTags(file, importInDegree ?? new Map(), entryPointSet);
     const combined = new Set([...file.why, ...defaultTags]);
     file.why = Array.from(combined).slice(0, 4);
   }
