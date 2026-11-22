@@ -31,6 +31,7 @@ import { formatLineRange, parseFileDeepLink, type LineRange } from "@/lib/file-l
 import { githubPermalink } from "@/lib/citation-tokens";
 import type { LoadedFile } from "@/lib/file-types";
 import { useRepoSession } from "@/components/repo/RepoSessionProvider";
+import { useShellPageAction } from "@/components/app-shell/page-action";
 import { CodeViewer } from "./CodeViewer";
 
 interface TreeNode {
@@ -311,7 +312,7 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
           data-tree-path={node.path}
           onClick={() => toggleFolder(node.path)}
           style={{ paddingLeft: `${depth * 14 + 10}px` }}
-          className={`flex w-full items-center gap-1.5 px-2 py-1 text-left text-xs transition-colors ${
+          className={`flex w-full items-center gap-1.5 rounded-[5px] px-2 py-1 text-left text-xs transition-colors ${
             isActive
               ? "bg-[var(--bg-hover)] text-[var(--text)]"
               : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
@@ -322,7 +323,7 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
           ) : (
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" />
           )}
-          <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+          <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" />
           <span className="truncate font-mono">{node.name}</span>
         </button>
       );
@@ -338,9 +339,9 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
           void loadFile(node.path, null);
         }}
         style={{ paddingLeft: `${depth * 14 + 24}px` }}
-        className={`flex w-full items-center justify-between gap-2 px-2 py-1 text-left font-mono text-xs transition-colors ${
+        className={`flex w-full items-center justify-between gap-2 rounded-[5px] px-2 py-1 text-left font-mono text-xs transition-colors ${
           selected
-            ? "bg-[var(--primary-soft)] font-medium text-[#9bbcff]"
+            ? "bg-[var(--primary-soft)] font-medium text-[var(--primary-hover)]"
             : isActive
               ? "bg-[var(--bg-hover)] text-[var(--text)]"
               : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
@@ -368,12 +369,23 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
       ? window.location.href
       : repoPath(owner, repo, "files", { path: selectedPath ?? undefined, lines: formatLineRange(currentRange) });
 
+  useShellPageAction(
+    selectedPath
+      ? {
+          label: "Ask about file",
+          href: repoPath(owner, repo, "chat", { pinned: selectedPath }),
+          icon: "file",
+          title: `Ask a question about ${selectedPath}`,
+        }
+      : null
+  );
+
   return (
-    <div className="mx-auto flex h-[calc(100dvh-108px)] w-full max-w-[1280px] flex-col px-4 py-4 md:h-[calc(100dvh-64px)] sm:px-6">
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-12">
-        <section className="flex min-h-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-3 md:col-span-4">
+    <div className="shell-pane mx-auto flex w-full max-w-[1280px] min-w-0 flex-col px-4 py-4 sm:px-6">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-12">
+        <section className="panel flex min-h-0 flex-col p-2.5 md:col-span-4">
           <div className="relative mb-2">
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-subtle)]" />
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-subtle)]" aria-hidden="true" />
             <input
               type="search"
               value={filter}
@@ -393,7 +405,7 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
                 }
               }}
               placeholder="Filter files…"
-              className="w-full rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 font-mono text-xs text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
+              className="w-full rounded-[6px] border border-[var(--border)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 font-mono text-xs text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
             />
           </div>
 
@@ -428,7 +440,7 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
                     type="button"
                     onClick={() => setShowAll((current) => ({ ...current, [row.parent]: true }))}
                     style={{ paddingLeft: `${row.depth * 14 + 24}px` }}
-                    className="flex w-full items-center py-1 text-left font-mono text-[10px] text-[#9bbcff] hover:underline"
+                    className="flex w-full items-center py-1 text-left font-mono text-[10px] text-[var(--primary-hover)] hover:underline"
                   >
                     Show {row.hidden.toLocaleString()} more
                   </button>
@@ -441,13 +453,13 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
           </p>
         </section>
 
-        <section className="flex min-h-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-3 md:col-span-8">
+        <section className="panel flex min-h-0 flex-col p-2.5 md:col-span-8">
           {selectedPath ? (
             <div className="flex min-h-0 flex-1 flex-col">
               <header className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-2.5">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <FileCode2 className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                    <FileCode2 className="h-4 w-4 shrink-0 text-[var(--text-subtle)]" />
                     <Breadcrumb path={selectedPath} />
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-[var(--text-subtle)]">
@@ -455,7 +467,7 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
                     {file && <span>{formatBytes(file.size)}</span>}
                     {file && file.lines > 0 && <span>{file.lines.toLocaleString()} lines</span>}
                     {currentRange && (
-                      <span className="rounded-[var(--radius-pill)] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-2 py-0.5 text-[#9bbcff]">
+                      <span className="rounded-[4px] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-1.5 py-0.5 text-[var(--primary-hover)]">
                         L{currentRange.start}–{currentRange.end}
                       </span>
                     )}
@@ -464,12 +476,12 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
 
                 <div className="flex flex-wrap items-center gap-1">
                   {isMarkdown(selectedPath) && file?.content && (
-                    <div className="mr-1 flex overflow-hidden rounded-[var(--radius-pill)] border border-[var(--border)]">
+                    <div className="mr-1 flex overflow-hidden rounded-[5px] border border-[var(--border)]">
                       <button
                         type="button"
                         onClick={() => setPreview(true)}
-                        className={`flex items-center gap-1 px-2.5 py-1 text-[10px] ${
-                          preview ? "bg-[var(--primary-soft)] text-[#9bbcff]" : "text-[var(--text-muted)]"
+                        className={`flex items-center gap-1 px-2 py-1 text-[10px] transition-colors ${
+                          preview ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
                         }`}
                       >
                         <Eye className="h-3 w-3" /> Preview
@@ -477,8 +489,8 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
                       <button
                         type="button"
                         onClick={() => setPreview(false)}
-                        className={`flex items-center gap-1 px-2.5 py-1 text-[10px] ${
-                          !preview ? "bg-[var(--primary-soft)] text-[#9bbcff]" : "text-[var(--text-muted)]"
+                        className={`flex items-center gap-1 px-2 py-1 text-[10px] transition-colors ${
+                          !preview ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
                         }`}
                       >
                         <Code2 className="h-3 w-3" /> Source
@@ -518,14 +530,14 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
                       rel="noopener noreferrer"
                       aria-label="Open on GitHub"
                       title="Open on GitHub"
-                      className="rounded-[var(--radius-pill)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                      className="rounded-[5px] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   )}
                   <Link
                     href={repoPath(owner, repo, "chat", { pinned: selectedPath })}
-                    className="ml-1 inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--border)] px-2.5 py-1 text-[10px] text-[var(--text-muted)] hover:border-[var(--primary)] hover:text-[var(--text)]"
+                    className="ml-1 inline-flex items-center gap-1 rounded-[5px] border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
                   >
                     <MessageSquare className="h-3 w-3" />
                     Explain
@@ -550,7 +562,7 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
                       <FileCode2 className="h-7 w-7 text-[var(--text-subtle)]" />
                       <p>Binary file — view it on GitHub.</p>
                       {githubUrl && (
-                        <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="text-[#9bbcff] hover:underline">
+                        <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="text-[var(--primary-hover)] hover:underline">
                           Open on GitHub
                         </a>
                       )}
@@ -577,7 +589,7 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
                         ))}
                       </div>
                       {githubUrl && (
-                        <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-block text-xs text-[#9bbcff] hover:underline">
+                        <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-block text-xs text-[var(--primary-hover)] hover:underline">
                           View the full file on GitHub
                         </a>
                       )}
@@ -632,8 +644,10 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
             </div>
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-[var(--text-subtle)]">
-              <FileCode2 className="h-8 w-8 text-[var(--primary)] opacity-40" />
-              <p>Select a file to view its contents and symbols.</p>
+              <FileCode2 className="h-6 w-6 text-[var(--text-subtle)]" aria-hidden="true" />
+              <p className="max-w-[28ch] leading-relaxed">
+                Select a file to view its contents and symbols.
+              </p>
             </div>
           )}
         </section>
@@ -675,8 +689,8 @@ function IconButton({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`rounded-[var(--radius-pill)] p-1.5 transition-colors hover:bg-[var(--bg-hover)] ${
-        active ? "bg-[var(--primary-soft)] text-[#9bbcff]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
+      className={`rounded-[5px] p-1.5 transition-colors hover:bg-[var(--bg-hover)] ${
+        active ? "bg-[var(--primary-soft)] text-[var(--primary-hover)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
       }`}
     >
       {children}

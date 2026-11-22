@@ -289,12 +289,12 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
   const [tab, setTab] = useState<"dependencies" | "system">(initialView);
 
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-64px)] w-full max-w-[1440px] flex-col px-4 py-5 sm:px-6">
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6">
       <div className="mb-4 flex flex-col gap-3 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-[var(--text)]">Diagram</h1>
-            <span className="rounded-[var(--radius-pill)] border border-[var(--primary)]/20 bg-[var(--primary-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--primary-hover)]">
+            <h1 className="text-lg font-semibold tracking-[-0.025em] text-[var(--text)]">Diagram</h1>
+            <span className="rounded-[4px] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[var(--primary-hover)]">
               {tab === "dependencies" ? "deterministic" : "AI-assisted"}
             </span>
           </div>
@@ -305,12 +305,12 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] p-1">
+        <div className="flex items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-1">
           <button
             type="button"
             onClick={() => setTab("dependencies")}
-            className={`flex items-center gap-1.5 rounded-[var(--radius-pill)] px-3 py-1.5 text-xs transition-colors ${
-              tab === "dependencies" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+            className={`flex items-center gap-1.5 rounded-[4px] px-2.5 py-1.5 text-xs transition-colors ${
+              tab === "dependencies" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
             }`}
           >
             <Network className="h-3.5 w-3.5" />
@@ -319,8 +319,8 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
           <button
             type="button"
             onClick={() => setTab("system")}
-            className={`flex items-center gap-1.5 rounded-[var(--radius-pill)] px-3 py-1.5 text-xs transition-colors ${
-              tab === "system" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+            className={`flex items-center gap-1.5 rounded-[4px] px-2.5 py-1.5 text-xs transition-colors ${
+              tab === "system" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
@@ -489,7 +489,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
 
   return (
     <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <section className="flex min-h-[520px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)]">
+      <section className="panel flex min-h-[520px] flex-col overflow-hidden">
         <div className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[var(--text-subtle)]">
             <span>
@@ -510,16 +510,16 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Find a module"
-                className="w-40 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
+                className="w-40 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
               />
             </div>
 
-            <div className="flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] p-1">
+            <div className="flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] p-1">
               <button
                 type="button"
                 onClick={() => setViewMode("graph")}
-                className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-[10px] ${
-                  viewMode === "graph" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`rounded-[4px] px-2.5 py-1 text-[10px] ${
+                  viewMode === "graph" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)]"
                 }`}
               >
                 Graph
@@ -527,8 +527,8 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
               <button
                 type="button"
                 onClick={() => setViewMode("list")}
-                className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-[10px] ${
-                  viewMode === "list" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`rounded-[4px] px-2.5 py-1 text-[10px] ${
+                  viewMode === "list" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)]"
                 }`}
               >
                 List
@@ -580,7 +580,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                 setSelectedId(null);
                 setHoveredId(null);
               }}
-              className="flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-2 py-0.5 font-mono text-[10px] text-[#9bbcff]"
+              className="flex items-center gap-1 rounded-[4px] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--primary-hover)]"
             >
               Focused: {activeId}
               <X className="h-3 w-3" />
@@ -602,7 +602,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
             >
               <defs>
                 <pattern id="dep-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-                  <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1b1f29" strokeWidth="1" />
+                  <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(243,240,232,0.07)" strokeWidth="1" />
                 </pattern>
                 <marker
                   id="dep-arrow"
@@ -613,7 +613,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                   markerHeight="6"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#87837a" />
                 </marker>
               </defs>
               <rect width="960" height="560" fill="url(#dep-grid)" />
@@ -634,7 +634,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                       key={`${edge.source}->${edge.target}`}
                       d={curvePath(from, to, index)}
                       fill="none"
-                      stroke={isActive ? "#5c7cfa" : "#3a4150"}
+                      stroke={isActive ? "var(--primary)" : "#33322d"}
                       strokeWidth={width}
                       strokeOpacity={isActive ? 0.7 : 0.18}
                       markerEnd="url(#dep-arrow)"
@@ -667,7 +667,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                         r={radius + (selectedId === node.id ? 4 : 0)}
                         fill={color}
                         fillOpacity={0.85}
-                        stroke={selectedId === node.id ? "#e7e9ee" : color}
+                        stroke={selectedId === node.id ? "#f3f0e8" : color}
                         strokeWidth={selectedId === node.id ? 2 : 1}
                       />
                       {showLabel && (
@@ -675,8 +675,8 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                           x={radius + 8}
                           y={4}
                           fontSize={10}
-                          fill="#aab1bf"
-                          stroke="#050507"
+                          fill="#aaa69b"
+                          stroke="#0b0b0a"
                           strokeWidth={3}
                           strokeLinejoin="round"
                           paintOrder="stroke fill"
@@ -730,8 +730,8 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-4 py-2 text-[10px] text-[var(--text-subtle)]">
           <div className="flex flex-wrap items-center gap-3">
-            <LegendDot color="#5c7cfa" label="import edge" />
-            <LegendDot color="#e7e9ee" label="selected module" />
+            <LegendDot color="var(--primary)" label="import edge" />
+            <LegendDot color="var(--text)" label="selected module" />
             <span className="font-mono">width = distinct import pairs</span>
           </div>
           <span>
@@ -766,7 +766,7 @@ function EmptyDependencies({
   const maxFiles = Math.max(1, ...nodes.map((node) => node.fileCount));
 
   return (
-    <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-6">
+    <div className="panel p-5">
       <div className="mx-auto max-w-xl text-center">
         <Network className="mx-auto h-7 w-7 text-[var(--primary)]/70" />
         <h2 className="mt-2 text-sm font-semibold text-[var(--text)]">No import edges were resolved</h2>
@@ -847,7 +847,7 @@ function ModulePanel({
     : "";
 
   return (
-    <aside className="flex min-h-[320px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)]">
+    <aside className="panel flex min-h-[320px] flex-col overflow-hidden">
       {!node ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
           <ArrowLeftRight className="h-5 w-5 text-[var(--text-subtle)]" />
@@ -1137,7 +1137,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
       canvas.height = Math.max(1, image.height * 2);
       const context = canvas.getContext("2d");
       if (!context) return;
-      context.fillStyle = "#0e1016";
+      context.fillStyle = "#0e0e0c";
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -1171,7 +1171,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
 
   if (status === "empty" || status === "error") {
     return (
-      <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] px-6 py-10">
+      <div className="panel px-6 py-10">
         <div className="mx-auto max-w-lg text-center">
           <Layers className="mx-auto h-8 w-8 text-[var(--primary)]/70" />
           <h2 className="mt-3 text-sm font-semibold text-[var(--text)]">
@@ -1210,7 +1210,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
 
   return (
     <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <section className="flex min-h-[520px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)]">
+      <section className="panel flex min-h-[520px] flex-col overflow-hidden">
         <div className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-[var(--text)]">{diagram.title}</h2>
@@ -1219,12 +1219,12 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1">
-            <div className="mr-1 flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] p-1">
+            <div className="mr-1 flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] p-1">
               <button
                 type="button"
                 onClick={() => setViewMode("diagram")}
-                className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-[10px] ${
-                  viewMode === "diagram" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`rounded-[4px] px-2.5 py-1 text-[10px] ${
+                  viewMode === "diagram" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)]"
                 }`}
               >
                 Diagram
@@ -1232,8 +1232,8 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
               <button
                 type="button"
                 onClick={() => setViewMode("list")}
-                className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-[10px] ${
-                  viewMode === "list" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`rounded-[4px] px-2.5 py-1 text-[10px] ${
+                  viewMode === "list" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)]"
                 }`}
               >
                 List
@@ -1277,7 +1277,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
             {diagram.components.length} components · {diagram.edges.length} connections
           </span>
           {diagram.meta.lightMode && (
-            <span className="rounded-[var(--radius-pill)] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2 py-0.5 font-mono text-[9px] text-[var(--warning)]">
+            <span className="rounded-[4px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2 py-0.5 font-mono text-[9px] text-[var(--warning)]">
               Light mode · all connections inferred
             </span>
           )}
@@ -1297,7 +1297,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
             >
               <defs>
                 <pattern id="sys-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-                  <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1b1f29" strokeWidth="1" />
+                  <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(243,240,232,0.07)" strokeWidth="1" />
                 </pattern>
                 <marker
                   id="sys-arrow"
@@ -1308,7 +1308,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                   markerHeight="7"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a8f98" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#87837a" />
                 </marker>
               </defs>
               <rect width={layout.width} height={layout.height} fill="url(#sys-grid)" />
@@ -1322,10 +1322,10 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                       height={group.height}
                       rx={10}
                       fill="none"
-                      stroke="#2a2f3a"
+                      stroke="#2a2a26"
                       strokeDasharray="4 4"
                     />
-                    <text x={group.x + 10} y={group.y + 18} fontSize={10} fill="#8a8f98">
+                    <text x={group.x + 10} y={group.y + 18} fontSize={10} fill="#87837a">
                       {group.name}
                     </text>
                   </g>
@@ -1470,7 +1470,7 @@ function ComponentPanel({
 
   if (!component) {
     return (
-      <aside className="flex min-h-[320px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)]">
+      <aside className="panel flex min-h-[320px] flex-col overflow-hidden">
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
           <ArrowLeftRight className="h-5 w-5 text-[var(--text-subtle)]" />
           <p className="text-xs text-[var(--text-muted)]">Select a component to see its paths.</p>
@@ -1486,14 +1486,14 @@ function ComponentPanel({
   const digestPrefix = digestPath ? (digestPath.includes("/") ? directoryOf(digestPath) || digestPath : "") : "";
 
   return (
-    <aside className="flex min-h-[320px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)]">
+    <aside className="panel flex min-h-[320px] flex-col overflow-hidden">
       <div className="flex items-start justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
         <div className="min-w-0">
           <h2 className="truncate text-xs font-semibold text-[var(--text)]" title={component.name}>
             {component.name}
           </h2>
           <span
-            className="mt-1 inline-block rounded-[var(--radius-pill)] px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider"
+            className="mt-1 inline-block rounded-[4px] px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider"
             style={{
               color: KIND_FILL[component.kind] ?? KIND_FILL.other,
               border: `1px solid ${KIND_FILL[component.kind] ?? KIND_FILL.other}55`,
@@ -1520,7 +1520,7 @@ function ComponentPanel({
             {component.tech.map((tech) => (
               <span
                 key={tech}
-                className="rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[9px] text-[var(--text-subtle)]"
+                className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[9px] text-[var(--text-subtle)]"
               >
                 {tech}
               </span>
@@ -1648,7 +1648,7 @@ function PanelState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-[420px] flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] px-6 text-center">
+    <div className="panel flex min-h-[420px] flex-col items-center justify-center gap-2 px-6 text-center">
       {icon}
       <h2 className="text-sm font-semibold text-[var(--text)]">{title}</h2>
       <p className="max-w-md text-xs leading-relaxed text-[var(--text-muted)]">{detail}</p>
@@ -1711,7 +1711,7 @@ function SupportChip({ support, count }: { support: "verified" | "inferred"; cou
   const verified = support === "verified";
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-pill)] border px-1.5 py-0.5 font-mono text-[9px] ${
+      className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] border px-1.5 py-0.5 font-mono text-[9px] ${
         verified
           ? "border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]"
           : "border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-subtle)]"

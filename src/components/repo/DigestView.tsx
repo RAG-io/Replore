@@ -10,7 +10,6 @@ import {
   Download,
   FileText,
   FolderTree,
-  Loader2,
   RotateCw,
   Sparkles,
 } from "lucide-react";
@@ -18,6 +17,7 @@ import {
 import { renderAsciiTree } from "@/core/digest/ascii-tree";
 import { friendlyErrorMessage } from "@/lib/error-messages";
 import { repoPath } from "@/lib/repo-params";
+import { useShellPageAction } from "@/components/app-shell/page-action";
 
 interface TreePayload {
   tree?: Array<{
@@ -278,13 +278,22 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
     ? Math.min(100, Math.round((result.meta.estimatedTokens / result.meta.budgetTokens) * 100))
     : 100;
 
+  useShellPageAction({
+    label: "Generate digest",
+    onClick: () => void generateDigest(),
+    busy: generating,
+    disabled: treeLoading || Boolean(treeError),
+    icon: "generate",
+    title: treeError ?? "Build a digest from the current filters",
+  });
+
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-64px)] w-full max-w-[1440px] flex-col px-4 py-5 sm:px-6">
-      <div className="mb-4 flex flex-col gap-3 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6">
+      <div className="mb-4 flex flex-col gap-2 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-[var(--text)]">Digest</h1>
-            <span className="rounded-[var(--radius-pill)] border border-[var(--primary)]/20 bg-[var(--primary-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--primary-hover)]">
+            <h1 className="text-lg font-semibold tracking-[-0.025em] text-[var(--text)]">Digest</h1>
+            <span className="rounded-[4px] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[var(--primary-hover)]">
               deterministic
             </span>
           </div>
@@ -292,24 +301,24 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
             Inspect the tree or build a plain-text digest that fits a token budget.
           </p>
         </div>
-        <div className="flex items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-subtle)]">
-          <Sparkles className="h-3.5 w-3.5 text-[var(--primary)]" />
+        <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-subtle)]">
+          <Sparkles className="h-3.5 w-3.5 text-[var(--text-subtle)]" aria-hidden="true" />
           <span>
             {quota ? `${quota.digests.remaining} of ${quota.digests.limit} digests left today` : "Daily digest quota"}
           </span>
         </div>
       </div>
 
-      <div className="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* Controls */}
         <aside className="space-y-4">
-          <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-4">
+          <section className="panel p-4">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[var(--text)]">Tree</h2>
+              <h2 className="section-title">Tree</h2>
               <button
                 type="button"
                 onClick={() => setOutputTab("tree")}
-                className="font-mono text-[10px] text-[var(--primary-hover)] hover:text-white"
+                className="rounded-[4px] px-1.5 py-0.5 text-[10px] text-[var(--text-subtle)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
               >
                 Show tree
               </button>
@@ -361,24 +370,24 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                   value={ignorePatterns}
                   onChange={(event) => setIgnorePatterns(event.target.value)}
                   placeholder="*.md, docs/**"
-                  className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
+                  className="field font-mono text-[11px]"
                 />
               </label>
             </div>
           </section>
 
-          <section className="space-y-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-4">
+          <section className="panel space-y-4 p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[var(--text)]">Digest</h2>
+              <h2 className="section-title">Digest</h2>
               <span className="font-mono text-[10px] text-[var(--text-subtle)]">no AI</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-1">
               <button
                 type="button"
                 onClick={() => setMode("full")}
-                className={`rounded-[var(--radius-pill)] px-3 py-1.5 text-xs transition-colors ${
-                  mode === "full" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`rounded-[4px] px-3 py-1.5 text-xs transition-colors ${
+                  mode === "full" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
                 }`}
               >
                 Full
@@ -386,8 +395,8 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
               <button
                 type="button"
                 onClick={() => setMode("budget")}
-                className={`rounded-[var(--radius-pill)] px-3 py-1.5 text-xs transition-colors ${
-                  mode === "budget" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`rounded-[4px] px-3 py-1.5 text-xs transition-colors ${
+                  mode === "budget" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
                 }`}
               >
                 Token budget
@@ -405,7 +414,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                         setBudgetTokens(preset);
                         setCustomBudget("");
                       }}
-                      className={`rounded-[var(--radius-pill)] border px-2.5 py-1 font-mono text-[10px] transition-colors ${
+                      className={`rounded-[4px] border px-2 py-1 font-mono text-[10px] transition-colors ${
                         budgetTokens === preset && !customBudget
                           ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-hover)]"
                           : "border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -426,7 +435,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                     if (Number.isFinite(next) && next >= 2000) setBudgetTokens(next);
                   }}
                   placeholder="Custom tokens (2,000-200,000)"
-                  className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
+                  className="field font-mono text-[11px]"
                 />
               </div>
             )}
@@ -434,7 +443,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
             <button
               type="button"
               onClick={() => setAdvancedOpen((current) => !current)}
-              className="flex w-full items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-muted)] hover:text-[var(--text)]"
+              className="flex w-full items-center justify-between rounded-[6px] border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
             >
               <span>Filters and options</span>
               <ChevronDown className={`h-3.5 w-3.5 transition-transform ${advancedOpen ? "rotate-180" : ""}`} />
@@ -449,7 +458,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                     value={pathPrefix}
                     onChange={(event) => setPathPrefix(event.target.value)}
                     placeholder="src/core"
-                    className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
+                    className="field font-mono text-[11px]"
                   />
                 </label>
                 <label className="block space-y-1.5">
@@ -459,7 +468,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                     value={includePatterns}
                     onChange={(event) => setIncludePatterns(event.target.value)}
                     placeholder="src/**, package.json"
-                    className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
+                    className="field font-mono text-[11px]"
                   />
                 </label>
                 <label className="block space-y-1.5">
@@ -469,7 +478,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                     value={excludePatterns}
                     onChange={(event) => setExcludePatterns(event.target.value)}
                     placeholder="**/*.snap, docs/**"
-                    className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)] focus:border-[var(--primary)]"
+                    className="field font-mono text-[11px]"
                   />
                 </label>
                 <label className="flex items-center justify-between gap-3">
@@ -502,18 +511,12 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => void generateDigest()}
-              disabled={generating || treeLoading || Boolean(treeError)}
-              className="btn-cta flex w-full items-center justify-center gap-2 py-2.5 text-xs disabled:opacity-50"
-            >
-              {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-              <span>{generating ? "Generating digest…" : `Generate digest · uses 1 of ${digestLimit} digests today`}</span>
-            </button>
+            <p className="border-t border-[var(--border-faint)] pt-3 font-mono text-[10px] text-[var(--text-subtle)]">
+              Each digest uses 1 of {digestLimit} daily digests.
+            </p>
 
             {digestError && (
-              <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-[11px] text-[var(--danger)]">
+              <div className="flex items-start gap-2 rounded-[6px] border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-[11px] text-[var(--danger)]">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>{digestError}</span>
               </div>
@@ -522,14 +525,14 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
         </aside>
 
         {/* Output */}
-        <section className="flex min-h-[540px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)]">
-          <div className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-input)] p-1">
+        <section className="panel flex min-h-[540px] flex-col overflow-hidden">
+          <div className="panel-head flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-1">
               <button
                 type="button"
                 onClick={() => setOutputTab("tree")}
-                className={`flex items-center gap-1.5 rounded-[var(--radius-pill)] px-3 py-1.5 text-xs ${
-                  outputTab === "tree" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`flex items-center gap-1.5 rounded-[4px] px-2.5 py-1.5 text-xs transition-colors ${
+                  outputTab === "tree" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
                 }`}
               >
                 <FolderTree className="h-3.5 w-3.5" />
@@ -538,8 +541,8 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
               <button
                 type="button"
                 onClick={() => setOutputTab("digest")}
-                className={`flex items-center gap-1.5 rounded-[var(--radius-pill)] px-3 py-1.5 text-xs ${
-                  outputTab === "digest" ? "bg-[var(--primary)] text-white" : "text-[var(--text-muted)]"
+                className={`flex items-center gap-1.5 rounded-[4px] px-2.5 py-1.5 text-xs transition-colors ${
+                  outputTab === "digest" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
@@ -615,9 +618,9 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
               </pre>
             </div>
           ) : !result ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-              <FileText className="h-8 w-8 text-[var(--primary)]/60" />
-              <p className="max-w-sm text-xs text-[var(--text-muted)]">
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+              <FileText className="h-6 w-6 text-[var(--text-subtle)]" aria-hidden="true" />
+              <p className="max-w-sm text-xs leading-relaxed text-[var(--text-muted)]">
                 Choose a mode and generate a digest. Each digest uses one unit from your daily allowance.
               </p>
             </div>
@@ -634,11 +637,11 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                 <div className="mt-4">
                   <div className="mb-1 flex justify-between font-mono text-[10px] text-[var(--text-subtle)]">
                     <span>Token meter</span>
-                    <span>
+                    <span className="tnum">
                       ≈ {result.meta.estimatedTokens.toLocaleString()} / {result.meta.budgetTokens.toLocaleString()}
                     </span>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-input)]">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-active)]">
                     <div
                       className="h-full rounded-full bg-[var(--primary)]"
                       style={{ width: `${tokenPercent}%` }}
@@ -648,7 +651,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
               )}
 
               {(result.meta.treeNotice || result.meta.warnings.length > 0) && (
-                <div className="mt-3 space-y-1 rounded-[var(--radius-sm)] border border-[var(--warning)]/25 bg-[var(--warning)]/5 px-3 py-2 text-[11px] text-[var(--warning)]">
+                <div className="mt-3 space-y-1 rounded-[6px] border border-[var(--warning)]/25 bg-[var(--warning)]/5 px-3 py-2 text-[11px] text-[var(--warning)]">
                   {result.meta.treeNotice && <p>{result.meta.treeNotice}</p>}
                   {result.meta.warnings
                     .filter((warning) => warning !== result.meta.treeNotice)
@@ -659,31 +662,31 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
               )}
 
               <div className="mt-5">
-                <h3 className="mb-2 text-xs font-semibold text-[var(--text)]">Included files</h3>
-                <div className="overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)]">
-                  <table className="w-full text-left text-[11px]">
-                    <thead className="bg-[var(--bg-elevated)] font-mono text-[9px] uppercase tracking-wider text-[var(--text-subtle)]">
+                <h3 className="mb-2 section-title">Included files</h3>
+                <div className="overflow-hidden rounded-[6px] border border-[var(--border)]">
+                  <table className="data-table">
+                    <thead>
                       <tr>
-                        <th className="px-3 py-2">Path</th>
-                        <th className="px-3 py-2 text-right">≈ Tokens</th>
-                        <th className="px-3 py-2">Why</th>
+                        <th>Path</th>
+                        <th className="text-right">≈ Tokens</th>
+                        <th>Why</th>
                       </tr>
                     </thead>
                     <tbody>
                       {result.files.map((file) => (
-                        <tr key={file.path} className="border-t border-[var(--border)]">
-                          <td className="max-w-[360px] truncate px-3 py-1.5 font-mono text-[var(--text-muted)]" title={file.path}>
+                        <tr key={file.path}>
+                          <td className="max-w-[360px] truncate font-mono" title={file.path}>
                             {file.path}
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono text-[var(--text-subtle)]">
+                          <td className="tnum text-right font-mono">
                             {file.tokens.toLocaleString()}
                           </td>
-                          <td className="px-3 py-1.5">
+                          <td>
                             <span className="flex flex-wrap gap-1">
                               {file.why.map((tag) => (
                                 <span
                                   key={tag}
-                                  className="rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-subtle)]"
+                                  className="rounded-[3px] border border-[var(--border)] bg-[var(--bg-inset)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-subtle)]"
                                 >
                                   {tag}
                                 </span>
@@ -699,10 +702,10 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
 
               {result.omitted.length > 0 && (
                 <div className="mt-5">
-                  <h3 className="mb-2 text-xs font-semibold text-[var(--text)]">
+                  <h3 className="mb-2 section-title">
                     Omitted files ({result.meta.omittedCount.toLocaleString()})
                   </h3>
-                  <div className="max-h-40 overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-input)] p-2 font-mono text-[10px] text-[var(--text-subtle)]">
+                  <div className="max-h-40 overflow-y-auto rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-2 font-mono text-[10px] text-[var(--text-subtle)]">
                     {result.omitted.map((file) => (
                       <div key={`${file.path}:${file.reason}`} className="truncate">
                         {file.path} <span className="text-[var(--text-subtle)]/70">({file.reason})</span>
@@ -714,17 +717,17 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
 
               <div className="mt-5">
                 <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[var(--text)]">Preview (first 200 lines)</h3>
+                  <h3 className="section-title">Preview (first 200 lines)</h3>
                   <span className="font-mono text-[10px] text-[var(--text-subtle)]">text only</span>
                 </div>
-                <pre className="max-h-[520px] overflow-auto whitespace-pre rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-input)] p-3 font-mono text-[10px] leading-relaxed text-[var(--text-muted)]">
+                <pre className="max-h-[520px] overflow-auto whitespace-pre rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-3 font-mono text-[10px] leading-relaxed text-[var(--text-muted)]">
                   {digestPreview}
                 </pre>
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 text-[11px] text-[var(--text-subtle)]">
-                <span>Commit {result.meta.commitSha.slice(0, 7)}</span>
-                <Link href={repoPath(owner, repo, "files")} className="text-[var(--primary-hover)] hover:text-white">
+                <span className="font-mono">Commit {result.meta.commitSha.slice(0, 7)}</span>
+                <Link href={repoPath(owner, repo, "files")} className="text-[var(--text-muted)] transition-colors hover:text-[var(--text)]">
                   Browse files
                 </Link>
               </div>
@@ -738,9 +741,9 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2">
-      <div className="font-mono text-[9px] uppercase tracking-wider text-[var(--text-subtle)]">{label}</div>
-      <div className="mt-0.5 text-sm font-semibold text-[var(--text)]">{value}</div>
+    <div className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] px-3 py-2">
+      <div className="label">{label}</div>
+      <div className="stat-value mt-1 text-base">{value}</div>
     </div>
   );
 }

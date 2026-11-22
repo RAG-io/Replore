@@ -1,6 +1,7 @@
+import { cookies } from "next/headers";
 import { parseRepoParams } from "@/lib/repo-params";
 import { RepoSessionProvider } from "@/components/repo/RepoSessionProvider";
-import { AppTopBar } from "@/components/app-shell/AppTopBar";
+import { RepoShell } from "@/components/app-shell/RepoShell";
 
 export default async function RepoAliasLayout({
   children,
@@ -12,13 +13,14 @@ export default async function RepoAliasLayout({
   const { owner: rawOwner, repo: rawRepo } = await params;
   // allowReservedOwner = true for the /r/ alias
   const { owner, repo } = parseRepoParams(rawOwner, rawRepo, true);
+  const cookieStore = await cookies();
+  const defaultCollapsed = cookieStore.get("replore.sidebar")?.value === "collapsed";
 
   return (
     <RepoSessionProvider owner={owner} repo={repo}>
-      <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text)]">
-        <AppTopBar owner={owner} repo={repo} />
-        <main className="flex-1 w-full relative">{children}</main>
-      </div>
+      <RepoShell owner={owner} repo={repo} defaultCollapsed={defaultCollapsed}>
+        {children}
+      </RepoShell>
     </RepoSessionProvider>
   );
 }

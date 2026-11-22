@@ -25,7 +25,7 @@ function FileLink({
   return (
     <Link
       href={repoPath(owner, repo, "files", { path, lines })}
-      className={className ?? "font-mono text-[11px] text-[#9bbcff] hover:text-white hover:underline"}
+      className={className ?? "font-mono text-[11px] text-[var(--primary-hover)] hover:text-white hover:underline"}
     >
       {children}
     </Link>
@@ -117,7 +117,7 @@ function StartReadingBlock({
             key={`${item.path}-${index}`}
             className="flex gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] p-3"
           >
-            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary-soft)] font-mono text-[10px] text-[#9bbcff]">
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary-soft)] font-mono text-[10px] text-[var(--primary-hover)]">
               {index + 1}
             </span>
             <div className="min-w-0 flex-1">

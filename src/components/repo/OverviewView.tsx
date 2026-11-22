@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRepoSession } from "@/components/repo/RepoSessionProvider";
+import { useShellPageAction } from "@/components/app-shell/page-action";
 import { repoPath } from "@/lib/repo-params";
 import { friendlyErrorMessage, formatResetTimeLocal } from "@/lib/error-messages";
 import { languageColor } from "@/lib/language-colors";
@@ -25,11 +26,9 @@ import {
   GitFork,
   HelpCircle,
   Layers,
-  Package,
   RotateCw,
   Scale,
   Share2,
-  Sparkles,
   Star,
   Terminal,
   Wrench,
@@ -118,6 +117,17 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
   const isFactsOnly = session.mode === "facts_only" || overview?.mode === "facts_only";
   const isLightMode = session.mode === "light" || overview?.mode === "light";
+
+  useShellPageAction(
+    session.mode === "facts_only"
+      ? null
+      : {
+          label: "Ask questions",
+          href: repoPath(owner, repo, "chat"),
+          icon: "ask",
+          title: "Ask a question about this repository",
+        }
+  );
 
   useEffect(() => {
     return () => {
@@ -312,22 +322,22 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
   if (session.status === "opening") {
     return (
-      <div className="max-w-[1280px] mx-auto px-6 py-8 space-y-4">
-        <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--primary-soft)] border border-[var(--primary)]/30 flex items-center gap-3 text-xs text-[var(--text)]">
-          <RotateCw className="w-4 h-4 text-[var(--primary)] animate-spin shrink-0" />
+      <div className="mx-auto max-w-[1280px] space-y-4 px-4 py-6 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] px-4 py-3 text-xs text-[var(--text)]">
+          <RotateCw className="h-4 w-4 shrink-0 animate-spin text-[var(--primary)]" />
           <div>
-            <span className="font-semibold block">Preparing this repository…</span>
-            <span className="text-[var(--text-muted)] text-[11px]">
+            <span className="block font-medium">Preparing this repository</span>
+            <span className="text-[11px] text-[var(--text-muted)]">
               {session.progressStage || "Resolving repository"}
             </span>
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-24 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] animate-pulse"
-            />
+            <div key={index} className="h-24 bg-[var(--bg-card)] p-4">
+              <div className="skeleton h-2 w-16" />
+              <div className="skeleton mt-4 h-5 w-20" />
+            </div>
           ))}
         </div>
       </div>
@@ -336,21 +346,21 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
   if (session.status === "failed" && !overview) {
     return (
-      <div className="max-w-[820px] mx-auto px-6 py-16">
-        <div className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--danger)]/30 space-y-3">
+      <div className="mx-auto max-w-[820px] px-4 py-12 sm:px-6 lg:px-8">
+        <div className="panel space-y-3 p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--danger)]">
-            <AlertTriangle className="w-4 h-4" />
+            <AlertTriangle className="h-4 w-4" />
             <span>This repository could not be opened</span>
           </div>
-          <p className="text-xs text-[var(--text-muted)] leading-relaxed">{errorMessage}</p>
-          <div className="flex items-center gap-3 pt-1">
+          <p className="text-xs leading-relaxed text-[var(--text-muted)]">{errorMessage}</p>
+          <div className="flex items-center gap-2 pt-1">
             {session.error?.code !== "REPO_TOO_LARGE" && (
-              <button type="button" onClick={session.retry} className="btn-cta text-xs">
-                <RotateCw className="w-3.5 h-3.5" />
+              <button type="button" onClick={session.retry} className="btn-cta h-8 px-3 text-[11px]">
+                <RotateCw className="h-3.5 w-3.5" />
                 Try again
               </button>
             )}
-            <Link href="/app" className="btn-secondary-pill text-xs no-underline">
+            <Link href="/app" className="btn-secondary-pill h-8 px-3 text-[11px] no-underline">
               Back to directory
             </Link>
           </div>
@@ -360,9 +370,9 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
   }
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-8 space-y-8">
+    <div className="mx-auto max-w-[1280px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       {errorMessage ? (
-        <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--danger)]/10 border border-[var(--danger)]/30 text-xs text-[var(--danger)] flex items-start gap-2">
+        <div className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-3.5 text-xs text-[var(--danger)]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="flex-1">
             <span>{errorMessage}</span>
@@ -380,14 +390,14 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
       ) : null}
 
       {isFactsOnly ? (
-        <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--warning)]/10 border border-[var(--warning)]/30 flex items-start gap-3 text-xs text-[var(--warning)]">
+        <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-3.5 text-xs text-[var(--warning)]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
             <strong>Facts-only mode is active.</strong> The repository tree was truncated by GitHub because it exceeds GitHub&apos;s tree API limits. Showing repository metadata, language breakdown, README, and top-level directory listing only.
           </span>
         </div>
       ) : isLightMode ? (
-        <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--warning)]/10 border border-[var(--warning)]/30 flex items-start gap-3 text-xs text-[var(--warning)]">
+        <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-3.5 text-xs text-[var(--warning)]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
             <strong>Light-mode indexing is active.</strong> This repository is large
@@ -399,51 +409,56 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
       ) : null}
 
       {loading && !overview ? (
-        <div className="space-y-6">
-          <div className="h-28 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] animate-pulse" />
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="space-y-4">
+          <div className="panel p-5">
+            <div className="skeleton h-2 w-24" />
+            <div className="skeleton mt-3 h-7 w-64 max-w-full" />
+            <div className="skeleton mt-3 h-2.5 w-80 max-w-full" />
+          </div>
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-3 xl:grid-cols-6">
             {Array.from({ length: 6 }).map((_, index) => (
-              <div
-                key={index}
-                className="h-24 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] animate-pulse"
-              />
+              <div key={index} className="h-[72px] bg-[var(--bg-card)] p-4">
+                <div className="skeleton h-2 w-12" />
+                <div className="skeleton mt-3 h-4 w-16" />
+              </div>
             ))}
           </div>
-          <div className="h-48 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] animate-pulse" />
+          <div className="panel h-44" />
         </div>
       ) : null}
 
       {overview ? (
         <>
           {/* Header */}
-          <header className="space-y-4 pb-6 border-b border-[var(--border)]">
-            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
-              <div className="space-y-3 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[var(--text)] font-mono break-all">
-                    <span className="text-[var(--text-subtle)]">{overview.owner} / </span>
-                    <span>{overview.repo}</span>
+          <header className="border-b border-[var(--border)] pb-6">
+            <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
+              <div className="min-w-0 space-y-3">
+                <p className="label">Repository overview</p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="flex flex-wrap items-baseline gap-x-1.5 text-[clamp(1.6rem,3vw,2.2rem)] font-semibold leading-none tracking-[-0.035em] text-[var(--text)]">
+                    <span className="font-normal text-[var(--text-subtle)]">{overview.owner} /</span>
+                    <span className="break-all">{overview.repo}</span>
                   </h1>
                   {overview.license ? (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-muted)]">
-                      <Scale className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                      <Scale className="h-3 w-3" />
                       {overview.license}
                     </span>
                   ) : null}
                 </div>
 
                 {overview.description ? (
-                  <p className="text-sm text-[var(--text-muted)] max-w-3xl leading-relaxed">
+                  <p className="max-w-3xl text-[13px] leading-relaxed text-[var(--text-muted)]">
                     {overview.description}
                   </p>
                 ) : null}
 
                 {overview.topics.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {overview.topics.map((topic) => (
                       <span
                         key={topic}
-                        className="text-[11px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--primary-soft)] border border-[var(--primary)]/20 text-[var(--primary-hover)]"
+                        className="rounded-[4px] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]"
                       >
                         {topic}
                       </span>
@@ -451,47 +466,43 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
                   </div>
                 ) : null}
 
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-subtle)] font-mono">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-subtle)]">
                   <span className="flex items-center gap-1.5">
-                    <GitBranch className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                    {overview.defaultBranch}
+                    <GitBranch className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    <span className="font-mono text-[var(--text-muted)]">{overview.defaultBranch}</span>
                   </span>
                   {overview.pushedAt ? (
-                    <>
-                      <span>•</span>
-                      <span className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                        Last pushed {formatDate(overview.pushedAt)}
-                      </span>
-                    </>
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-[var(--border-strong)]">/</span>
+                      <Calendar className="h-3.5 w-3.5" />
+                      Last pushed <span className="tnum">{formatDate(overview.pushedAt)}</span>
+                    </span>
                   ) : null}
                   {overview.createdAt ? (
-                    <>
-                      <span>•</span>
-                      <span>Created {formatDate(overview.createdAt)}</span>
-                    </>
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-[var(--border-strong)]">/</span>
+                      Created <span className="tnum">{formatDate(overview.createdAt)}</span>
+                    </span>
                   ) : null}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <Link
-                  href={repoPath(owner, repo, "chat")}
-                  className="btn-cta text-xs py-2 px-5 no-underline"
-                >
-                  Ask questions
-                </Link>
+              <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0">
                 <a
                   href={`https://github.com/${owner}/${repo}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn-secondary-pill text-xs py-2 px-4 no-underline"
+                  className="btn-secondary-pill h-8 px-3 text-[11px] no-underline"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="h-3.5 w-3.5" />
                   GitHub
                 </a>
-                <button type="button" onClick={copyShareLink} className="btn-secondary-pill text-xs py-2 px-4">
-                  {copied === "share" ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                <button
+                  type="button"
+                  onClick={copyShareLink}
+                  className="btn-secondary-pill h-8 px-3 text-[11px]"
+                >
+                  {copied === "share" ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
                   {copied === "share" ? "Copied" : "Share"}
                 </button>
                 <div
@@ -506,11 +517,11 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
                     type="button"
                     onClick={() => setExportOpen((value) => !value)}
                     aria-expanded={exportOpen}
-                    className="btn-secondary-pill text-xs py-2 px-4"
+                    className="btn-secondary-pill h-8 px-3 text-[11px]"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    Export report
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${exportOpen ? "rotate-180" : ""}`} />
+                    <Download className="h-3.5 w-3.5" />
+                    Export
+                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${exportOpen ? "rotate-180" : ""}`} />
                   </button>
                   {exportOpen ? (
                     <div className="absolute right-0 z-20 mt-2 w-52 p-1 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-2xl">
@@ -547,7 +558,10 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           </header>
 
           {/* Stats */}
-          <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <section
+            aria-label="Repository statistics"
+            className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-3 xl:grid-cols-6"
+          >
             {[
               {
                 label: "Stars",
@@ -594,103 +608,99 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
             ].map((card) => (
               <div
                 key={card.label}
-                className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-2 group relative"
+                className="group relative bg-[var(--bg-card)] px-4 py-3.5"
                 title={card.tooltip}
               >
-                <div className="flex items-center justify-between text-xs text-[var(--text-subtle)]">
-                  <div className="flex items-center gap-2">
-                    <card.icon className="w-3.5 h-3.5 text-[var(--primary)]" />
-                    <span>{card.label}</span>
-                  </div>
-                  <HelpCircle className="w-3 h-3 text-[var(--text-subtle)] opacity-40 group-hover:opacity-100 transition-opacity" />
+                <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--text-subtle)]">
+                  <card.icon className="h-3 w-3" aria-hidden="true" />
+                  <span className="truncate">{card.label}</span>
+                  <HelpCircle className="ml-auto h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
                 </div>
-                <div className="text-xl font-bold font-mono text-[var(--text)] break-words">
-                  {card.value}
-                </div>
+                <div className="stat-value mt-2 break-words">{card.value}</div>
               </div>
             ))}
           </section>
 
           {/* Languages */}
           {overview.languages.length > 0 ? (
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[var(--text)]">Languages</h2>
-                <span className="text-xs font-mono text-[var(--text-subtle)]">
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">Languages</h2>
+                <span className="text-[11px] text-[var(--text-subtle)]">
                   {pluralize(overview.languages.length, "language")}
                 </span>
               </div>
 
-              <div className="h-2 rounded-[var(--radius-pill)] overflow-hidden flex bg-[var(--bg-elevated)] w-full">
-                {overview.languages.map((language) => (
-                  <div
-                    key={language.name}
-                    style={{
-                      width: `${language.percentage}%`,
-                      backgroundColor: languageColor(language.name),
-                    }}
-                    title={`${language.name}: ${language.percentage}%`}
-                  />
-                ))}
-              </div>
+              <div className="p-4">
+                <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
+                  {overview.languages.map((language) => (
+                    <div
+                      key={language.name}
+                      style={{
+                        width: `${language.percentage}%`,
+                        backgroundColor: languageColor(language.name),
+                      }}
+                      title={`${language.name}: ${language.percentage}%`}
+                    />
+                  ))}
+                </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs font-mono">
-                  <thead>
-                    <tr className="text-left text-[var(--text-subtle)]">
-                      <th className="py-1.5 pr-4 font-normal">Language</th>
-                      <th className="py-1.5 pr-4 font-normal text-right">Bytes</th>
-                      <th className="py-1.5 pr-4 font-normal text-right">Share</th>
-                      <th className="py-1.5 font-normal text-right">Lines</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {overview.languages.map((language) => (
-                      <tr key={language.name}>
-                        <td className="py-1.5 pr-4">
-                          <span className="inline-flex items-center gap-2">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: languageColor(language.name) }}
-                            />
-                            <span className="text-[var(--text)]">{language.name}</span>
-                          </span>
-                        </td>
-                        <td className="py-1.5 pr-4 text-right text-[var(--text-muted)]">
-                          {formatBytes(language.bytes)}
-                        </td>
-                        <td className="py-1.5 pr-4 text-right text-[var(--text-muted)]">
-                          {language.percentage}%
-                        </td>
-                        <td className="py-1.5 text-right text-[var(--text-muted)]">
-                          {language.lines === null ? "—" : language.lines.toLocaleString()}
-                        </td>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Language</th>
+                        <th className="hidden text-right sm:table-cell">Bytes</th>
+                        <th className="text-right">Share</th>
+                        <th className="text-right">Lines</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {overview.languages.map((language) => (
+                        <tr key={language.name}>
+                          <td>
+                            <span className="inline-flex items-center gap-2">
+                              <span
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: languageColor(language.name) }}
+                              />
+                              <span className="font-medium text-[var(--text)]">{language.name}</span>
+                            </span>
+                          </td>
+                          <td className="tnum hidden text-right sm:table-cell">
+                            {formatBytes(language.bytes)}
+                          </td>
+                          <td className="tnum text-right">{language.percentage}%</td>
+                          <td className="tnum text-right">
+                            {language.lines === null ? "—" : language.lines.toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </section>
           ) : null}
 
           {/* Tech stack */}
           {overview.stack.length > 0 ? (
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[var(--text)]">Tech stack</h2>
-                <span className="text-xs font-mono text-[var(--text-subtle)]">
-                  Detected from manifests and config files
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">Tech stack</h2>
+                <span className="hidden text-[11px] text-[var(--text-subtle)] sm:inline">
+                  From manifests and config files
                 </span>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5 p-4">
                 {overview.stack.map((chip) => (
                   <span
                     key={`${chip.category}:${chip.label}`}
-                    className="inline-flex flex-col gap-0.5 px-3 py-2 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)]"
+                    className="inline-flex flex-col gap-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] px-2.5 py-1.5"
                   >
-                    <span className="text-xs font-semibold text-[var(--text)]">{chip.label}</span>
-                    <span className="text-[10px] font-mono text-[var(--text-subtle)]">
-                      detected from {chip.evidence}
+                    <span className="text-[11px] font-medium text-[var(--text)]">{chip.label}</span>
+                    <span className="font-mono text-[9px] text-[var(--text-subtle)]">
+                      {chip.evidence}
                     </span>
                   </span>
                 ))}
@@ -700,49 +710,49 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
           {/* Code structure */}
           {standardDirs.length > 0 || configDirs.length > 0 ? (
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <div className="flex items-center justify-between gap-4">
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
                 <div>
-                  <h2 className="text-sm font-bold text-[var(--text)]">Code Structure</h2>
-                  <p className="text-xs text-[var(--text-subtle)] mt-0.5">
+                  <h2 className="section-title">Code structure</h2>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-subtle)]">
                     Top-level directories and module boundaries.
                   </p>
                 </div>
                 <Link
                   href={repoPath(owner, repo, "files")}
-                  className="text-xs text-[var(--primary)] hover:underline flex items-center gap-1 font-mono shrink-0"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2 py-1 text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
                 >
                   <span>All files</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="h-3 w-3" aria-hidden="true" />
                 </Link>
               </div>
 
-              <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[var(--radius-sm)] overflow-hidden">
+              <div className="divide-y divide-[var(--border-faint)]">
                 {standardDirs.map((row) => (
                   <button
                     key={row.directory}
                     type="button"
                     onClick={() => router.push(repoPath(owner, repo, "files", { path: row.directory }))}
-                    className="w-full flex items-center justify-between p-3.5 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group gap-4"
+                    className="group flex w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
                   >
-                    <div className="flex items-center gap-3 truncate min-w-0">
-                      <Folder className="w-4 h-4 text-[var(--primary)] shrink-0" />
-                      <span className="font-mono text-[var(--text)] font-medium truncate group-hover:text-[var(--primary-hover)] transition-colors">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" />
+                      <span className="truncate font-mono font-medium text-[var(--text)]">
                         {row.directory}
                       </span>
                       {row.dominantLanguage ? (
-                        <span className="hidden sm:inline-flex items-center gap-1.5 text-[10px] font-mono text-[var(--text-subtle)] shrink-0">
+                        <span className="hidden shrink-0 items-center gap-1.5 font-mono text-[10px] text-[var(--text-subtle)] sm:inline-flex">
                           <span
-                            className="w-2 h-2 rounded-full"
+                            className="h-1.5 w-1.5 rounded-full"
                             style={{ backgroundColor: languageColor(row.dominantLanguage) }}
                           />
                           {row.dominantLanguage}
                         </span>
                       ) : null}
                     </div>
-                    <div className="flex items-center gap-3 text-xs font-mono text-[var(--text-subtle)] shrink-0">
-                      <span>{pluralize(row.fileCount, "file")}</span>
-                      <ChevronRight className="w-3.5 h-3.5 group-hover:text-[var(--text)] group-hover:translate-x-0.5 transition-all" />
+                    <div className="flex shrink-0 items-center gap-2.5 text-[11px] text-[var(--text-subtle)]">
+                      <span className="tnum">{pluralize(row.fileCount, "file")}</span>
+                      <ChevronRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                     </div>
                   </button>
                 ))}
@@ -753,45 +763,46 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
                       type="button"
                       onClick={() => setConfigOpen((value) => !value)}
                       aria-expanded={configOpen}
-                      className="w-full flex items-center justify-between p-3.5 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group bg-[var(--bg-elevated)]/40 gap-4"
+                      className="group flex w-full items-center justify-between gap-4 bg-[var(--bg-inset)] px-4 py-2.5 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
                     >
-                      <div className="flex items-center gap-3 truncate min-w-0">
-                        <Wrench className="w-4 h-4 text-[var(--text-subtle)] shrink-0" />
-                        <span className="font-mono text-[var(--text-muted)] font-medium truncate group-hover:text-[var(--text)] transition-colors">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Wrench className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" />
+                        <span className="truncate font-medium text-[var(--text-muted)]">
                           Config &amp; tooling
                         </span>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-subtle)] shrink-0">
+                        <span className="shrink-0 rounded-[4px] border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--text-subtle)]">
                           {pluralize(configDirs.length, "directory", "directories")}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 text-xs font-mono text-[var(--text-subtle)] shrink-0">
-                        <span>{pluralize(totalConfigFiles, "file")}</span>
+                      <div className="flex shrink-0 items-center gap-2.5 text-[11px] text-[var(--text-subtle)]">
+                        <span className="tnum">{pluralize(totalConfigFiles, "file")}</span>
                         <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          className={`h-3 w-3 transition-transform duration-150 ${
                             configOpen ? "rotate-180" : ""
                           }`}
+                          aria-hidden="true"
                         />
                       </div>
                     </button>
 
                     {configOpen ? (
-                      <div className="pl-6 divide-y divide-[var(--border)] bg-[var(--bg-elevated)]/20">
+                      <div className="divide-y divide-[var(--border-faint)] border-t border-[var(--border-faint)] bg-[var(--bg-inset)] pl-4">
                         {configDirs.map((row) => (
                           <button
                             key={row.directory}
                             type="button"
                             onClick={() => router.push(repoPath(owner, repo, "files", { path: row.directory }))}
-                            className="w-full flex items-center justify-between p-3 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group gap-4"
+                            className="group flex w-full items-center justify-between gap-4 py-2.5 pl-6 pr-4 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
                           >
-                            <div className="flex items-center gap-2.5 truncate min-w-0">
-                              <Folder className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
-                              <span className="font-mono text-[var(--text-muted)] truncate group-hover:text-[var(--primary-hover)] transition-colors">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <Folder className="h-3 w-3 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" />
+                              <span className="truncate font-mono text-[var(--text-muted)]">
                                 {row.directory}
                               </span>
                             </div>
-                            <div className="flex items-center gap-2.5 text-xs font-mono text-[var(--text-subtle)] shrink-0">
-                              <span>{pluralize(row.fileCount, "file")}</span>
-                              <ChevronRight className="w-3.5 h-3.5 group-hover:text-[var(--text)] group-hover:translate-x-0.5 transition-all" />
+                            <div className="flex shrink-0 items-center gap-2.5 text-[11px] text-[var(--text-subtle)]">
+                              <span className="tnum">{pluralize(row.fileCount, "file")}</span>
+                              <ChevronRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                             </div>
                           </button>
                         ))}
@@ -805,28 +816,30 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
           {/* Workspace packages */}
           {workspacePackages.length > 0 ? (
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <div className="flex items-center gap-2">
-                <Package className="w-4 h-4 text-[var(--primary)]" />
-                <h2 className="text-sm font-bold text-[var(--text)]">Workspace packages</h2>
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">Workspace packages</h2>
+                <span className="text-[11px] text-[var(--text-subtle)]">
+                  {pluralize(workspacePackages.length, "package")}
+                </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
                 {workspacePackages.map(([name, path]) => (
                   <button
                     key={name}
                     type="button"
                     onClick={() => router.push(repoPath(owner, repo, "files", { path }))}
-                    className="p-3 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-colors flex items-center justify-between text-left text-xs cursor-pointer group gap-3"
+                    className="group flex items-center justify-between gap-3 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] px-3 py-2.5 text-left text-xs transition-colors hover:border-[var(--border-strong)]"
                   >
-                    <div className="truncate min-w-0">
-                      <span className="font-mono text-[var(--text)] font-semibold block truncate group-hover:text-[var(--primary-hover)]">
+                    <div className="min-w-0">
+                      <span className="block truncate font-mono font-medium text-[var(--text)]">
                         {name}
                       </span>
-                      <span className="font-mono text-[11px] text-[var(--text-subtle)] block truncate mt-0.5">
+                      <span className="mt-0.5 block truncate font-mono text-[10px] text-[var(--text-subtle)]">
                         {path}
                       </span>
                     </div>
-                    <ChevronRight className="w-3.5 h-3.5 text-[var(--text-subtle)] group-hover:text-[var(--text)] shrink-0" />
+                    <ChevronRight className="h-3 w-3 shrink-0 text-[var(--text-subtle)] transition-colors group-hover:text-[var(--text)]" aria-hidden="true" />
                   </button>
                 ))}
               </div>
@@ -835,28 +848,28 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
           {/* Where to start reading */}
           {overview.startReading.length > 0 ? (
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-[var(--primary)]" />
-                <h2 className="text-sm font-bold text-[var(--text)]">Where to start reading</h2>
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">Where to start reading</h2>
+                <BookOpen className="h-3.5 w-3.5 text-[var(--text-subtle)]" aria-hidden="true" />
               </div>
-              <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[var(--radius-sm)] overflow-hidden">
+              <div className="divide-y divide-[var(--border-faint)]">
                 {overview.startReading.map((item) => (
                   <button
                     key={item.path}
                     type="button"
                     onClick={() => router.push(repoPath(owner, repo, "files", { path: item.path }))}
-                    className="w-full flex items-center justify-between gap-4 p-3.5 hover:bg-[var(--bg-hover)] transition-colors text-left text-xs cursor-pointer group"
+                    className="group flex w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
                   >
                     <div className="min-w-0">
-                      <span className="font-mono text-[var(--text)] block truncate group-hover:text-[var(--primary-hover)] transition-colors">
+                      <span className="block truncate font-mono text-[var(--text)]">
                         {item.path}
                       </span>
-                      <span className="text-[11px] text-[var(--text-subtle)] block truncate mt-0.5">
+                      <span className="mt-0.5 block truncate text-[11px] text-[var(--text-subtle)]">
                         {item.reason}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--text-muted)] shrink-0">
+                    <span className="shrink-0 rounded-[4px] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[var(--text-subtle)]">
                       {item.kind}
                     </span>
                   </button>
@@ -867,33 +880,33 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
           {/* How to run */}
           {overview.howToRun.sections.length > 0 ? (
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <div className="flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-[var(--primary)]" />
-                <h2 className="text-sm font-bold text-[var(--text)]">How to run it</h2>
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">How to run it</h2>
+                <Terminal className="h-3.5 w-3.5 text-[var(--text-subtle)]" aria-hidden="true" />
               </div>
-              <div className="space-y-4">
+              <div className="space-y-4 p-4">
                 {overview.howToRun.sections.map((section) => (
                   <div key={section.title} className="space-y-2">
-                    <h3 className="text-xs font-semibold text-[var(--text-muted)]">{section.title}</h3>
-                    <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[var(--radius-sm)] overflow-hidden">
+                    <h3 className="text-[11px] font-medium text-[var(--text-muted)]">{section.title}</h3>
+                    <div className="divide-y divide-[var(--border-faint)] overflow-hidden rounded-[6px] border border-[var(--border)]">
                       {section.items.map((item, index) => (
-                        <div key={`${item.command}:${index}`} className="p-3.5 space-y-2">
+                        <div key={`${item.command}:${index}`} className="space-y-2 p-3">
                           <div className="flex flex-wrap items-center gap-2">
-                            <code className="text-[11px] font-mono text-[var(--text)] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[6px] px-2 py-1 break-all">
+                            <code className="break-all rounded-[4px] border border-[var(--border)] bg-[var(--bg-inset)] px-2 py-1 font-mono text-[11px] text-[var(--text)]">
                               {item.command}
                             </code>
                             <span
-                              className={`text-[10px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] border ${kindClasses(
+                              className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide ${kindClasses(
                                 item.kind
                               )}`}
                             >
                               {KIND_LABELS[item.kind] ?? item.kind}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-[var(--text-subtle)]">
-                            <span>source</span>
-                            <code className="text-[var(--text-muted)] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[6px] px-1.5 py-0.5">
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[var(--text-subtle)]">
+                            <span>from</span>
+                            <code className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-inset)] px-1.5 py-0.5 text-[var(--text-muted)]">
                               {item.source.path}
                             </code>
                             {item.source.hint ? <span>{item.source.hint}</span> : null}
@@ -905,7 +918,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
                 ))}
               </div>
               {overview.howToRun.notes.length > 0 ? (
-                <ul className="space-y-1">
+                <ul className="space-y-1 border-t border-[var(--border-faint)] px-4 py-3">
                   {overview.howToRun.notes.map((note) => (
                     <li key={note} className="text-[11px] text-[var(--text-subtle)]">
                       {note}
@@ -917,22 +930,24 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           ) : null}
 
           {/* Ranking lists */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <h2 className="text-sm font-bold text-[var(--text)]">Largest files</h2>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">Largest files</h2>
+              </div>
               {overview.largestFiles.length > 0 ? (
-                <ul className="space-y-2">
+                <ul className="divide-y divide-[var(--border-faint)]">
                   {overview.largestFiles.map((file) => (
                     <li key={file.path}>
                       <button
                         type="button"
                         onClick={() => router.push(repoPath(owner, repo, "files", { path: file.path }))}
-                        className="w-full flex items-center justify-between gap-3 text-left text-xs group"
+                        className="group flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
                       >
-                        <span className="font-mono text-[var(--text-muted)] truncate group-hover:text-[var(--text)] transition-colors">
+                        <span className="truncate font-mono text-[var(--text-muted)] transition-colors group-hover:text-[var(--text)]">
                           {file.path}
                         </span>
-                        <span className="font-mono text-[10px] text-[var(--text-subtle)] shrink-0">
+                        <span className="tnum shrink-0 font-mono text-[10px] text-[var(--text-subtle)]">
                           {formatBytes(file.size)}
                         </span>
                       </button>
@@ -940,25 +955,27 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
                   ))}
                 </ul>
               ) : (
-                <p className="text-xs text-[var(--text-subtle)]">No file sizes recorded.</p>
+                <p className="px-4 py-4 text-[11px] text-[var(--text-subtle)]">No file sizes recorded.</p>
               )}
             </section>
 
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <h2 className="text-sm font-bold text-[var(--text)]">Most imported files</h2>
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">Most imported</h2>
+              </div>
               {overview.mostImported.length > 0 ? (
-                <ul className="space-y-2">
+                <ul className="divide-y divide-[var(--border-faint)]">
                   {overview.mostImported.map((file) => (
                     <li key={file.path}>
                       <button
                         type="button"
                         onClick={() => router.push(repoPath(owner, repo, "files", { path: file.path }))}
-                        className="w-full flex items-center justify-between gap-3 text-left text-xs group"
+                        className="group flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
                       >
-                        <span className="font-mono text-[var(--text-muted)] truncate group-hover:text-[var(--text)] transition-colors">
+                        <span className="truncate font-mono text-[var(--text-muted)] transition-colors group-hover:text-[var(--text)]">
                           {file.path}
                         </span>
-                        <span className="font-mono text-[10px] text-[var(--text-subtle)] shrink-0">
+                        <span className="tnum shrink-0 font-mono text-[10px] text-[var(--text-subtle)]">
                           {pluralize(file.inDegree, "importer")}
                         </span>
                       </button>
@@ -966,91 +983,96 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
                   ))}
                 </ul>
               ) : (
-                <p className="text-xs text-[var(--text-subtle)]">No import graph recorded.</p>
+                <p className="px-4 py-4 text-[11px] text-[var(--text-subtle)]">No import graph recorded.</p>
               )}
             </section>
 
-            <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-              <h2 className="text-sm font-bold text-[var(--text)]">External modules</h2>
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">External modules</h2>
+              </div>
               {overview.externalTop.length > 0 ? (
-                <ul className="space-y-2">
+                <ul className="divide-y divide-[var(--border-faint)]">
                   {overview.externalTop.map((module) => (
-                    <li key={module.name} className="flex items-center justify-between gap-3 text-xs">
-                      <span className="font-mono text-[var(--text-muted)] truncate">{module.name}</span>
-                      <span className="font-mono text-[10px] text-[var(--text-subtle)] shrink-0">
+                    <li key={module.name} className="flex items-center justify-between gap-3 px-4 py-2 text-xs">
+                      <span className="truncate font-mono text-[var(--text-muted)]">{module.name}</span>
+                      <span className="tnum shrink-0 font-mono text-[10px] text-[var(--text-subtle)]">
                         {pluralize(module.importingFiles, "importer")}
                       </span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-xs text-[var(--text-subtle)]">No external modules recorded.</p>
+                <p className="px-4 py-4 text-[11px] text-[var(--text-subtle)]">No external modules recorded.</p>
               )}
             </section>
           </div>
 
           {/* AI summary */}
-          <section className="p-6 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="panel overflow-hidden">
+            <div className="panel-head">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[var(--primary)]" />
-                <h2 className="text-sm font-bold text-[var(--text)]">AI summary</h2>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning)]">
-                  AI-generated — verify
+                <h2 className="section-title">AI summary</h2>
+                <span className="rounded-[4px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[var(--warning)]">
+                  AI-generated
                 </span>
               </div>
             </div>
 
-            {aiState === "loading" ? (
-              <div className="space-y-2 animate-pulse">
-                <div className="h-3 w-full rounded bg-[var(--bg-hover)]" />
-                <div className="h-3 w-11/12 rounded bg-[var(--bg-hover)]" />
-                <div className="h-3 w-4/5 rounded bg-[var(--bg-hover)]" />
-              </div>
-            ) : overview.ai ? (
-              <div className="space-y-4">
-                <p className="text-sm text-[var(--text-muted)] leading-relaxed">{overview.ai.summary}</p>
-                {overview.ai.keyAreas.length > 0 ? (
-                  <ul className="space-y-2">
-                    {overview.ai.keyAreas.map((area) => (
-                      <li key={area.path} className="text-xs">
-                        <button
-                          type="button"
-                          onClick={() => router.push(repoPath(owner, repo, "files", { path: area.path }))}
-                          className="font-mono text-[var(--text)] hover:text-[var(--primary-hover)] transition-colors"
-                        >
-                          {area.name ? `${area.name} — ` : ""}
-                          {area.path}
-                        </button>
-                        <span className="text-[var(--text-subtle)]"> {area.description}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : (
-              <div className="p-4 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)] border border-[var(--border)] space-y-1">
-                <p className="text-xs text-[var(--text-muted)]">AI summary unavailable right now.</p>
-                <p className="text-[11px] text-[var(--text-subtle)]">
-                  {aiReason === "quota"
-                    ? `You have used today's AI summaries. It returns ${formatResetTimeLocal(aiResetAt)}.`
-                    : aiReason === "backend"
-                      ? "The usage service is waking up. Deterministic facts above are unaffected."
-                      : "The AI service is temporarily unavailable. Deterministic facts above are unaffected."}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!overview) return;
-                    requestedAiSha.current = null;
-                    void requestAi(overview.commitSha);
-                  }}
-                  className="text-[11px] text-[var(--primary)] hover:underline underline-offset-2 pt-1"
-                >
-                  Try again
-                </button>
-              </div>
-            )}
+            <div className="p-4">
+              {aiState === "loading" ? (
+                <div className="space-y-2">
+                  <div className="skeleton h-2.5 w-full" />
+                  <div className="skeleton h-2.5 w-11/12" />
+                  <div className="skeleton h-2.5 w-4/5" />
+                </div>
+              ) : overview.ai ? (
+                <div className="space-y-3">
+                  <p className="text-[13px] leading-relaxed text-[var(--text-muted)]">
+                    {overview.ai.summary}
+                  </p>
+                  {overview.ai.keyAreas.length > 0 ? (
+                    <ul className="space-y-1.5 border-t border-[var(--border-faint)] pt-3">
+                      {overview.ai.keyAreas.map((area) => (
+                        <li key={area.path} className="text-xs">
+                          <button
+                            type="button"
+                            onClick={() => router.push(repoPath(owner, repo, "files", { path: area.path }))}
+                            className="font-mono text-[var(--text)] transition-colors hover:text-[var(--primary-hover)]"
+                          >
+                            {area.name ? `${area.name} — ` : ""}
+                            {area.path}
+                          </button>
+                          <span className="text-[var(--text-subtle)]"> {area.description}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-3">
+                  <p className="text-xs text-[var(--text-muted)]">AI summary unavailable right now.</p>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-subtle)]">
+                    {aiReason === "quota"
+                      ? `You have used today's AI summaries. It returns ${formatResetTimeLocal(aiResetAt)}.`
+                      : aiReason === "backend"
+                        ? "The usage service is waking up. Deterministic facts above are unaffected."
+                        : "The AI service is temporarily unavailable. Deterministic facts above are unaffected."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!overview) return;
+                      requestedAiSha.current = null;
+                      void requestAi(overview.commitSha);
+                    }}
+                    className="pt-1 text-[11px] text-[var(--primary)] underline-offset-2 hover:underline"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+            </div>
           </section>
         </>
       ) : null}

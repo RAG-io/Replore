@@ -42,6 +42,7 @@ import { QUOTA_UPDATED_EVENT } from "@/lib/recents";
 import type { ResolvedCitation } from "@/lib/citation-tokens";
 import { messageToMarkdown } from "@/lib/chat-markdown";
 import { useRepoSession } from "@/components/repo/RepoSessionProvider";
+import { useShellPageAction } from "@/components/app-shell/page-action";
 import { AnswerBlocks, FilesUsed } from "@/components/chat/AnswerBlocks";
 import { CitationMarkdown } from "@/components/chat/CitationMarkdown";
 import { SourceDrawer } from "@/components/repo/SourceDrawer";
@@ -533,26 +534,56 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
   const resetLabel = formatResetTimeLocal(quota?.resetAt);
   const hasConversation = messages.length > 0;
 
+  const startNewChat = useCallback(() => {
+    if (streaming) return;
+    setMessages([]);
+    messagesRef.current = [];
+    setStages([]);
+    setInput("");
+    setPinnedFiles([]);
+    setFeedback({});
+    setCommentFor(null);
+    setMenuFor(null);
+    setShareFor(null);
+    setSessionId(null);
+    sessionIdRef.current = null;
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", repoPath(owner, repo, "chat"));
+    }
+  }, [owner, repo, streaming]);
+
+  useShellPageAction(
+    ready && hasConversation
+      ? {
+          label: "New chat",
+          onClick: startNewChat,
+          icon: "new",
+          title: "Clear this conversation from view and ask a new question",
+        }
+      : null
+  );
+
   return (
-    <div className="mx-auto flex h-[calc(100dvh-108px)] w-full max-w-[880px] flex-col px-4 sm:px-6 md:h-[calc(100dvh-64px)]">
+    <div className="shell-pane mx-auto flex w-full max-w-[880px] min-w-0 flex-col px-4 sm:px-6">
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto py-6 pr-1">
-        <header className="space-y-2 pt-2 text-center">
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text)]">
+        <header className="space-y-1.5 pt-2">
+          <p className="label">Ask the repository</p>
+          <h1 className="text-xl font-semibold tracking-[-0.03em] text-[var(--text)]">
             Chat with your codebase
           </h1>
-          <p className="mx-auto max-w-lg text-xs text-[var(--text-muted)] sm:text-sm">
-            Ask questions about this repository and get answers with verified citations.
+          <p className="max-w-lg text-xs text-[var(--text-muted)]">
+            Answers cite the exact source lines they were verified against.
           </p>
         </header>
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {CHIPS.map((chip) => (
             <button
               key={chip.label}
               type="button"
               onClick={() => handleChip(chip)}
               disabled={!ready || streaming}
-              className="rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--bg-card)] px-3 py-1.5 text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--primary)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50 sm:text-xs"
+              className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {chip.label}
             </button>
@@ -596,11 +627,16 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
         )}
 
         {!hasConversation && ready && (
-          <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--border)] bg-[var(--bg-card)] px-4 py-6 text-center">
-            <MessageSquare className="mx-auto h-6 w-6 text-[var(--primary)]" />
-            <p className="mt-2 text-xs text-[var(--text-muted)]">
-              Ask about architecture, a specific file, or how to run the project.
-            </p>
+          <div className="rounded-[var(--radius-card)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-inset)] px-4 py-5">
+            <div className="flex items-start gap-3">
+              <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" />
+              <div>
+                <p className="text-xs font-medium text-[var(--text)]">No questions yet</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-subtle)]">
+                  Ask about architecture, a specific file, or how to run the project.
+                </p>
+              </div>
+            </div>
           </div>
         )}
 
@@ -608,7 +644,7 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
           {messages.map((message) =>
             message.role === "user" ? (
               <div key={message.id} className="flex justify-end">
-                <div className="max-w-[85%] rounded-[16px] rounded-tr-sm border border-[var(--border)] bg-[var(--user-bubble,#1a1c24)] px-4 py-2.5 text-xs leading-relaxed text-[var(--text)] sm:text-sm">
+                <div className="max-w-[85%] rounded-[14px] rounded-tr-[4px] border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2 text-[13px] leading-relaxed text-[var(--text)]">
                   <p className="whitespace-pre-wrap">{message.text}</p>
                   <div className="mt-1 text-right font-mono text-[9px] text-[var(--text-subtle)]">
                     {timeLabel(message.createdAt)}
@@ -658,10 +694,10 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
             {stages.map((stage, index) => (
               <span
                 key={`${stage.stage}-${index}`}
-                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border px-2.5 py-1 font-mono text-[10px] ${
+                className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-1 font-mono text-[10px] ${
                   stage.done
                     ? "border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-subtle)]"
-                    : "border-[var(--primary)]/35 bg-[var(--primary-soft)] text-[#9bbcff]"
+                    : "border-[var(--primary)]/35 bg-[var(--primary-soft)] text-[var(--primary-hover)]"
                 }`}
               >
                 {stage.done ? (
@@ -678,13 +714,13 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
         <div ref={endRef} />
       </div>
 
-      <div className="border-t border-[var(--border)] bg-[var(--bg)]/95 pb-4 pt-3 backdrop-blur">
+      <div className="border-t border-[var(--border)] bg-[var(--bg)]/95 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-3 backdrop-blur">
         <form
           onSubmit={(event) => {
             event.preventDefault();
             void send(input);
           }}
-          className="rounded-[18px] border border-[var(--border)] bg-[var(--bg-input)] p-2 transition-colors focus-within:border-[var(--primary)]"
+          className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-inset)] p-2 transition-colors focus-within:border-[var(--primary)]/70 focus-within:ring-2 focus-within:ring-[var(--primary-soft)]"
         >
           <textarea
             ref={textareaRef}
@@ -736,7 +772,7 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
                 <button
                   type="button"
                   onClick={() => setFilesOpen((current) => !current)}
-                  className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-2.5 py-1 text-[10px] font-medium text-[#9bbcff]"
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-2 py-1 text-[10px] font-medium text-[var(--primary-hover)]"
                 >
                   <FileText className="h-3 w-3" />
                   Files {pinnedFiles.length}
@@ -785,7 +821,7 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
                 type="submit"
                 disabled={!ready || !input.trim()}
                 aria-label="Send message"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--primary)] text-white transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-40"
+                className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-[var(--primary)] text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-40"
               >
                 <Send className="h-3.5 w-3.5" />
               </button>
@@ -911,7 +947,7 @@ function AssistantCard({
 }) {
   return (
     <article className="flex gap-2.5">
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--primary)] text-[11px] font-bold text-white">
+      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-elevated)] font-mono text-[11px] font-semibold text-[var(--text)]">
         R
       </div>
       <div className="min-w-0 flex-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-4">
@@ -960,7 +996,7 @@ function AssistantCard({
         {message.meta?.suggestDiagram && diagramAvailable && !streaming && (
           <Link
             href={repoPath(owner, repo, "diagram")}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-3 py-1.5 text-[11px] text-[#9bbcff] hover:border-[var(--primary)] hover:text-white"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-[5px] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-2.5 py-1 text-[11px] text-[var(--primary-hover)] transition-colors hover:border-[var(--primary)] hover:text-[var(--text)]"
           >
             Open diagram
           </Link>

@@ -162,7 +162,7 @@ export function FilePickerDialog({
                       onClick={() => pick(path)}
                       className={`flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors ${
                         isSelected
-                          ? "bg-[var(--primary-soft)] text-[#9bbcff]"
+                          ? "bg-[var(--primary-soft)] text-[var(--primary-hover)]"
                           : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
                       }`}
                     >

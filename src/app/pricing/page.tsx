@@ -14,7 +14,7 @@ const LIMITS = [
 const FAQS = [
   {
     q: "When do daily limits reset?",
-    a: "Every day at 00:00 UTC. The quota meter in the top-bar and settings page displays your local equivalent reset time.",
+    a: "Every day at 00:00 UTC. The quota meter in the sidebar and settings page displays your local equivalent reset time.",
   },
   {
     q: "Can I explore private repositories?",
@@ -32,75 +32,107 @@ const FAQS = [
 
 export default function PricingPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text)]">
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
       <LandingHeader />
 
-      <main className="flex-1 pt-32 pb-20">
-        <div className="max-w-[1120px] mx-auto px-6">
-          {/* Header */}
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <span className="eyebrow-pill text-xs mb-3">Fair Use Quota</span>
-            <h1 className="font-display text-[clamp(32px,5vw,56px)] text-[var(--text)] tracking-tight leading-[1.05] mb-4">
+      <main className="flex-1 pb-20 pt-28 md:pt-32">
+        <div className="mx-auto max-w-[1120px] px-5 sm:px-8">
+          <header className="max-w-[640px]">
+            <p className="eyebrow-pill">Fair use quota</p>
+            <h1 className="mt-4 font-display text-[clamp(2.1rem,4.4vw,3.4rem)] font-semibold leading-[1.02] tracking-[-0.045em] text-[var(--text)]">
               Free for everyone. No sign-up.
             </h1>
-            <p className="text-base text-[var(--text-muted)] leading-relaxed">
-              Replore is completely free and requires no account. Every visitor receives daily quotas powered by anonymous session tokens that reset at UTC midnight.
+            <p className="mt-4 max-w-[58ch] text-sm leading-relaxed text-[var(--text-muted)]">
+              Replore is completely free and requires no account. Every visitor receives
+              daily quotas powered by anonymous session tokens that reset at UTC midnight.
             </p>
-          </div>
+          </header>
 
-          {/* Free for everyone */}
-          <div className="max-w-xl mx-auto p-8 rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] shadow-xl space-y-6 mb-16">
-            <div className="flex items-center justify-between border-b border-[var(--border)] pb-6">
+          <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+            <section className="panel flex flex-col justify-between p-6">
               <div>
-                <h2 className="text-xl font-bold text-[var(--text)]">Free for everyone</h2>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
+                <p className="label">Plan</p>
+                <h2 className="mt-2 text-lg font-semibold tracking-[-0.025em] text-[var(--text)]">
+                  Free for everyone
+                </h2>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
                   Instant exploration of any public GitHub repository
                 </p>
-              </div>
-              <div className="text-right">
-                <span className="text-3xl font-bold font-mono text-[var(--text)]">$0</span>
-                <span className="text-xs text-[var(--text-subtle)] block">forever</span>
-              </div>
-            </div>
 
-            <div className="space-y-4">
-              {LIMITS.map((item) => (
-                <div key={item.name} className="flex items-start justify-between gap-4 text-xs">
-                  <div className="flex items-start gap-2.5">
-                    <div className="w-4 h-4 rounded-full bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center shrink-0 mt-0.5">
-                      <Check className="w-2.5 h-2.5" />
-                    </div>
-                    <div>
-                      <span className="font-semibold text-[var(--text)] block">{item.name}</span>
-                      <span className="text-[11px] text-[var(--text-subtle)] leading-normal">{item.note}</span>
-                    </div>
-                  </div>
-                  <span className="font-mono text-xs text-[var(--primary-hover)] bg-[var(--primary-soft)] border border-[var(--primary)]/20 px-2.5 py-0.5 rounded-[var(--radius-pill)] shrink-0">
-                    {item.limit}
+                <div className="mt-8 flex items-baseline gap-2">
+                  <span className="font-display text-[3.4rem] font-semibold leading-none tracking-[-0.05em] text-[var(--text)]">
+                    $0
+                  </span>
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-subtle)]">
+                    forever
                   </span>
                 </div>
-              ))}
-            </div>
 
-            <div className="pt-4 border-t border-[var(--border)]">
-              <Link href="/app" className="btn-cta w-full text-center py-2.5">
-                Open app
+                <ul className="mt-6 space-y-2 border-t border-[var(--border-faint)] pt-4 text-xs text-[var(--text-muted)]">
+                  {[
+                    "Repository overview and file explorer",
+                    "Chat with source-checked citations",
+                    "Dependency and system diagrams",
+                    "No account, no OAuth, no card",
+                  ].map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--success)]" aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <Link href="/app" className="btn-cta mt-8 w-full justify-center py-2.5">
+                Open a repository
               </Link>
-            </div>
+            </section>
+
+            <section className="panel overflow-hidden">
+              <div className="panel-head">
+                <h2 className="section-title">Daily limits</h2>
+                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-subtle)]">
+                  Resets 00:00 UTC
+                </span>
+              </div>
+              <dl className="divide-y divide-[var(--border-faint)]">
+                {LIMITS.map((item) => (
+                  <div key={item.name} className="flex items-start justify-between gap-4 px-4 py-3">
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-[var(--text)]">{item.name}</dt>
+                      <dd className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-subtle)]">
+                        {item.note}
+                      </dd>
+                    </div>
+                    <span className="shrink-0 rounded-[4px] border border-[var(--border)] bg-[var(--bg-inset)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                      {item.limit}
+                    </span>
+                  </div>
+                ))}
+              </dl>
+            </section>
           </div>
 
-          {/* FAQ Grid */}
-          <div className="max-w-3xl mx-auto pt-8 border-t border-[var(--border)]">
-            <h3 className="text-xl font-bold text-[var(--text)] mb-6 text-center">Frequently asked questions</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {FAQS.map((faq) => (
-                <div key={faq.q} className="p-5 rounded-[var(--radius-sm)] bg-[var(--bg-card)] border border-[var(--border)] space-y-2">
-                  <h4 className="text-sm font-semibold text-[var(--text)]">{faq.q}</h4>
-                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">{faq.a}</p>
-                </div>
-              ))}
+          <section className="mt-14 border-t border-[var(--border)] pt-10">
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-12">
+              <div>
+                <p className="eyebrow-pill">Questions</p>
+                <h2 className="mt-3 font-display text-[clamp(1.6rem,2.8vw,2.1rem)] font-semibold leading-[1.08] tracking-[-0.04em] text-[var(--text)]">
+                  Frequently asked questions
+                </h2>
+              </div>
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {FAQS.map((faq) => (
+                  <div key={faq.q} className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] p-4">
+                    <dt className="text-xs font-semibold text-[var(--text)]">{faq.q}</dt>
+                    <dd className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      {faq.a}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-          </div>
+          </section>
         </div>
       </main>
 

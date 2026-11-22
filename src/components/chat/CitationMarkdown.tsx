@@ -98,7 +98,7 @@ function CitePill({ path, start, end, valid, permalink, children }: CitePillProp
         };
         window.dispatchEvent(new CustomEvent("replore:open-citation", { detail: citation }));
       }}
-      className="mx-0.5 inline-flex items-center rounded-[6px] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-1.5 py-0.5 font-mono text-[0.78em] text-[#9bbcff] transition-colors hover:border-[var(--primary)] hover:text-white"
+      className="mx-0.5 inline-flex items-center rounded-[6px] border border-[var(--primary)]/35 bg-[var(--primary-soft)] px-1.5 py-0.5 font-mono text-[0.78em] text-[var(--primary-hover)] transition-colors hover:border-[var(--primary)] hover:text-white"
       title="Open the cited source"
     >
       {label}
@@ -119,7 +119,7 @@ const components = {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-[#9bbcff] underline decoration-[var(--primary)]/40 underline-offset-2 hover:text-white"
+      className="text-[var(--primary-hover)] underline decoration-[var(--primary)]/40 underline-offset-2 hover:text-white"
     >
       {children}
     </a>
