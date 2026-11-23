@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "sonner";
+import { env } from "@/core/config/env";
 import "./globals.css";
 
 const inter = Inter({
@@ -16,6 +17,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(env.NEXT_PUBLIC_APP_URL),
   title: "Replore — Code Intelligence for Builders",
   description:
     "Understand any repository. Explore its structure, languages and architecture. Paste any public GitHub repo and get an overview, answers with verified citations, a file explorer and a dependency graph — free, no sign-up.",
@@ -27,14 +29,27 @@ export const metadata: Metadata = {
     "code understanding",
     "developer tools",
   ],
-  icons: {
-    icon: [
-      { url: "/favicon.png", type: "image/png" },
-      { url: "/favicon.ico", sizes: "any" },
-    ],
-    shortcut: "/favicon.png",
-    apple: "/favicon.png",
+  applicationName: "Replore",
+  openGraph: {
+    type: "website",
+    siteName: "Replore",
+    title: "Replore — Code Intelligence for Builders",
+    description:
+      "Understand any repository: overview, cited answers, files, dependency diagrams and a token-budget digest.",
+    images: [{ url: "/brand/og.png", width: 1200, height: 630, alt: "Replore — understand any repository" }],
   },
+  twitter: {
+    card: "summary_large_image",
+    title: "Replore — Code Intelligence for Builders",
+    description:
+      "Understand any repository: overview, cited answers, files, dependency diagrams and a token-budget digest.",
+    images: ["/brand/og.png"],
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b0b0a",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({

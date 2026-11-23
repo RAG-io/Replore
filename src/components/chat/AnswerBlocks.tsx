@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { Block } from "@/core/chat/events";
 import { CitationMarkdown } from "./CitationMarkdown";
 import { repoPath } from "@/lib/repo-params";
+import { CHAT_CHIP_PROVENANCE } from "@/lib/provenance";
+import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { ChevronRight, Compass, ExternalLink, FileCode2, Play } from "lucide-react";
 
 function FileLink({
@@ -110,6 +112,7 @@ function StartReadingBlock({
       <div className="flex items-center gap-2">
         <Compass className="h-4 w-4 text-[var(--primary)]" />
         <h4 className="text-sm font-semibold text-[var(--text)]">Where to start reading</h4>
+        <ProvenanceBadge kind={CHAT_CHIP_PROVENANCE} compact />
       </div>
       <ol className="mt-3 space-y-2">
         {block.data.items.map((item, index) => (
@@ -174,6 +177,7 @@ function HowToRunBlock({
       <div className="flex items-center gap-2">
         <Play className="h-4 w-4 text-[var(--primary)]" />
         <h4 className="text-sm font-semibold text-[var(--text)]">How to run it</h4>
+        <ProvenanceBadge kind={CHAT_CHIP_PROVENANCE} compact />
       </div>
       <div className="mt-3 space-y-4">
         {block.data.sections.map((section) => (

@@ -2,6 +2,8 @@ import { LandingHeader } from "@/components/landing/LandingHeader";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { GithubIcon } from "@/components/brand/GithubIcon";
+import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { PROVENANCE_META, type Provenance } from "@/lib/provenance";
 
 const SECTIONS: Array<{ id: string; title: string; body: string; note?: string }> = [
   {
@@ -45,6 +47,7 @@ export default function AboutPage() {
                   "Deterministic dependency graph",
                   "Limitations & approximations",
                   "Credits & infrastructure",
+                  "How to read the labels",
                 ].map((label, index) => (
                   <li key={label} className="flex gap-2.5 text-[11px] leading-relaxed text-[var(--text-subtle)]">
                     <span className="font-mono text-[10px] text-[var(--text-subtle)]">
@@ -127,6 +130,31 @@ export default function AboutPage() {
                     <ExternalLink className="h-3 w-3 text-[var(--text-subtle)]" aria-hidden="true" />
                   </a>
                 </div>
+              </section>
+
+              <section className="border-t border-[var(--border-faint)] pt-8">
+                <div className="flex items-baseline gap-3">
+                  <span className="font-mono text-[10px] text-[var(--text-subtle)]">05</span>
+                  <h2 className="text-lg font-semibold tracking-[-0.02em] text-[var(--text)]">
+                    How to read the labels
+                  </h2>
+                </div>
+                <p className="mt-3 max-w-[68ch] pl-7 text-sm leading-relaxed text-[var(--text-muted)]">
+                  Every panel says where its content comes from. Hover a label to see
+                  the full explanation.
+                </p>
+                <dl className="mt-4 max-w-[68ch] space-y-3 pl-7">
+                  {(Object.keys(PROVENANCE_META) as Provenance[]).map((kind) => (
+                    <div key={kind} className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] px-3 py-2.5">
+                      <dt>
+                        <ProvenanceBadge kind={kind} />
+                      </dt>
+                      <dd className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                        {PROVENANCE_META[kind].description}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               </section>
             </div>
           </div>

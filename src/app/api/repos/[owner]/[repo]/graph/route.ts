@@ -37,6 +37,15 @@ function nodeForPath(
   mode: "workspace" | "directory",
   workspacePackages: Record<string, string>
 ): string | null {
+  // Directory prefixes always win when present (workspace descent expands one
+  // package into directory nodes while its siblings stay package ids).
+  const directoryCandidates = [...nodeIds]
+    .filter((id) => id !== "(other)" && id !== "(root)" && id.includes("/"))
+    .sort((a, b) => b.length - a.length);
+  for (const id of directoryCandidates) {
+    if (path === id || path.startsWith(`${id}/`)) return id;
+  }
+
   if (mode === "workspace") {
     const packages = Object.entries(workspacePackages)
       .filter(([id]) => nodeIds.has(id))

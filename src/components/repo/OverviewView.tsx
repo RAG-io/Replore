@@ -8,6 +8,8 @@ import { useShellPageAction } from "@/components/app-shell/page-action";
 import { repoPath } from "@/lib/repo-params";
 import { friendlyErrorMessage, formatResetTimeLocal } from "@/lib/error-messages";
 import { languageColor } from "@/lib/language-colors";
+import { OVERVIEW_SURFACES } from "@/lib/provenance";
+import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { buildMarkdownReport, type ReportSystemDiagram } from "@/core/report/markdown-report";
 import type { OverviewData } from "@/core/analysis/overview";
 import {
@@ -558,10 +560,12 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           </header>
 
           {/* Stats */}
-          <section
-            aria-label="Repository statistics"
-            className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-3 xl:grid-cols-6"
-          >
+          <section aria-label="Repository statistics" className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <p className="label">Repository facts</p>
+              <ProvenanceBadge kind={OVERVIEW_SURFACES.stats} />
+            </div>
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-3 xl:grid-cols-6">
             {[
               {
                 label: "Stars",
@@ -619,13 +623,17 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
                 <div className="stat-value mt-2 break-words">{card.value}</div>
               </div>
             ))}
+            </div>
           </section>
 
           {/* Languages */}
           {overview.languages.length > 0 ? (
             <section className="panel overflow-hidden">
               <div className="panel-head">
-                <h2 className="section-title">Languages</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="section-title">Languages</h2>
+                  <ProvenanceBadge kind={OVERVIEW_SURFACES.languages} compact />
+                </div>
                 <span className="text-[11px] text-[var(--text-subtle)]">
                   {pluralize(overview.languages.length, "language")}
                 </span>
@@ -687,7 +695,10 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           {overview.stack.length > 0 ? (
             <section className="panel overflow-hidden">
               <div className="panel-head">
-                <h2 className="section-title">Tech stack</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="section-title">Tech stack</h2>
+                  <ProvenanceBadge kind={OVERVIEW_SURFACES.stack} compact />
+                </div>
                 <span className="hidden text-[11px] text-[var(--text-subtle)] sm:inline">
                   From manifests and config files
                 </span>
@@ -713,7 +724,10 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
             <section className="panel overflow-hidden">
               <div className="panel-head">
                 <div>
-                  <h2 className="section-title">Code structure</h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="section-title">Code structure</h2>
+                    <ProvenanceBadge kind={OVERVIEW_SURFACES.structure} compact />
+                  </div>
                   <p className="mt-0.5 text-[11px] text-[var(--text-subtle)]">
                     Top-level directories and module boundaries.
                   </p>
@@ -850,7 +864,10 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           {overview.startReading.length > 0 ? (
             <section className="panel overflow-hidden">
               <div className="panel-head">
-                <h2 className="section-title">Where to start reading</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="section-title">Where to start reading</h2>
+                  <ProvenanceBadge kind={OVERVIEW_SURFACES.readingList} compact />
+                </div>
                 <BookOpen className="h-3.5 w-3.5 text-[var(--text-subtle)]" aria-hidden="true" />
               </div>
               <div className="divide-y divide-[var(--border-faint)]">
@@ -882,7 +899,10 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
           {overview.howToRun.sections.length > 0 ? (
             <section className="panel overflow-hidden">
               <div className="panel-head">
-                <h2 className="section-title">How to run it</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="section-title">How to run it</h2>
+                  <ProvenanceBadge kind={OVERVIEW_SURFACES.howToRun} compact />
+                </div>
                 <Terminal className="h-3.5 w-3.5 text-[var(--text-subtle)]" aria-hidden="true" />
               </div>
               <div className="space-y-4 p-4">
@@ -1013,9 +1033,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
             <div className="panel-head">
               <div className="flex items-center gap-2">
                 <h2 className="section-title">AI summary</h2>
-                <span className="rounded-[4px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[var(--warning)]">
-                  AI-generated
-                </span>
+                <ProvenanceBadge kind={OVERVIEW_SURFACES.summary} compact />
               </div>
             </div>
 

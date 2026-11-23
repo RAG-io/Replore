@@ -32,6 +32,8 @@ import { githubPermalink } from "@/lib/citation-tokens";
 import type { LoadedFile } from "@/lib/file-types";
 import { useRepoSession } from "@/components/repo/RepoSessionProvider";
 import { useShellPageAction } from "@/components/app-shell/page-action";
+import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { FILES_SURFACE } from "@/lib/provenance";
 import { CodeViewer } from "./CodeViewer";
 
 interface TreeNode {
@@ -384,6 +386,10 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
     <div className="shell-pane mx-auto flex w-full max-w-[1280px] min-w-0 flex-col px-4 py-4 sm:px-6">
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-12">
         <section className="panel flex min-h-0 flex-col p-2.5 md:col-span-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="label">Repository files</p>
+            <ProvenanceBadge kind={FILES_SURFACE} compact />
+          </div>
           <div className="relative mb-2">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-subtle)]" aria-hidden="true" />
             <input

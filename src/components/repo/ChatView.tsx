@@ -47,6 +47,8 @@ import { AnswerBlocks, FilesUsed } from "@/components/chat/AnswerBlocks";
 import { CitationMarkdown } from "@/components/chat/CitationMarkdown";
 import { SourceDrawer } from "@/components/repo/SourceDrawer";
 import { FilePickerDialog } from "@/components/repo/FilePickerDialog";
+import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { CHAT_ANSWER_PROVENANCE } from "@/lib/provenance";
 
 interface QuotaSnapshot {
   repos: { used: number; limit: number; remaining: number };
@@ -945,6 +947,9 @@ function AssistantCard({
   onDelete: () => void;
   onReport: () => void;
 }) {
+  const verifiedCitations = message.citations?.filter((citation) => citation.valid).length ?? 0;
+  const totalCitations = message.citations?.length ?? 0;
+
   return (
     <article className="flex gap-2.5">
       <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--bg-elevated)] font-mono text-[11px] font-semibold text-[var(--text)]">
@@ -954,7 +959,7 @@ function AssistantCard({
         <div className="mb-3 flex items-center gap-2">
           <span className="text-xs font-semibold text-[var(--text)]">Replore</span>
           <span className="rounded-[var(--radius-pill)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-subtle)]">
-            AI-generated - verify
+            <ProvenanceBadge kind={CHAT_ANSWER_PROVENANCE} compact />
           </span>
           {message.meta?.cached && (
             <span className="font-mono text-[9px] text-[var(--text-subtle)]">cached</span>
@@ -1003,7 +1008,17 @@ function AssistantCard({
         )}
 
         {!streaming && message.status !== "streaming" && (
-          <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2">
+          <p className="mt-3 flex flex-wrap items-center gap-x-2 font-mono text-[10px] text-[var(--text-subtle)]">
+            <span>{message.meta?.model ?? "unknown model"}</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {verifiedCitations} of {totalCitations} citations verified
+            </span>
+          </p>
+        )}
+
+        {!streaming && message.status !== "streaming" && (
+          <div className="mt-2 flex items-center justify-between border-t border-[var(--border)] pt-2">
             <div className="relative flex items-center gap-0.5">
               <button
                 type="button"
