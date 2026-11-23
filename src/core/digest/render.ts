@@ -78,7 +78,7 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
         continue;
       }
       content = raw;
-      if (file.maxChars !== undefined && isReadmePath(file.path)) {
+      if (file.maxChars !== undefined && (isReadmePath(file.path) || file.previewOnly)) {
         content = content.slice(0, Math.max(0, file.maxChars));
       }
     }

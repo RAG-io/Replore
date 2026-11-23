@@ -17,6 +17,17 @@ export interface AsciiTreeOptions {
   collapseThreshold?: number;
   importanceSort?: boolean;
   priorityDirs?: Set<string>;
+  /** Source-file counts by directory path, used for expansion ranking. */
+  sourceFileCounts?: Map<string, number>;
+  /** Directories that are graph nodes, used for expansion ranking. */
+  graphNodeDirs?: Set<string>;
+  /** Import in-degree by path, used for expansion ranking. */
+  importInDegree?: Map<string, number>;
+  /** Main source root; at least two levels below it are always expanded. */
+  mainSourceRoot?: string;
+  /** Directory names to summarize with a caller-supplied hidden count. */
+  /** Directory paths to summarize with a caller-supplied hidden count. */
+  summaryDirs?: Map<string, number>;
 }
 
 export type AsciiTreePath = string | { path: string; size?: number };
@@ -35,6 +46,11 @@ export const DEFAULT_IGNORED_DIRS = new Set([
   "testdata",
   "docs",
   "docs-v3",
+  "wiki",
+  "treeshake",
+  "tsc",
+  "resolution",
+  "integration",
   ".github",
   ".agents",
   ".claude",
@@ -82,6 +98,11 @@ export const TOP_LEVEL_SUMMARY_DIRS = new Set([
   "testdata",
   "docs",
   "docs-v3",
+  "wiki",
+  "treeshake",
+  "tsc",
+  "resolution",
+  "integration",
   ".github",
   ".agents",
   ".claude",
@@ -116,50 +137,11 @@ const DEFAULT_IGNORED_FILES = new Set([
 ]);
 
 const DEFAULT_IGNORED_EXTENSIONS = new Set([
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "ico",
-  "svg",
-  "avif",
-  "bmp",
-  "tiff",
-  "psd",
-  "mp4",
-  "webm",
-  "mov",
-  "avi",
-  "mp3",
-  "wav",
-  "ogg",
-  "flac",
-  "pdf",
-  "zip",
-  "tar",
-  "gz",
-  "tgz",
-  "bz2",
-  "xz",
-  "7z",
-  "rar",
-  "wasm",
-  "bin",
-  "exe",
-  "dll",
-  "so",
-  "dylib",
-  "class",
-  "jar",
-  "o",
-  "a",
-  "lib",
-  "ttf",
-  "otf",
-  "woff",
-  "woff2",
-  "eot",
+  "png", "jpg", "jpeg", "gif", "webp", "ico", "svg", "avif", "bmp", "tiff",
+  "psd", "mp4", "webm", "mov", "avi", "mp3", "wav", "ogg", "flac", "pdf",
+  "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "wasm", "bin", "exe",
+  "dll", "so", "dylib", "class", "jar", "o", "a", "lib", "ttf", "otf", "woff",
+  "woff2", "eot",
 ]);
 
 interface TreeNode {
@@ -182,19 +164,20 @@ function normalisePath(raw: string): string | null {
   return path;
 }
 
-function isDefaultIgnored(path: string, isDir: boolean): boolean {
-  const segments = path.toLowerCase().split("/");
-  const name = segments[segments.length - 1] ?? "";
-  if (isDir) {
-    return segments.some((segment) => DEFAULT_IGNORED_DIRS.has(segment));
-  }
+function isDefaultIgnoredDir(path: string): boolean {
+  return path.toLowerCase().split("/").some((segment) => DEFAULT_IGNORED_DIRS.has(segment));
+}
+
+function isDefaultIgnoredFile(path: string): boolean {
+  const name = path.split("/").pop() ?? path;
   if (DEFAULT_IGNORED_FILES.has(name)) return true;
   const ext = name.includes(".") ? name.split(".").pop() : undefined;
   if (ext && DEFAULT_IGNORED_EXTENSIONS.has(ext)) return true;
-  if (name.endsWith(".min.js") || name.endsWith(".min.css") || name.endsWith(".map")) {
-    return true;
-  }
-  return false;
+  return name.endsWith(".min.js") || name.endsWith(".min.css") || name.endsWith(".map");
+}
+
+function isSummaryDir(name: string): boolean {
+  return TOP_LEVEL_SUMMARY_DIRS.has(name.toLowerCase());
 }
 
 function buildMatchers(patterns: string[] | undefined): Array<(path: string) => boolean> {
@@ -223,21 +206,37 @@ function isIgnored(
 
 const SOURCE_PRIORITY_DIRS = new Set(["src", "lib", "core", "packages", "app", "apps"]);
 
+/** Ranking score for a directory; higher means expand earlier. */
+function rankDir(node: TreeNode, options: AsciiTreeOptions): number {
+  if (node.hiddenCount !== undefined) return -1;
+  const fileCount = options.sourceFileCounts?.get(node.path) ?? countFiles(node);
+  const isGraphNode =
+    options.graphNodeDirs?.has(node.path) === true ||
+    options.graphNodeDirs?.has(node.name) === true;
+  const inDegree = options.importInDegree?.get(node.path) ?? 0;
+  const priority = options.priorityDirs?.has(node.path) || options.priorityDirs?.has(node.name);
+  return (
+    Math.min(1000, fileCount) * 3 +
+    (isGraphNode ? 200 : 0) +
+    Math.min(200, inDegree) * 2 +
+    (priority ? 100 : 0) +
+    (SOURCE_PRIORITY_DIRS.has(node.name.toLowerCase()) ? 50 : 0) -
+    (isSummaryDir(node.name) ? 1000 : 0)
+  );
+}
+
 function sortNodes(nodes: TreeNode[], options: AsciiTreeOptions): TreeNode[] {
   return [...nodes].sort((a, b) => {
     if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
-    if (options.importanceSort) {
-      if (a.type === "dir" && b.type === "dir") {
-        const rank = (node: TreeNode): number => {
-          if (options.priorityDirs?.has(node.path) || options.priorityDirs?.has(node.name)) return 1;
-          if (SOURCE_PRIORITY_DIRS.has(node.name.toLowerCase())) return 2;
-          if (TOP_LEVEL_SUMMARY_DIRS.has(node.name.toLowerCase())) return 4;
-          return 3;
-        };
-        const rankA = rank(a);
-        const rankB = rank(b);
-        if (rankA !== rankB) return rankA - rankB;
+    if (a.hiddenCount !== undefined || b.hiddenCount !== undefined) {
+      if (a.hiddenCount !== undefined && b.hiddenCount !== undefined) {
+        return rankDir(b, options) - rankDir(a, options) || a.name.localeCompare(b.name, "en");
       }
+      return a.hiddenCount !== undefined ? -1 : 1;
+    }
+    if (options.importanceSort && a.type === "dir" && b.type === "dir") {
+      const delta = rankDir(b, options) - rankDir(a, options);
+      if (delta !== 0) return delta;
     }
     return a.name.localeCompare(b.name, "en");
   });
@@ -247,9 +246,7 @@ function countDirs(node: TreeNode): number {
   if (node.type === "file") return 0;
   let total = 0;
   for (const child of node.children.values()) {
-    if (child.type === "dir") {
-      total += 1 + countDirs(child);
-    }
+    if (child.type === "dir") total += 1 + countDirs(child);
   }
   return total;
 }
@@ -280,9 +277,17 @@ function formatSize(bytes: number): string {
   return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
+function normaliseRoot(value: string | undefined): string {
+  return (value ?? "").replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "");
+}
+
 /**
  * Renders a repository tree with box-drawing characters.
- * Directories come first, then files, both alphabetically.
+ *
+ * A hidden or collapsed directory is emitted as exactly one summary line; its
+ * files are never re-parented to the last visible ancestor. Directories are
+ * ordered by source-file count, graph membership and import in-degree, and the
+ * highest-ranked branches are expanded first within the line budget.
  */
 export function renderAsciiTree(
   paths: AsciiTreePath[],
@@ -293,9 +298,20 @@ export function renderAsciiTree(
   const collapseThreshold = Math.max(1, options.collapseThreshold ?? 50);
   const matchers = buildMatchers(options.ignore);
   const applyDefaults = options.applyDefaultIgnores !== false;
+  const mainRoot = normaliseRoot(options.mainSourceRoot);
+  const mainRootSegments = mainRoot ? mainRoot.split("/").length : 0;
 
   const root = createDir("", "");
   const sizeByPath = new Map<string, number>();
+
+  const addSummary = (parent: TreeNode, name: string): void => {
+    let node = parent.children.get(name);
+    if (!node) {
+      node = createDir(name, parent.path ? `${parent.path}/${name}` : name);
+      parent.children.set(name, node);
+    }
+    node.hiddenCount = (node.hiddenCount ?? 0) + 1;
+  };
 
   for (const entry of paths) {
     const rawPath = typeof entry === "string" ? entry : entry.path;
@@ -303,29 +319,31 @@ export function renderAsciiTree(
     const path = normalisePath(rawPath);
     if (!path) continue;
     sizeByPath.set(path, size);
-
     if (isIgnored(path, false, matchers)) continue;
 
     const segments = path.split("/");
-    const topName = segments[0]!;
-    if (applyDefaults && segments.length > 1 && TOP_LEVEL_SUMMARY_DIRS.has(topName.toLowerCase())) {
-      let topNode = root.children.get(topName);
-      if (!topNode) {
-        topNode = createDir(topName, topName);
-        root.children.set(topName, topNode);
-      }
-      topNode.hiddenCount = (topNode.hiddenCount ?? 0) + 1;
-      continue;
-    }
-
     let cursor = root;
+
     for (let index = 0; index < segments.length; index++) {
       const name = segments[index]!;
       const isLast = index === segments.length - 1;
       const currentPath = segments.slice(0, index + 1).join("/");
 
-      if (applyDefaults && isDefaultIgnored(currentPath, !isLast)) continue;
-      if (isIgnored(currentPath, !isLast, matchers)) continue;
+      if (!isLast) {
+        const callerSummary = options.summaryDirs?.has(currentPath) === true;
+        if ((applyDefaults && isDefaultIgnoredDir(currentPath)) || callerSummary) {
+          // One summary line for the hidden directory, then stop walking this
+          // path so none of its files attach to the last visible ancestor.
+          if (isSummaryDir(name) || callerSummary) addSummary(cursor, name);
+          break;
+        }
+        if (isIgnored(currentPath, true, matchers)) break;
+      } else if (
+        (applyDefaults && isDefaultIgnoredFile(currentPath)) ||
+        isIgnored(currentPath, false, matchers)
+      ) {
+        break;
+      }
 
       const existing = cursor.children.get(name);
       if (existing) {
@@ -355,7 +373,8 @@ export function renderAsciiTree(
       const connector = isLast ? "└── " : "├── ";
 
       if (child.hiddenCount !== undefined) {
-        lines.push(`${prefix}${connector}${child.name}/ (${child.hiddenCount.toLocaleString()} entries hidden)`);
+        const hidden = options.summaryDirs?.get(child.path) ?? child.hiddenCount ?? 0;
+        lines.push(`${prefix}${connector}${child.name}/ (${hidden.toLocaleString()} entries hidden)`);
         continue;
       }
 
@@ -364,7 +383,15 @@ export function renderAsciiTree(
 
       if (child.type === "dir") {
         const childPrefix = prefix + (isLast ? "    " : "│   ");
-        if (level >= depth) {
+        const underMainRoot = mainRoot && (child.path === mainRoot || child.path.startsWith(`${mainRoot}/`));
+        const mainRootLevel = mainRootSegments + 1;
+        const childLevel = child.path.split("/").length;
+        const mustExpand = underMainRoot && childLevel <= mainRootLevel + 1;
+        const effectiveDepth = mustExpand ? Math.max(depth, mainRootSegments + 2) : depth;
+        const subtreeLines = options.dirsOnly ? countDirs(child) : countEntries(child) - 1;
+        const remaining = maxLines - lines.length - 1;
+
+        if (level >= effectiveDepth || subtreeLines > remaining) {
           if (options.dirsOnly) {
             const subdirs = countDirs(child);
             if (subdirs > 0) {
@@ -383,14 +410,14 @@ export function renderAsciiTree(
     }
 
     if (children.length > shown.length) {
-      const remaining = children.slice(shown.length);
+      const remainingChildren = children.slice(shown.length);
       const dirName = parent.name ? ` in ${parent.name}/` : "";
       if (options.dirsOnly) {
-        const count = remaining.length;
+        const count = remainingChildren.length;
         lines.push(`${prefix}… ${count} more folder${count === 1 ? "" : "s"}${dirName}`);
       } else {
-        const files = remaining.reduce((total, child) => total + countFiles(child), 0);
-        const entries = remaining.reduce((total, child) => total + countEntries(child), 0);
+        const files = remainingChildren.reduce((total, child) => total + countFiles(child), 0);
+        const entries = remainingChildren.reduce((total, child) => total + countEntries(child), 0);
         const label = files === entries ? "file" : "entry";
         const count = files === entries ? files : entries;
         lines.push(`${prefix}… ${count} more ${label}${count === 1 ? "" : "s"}${dirName}`);

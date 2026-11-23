@@ -12,6 +12,12 @@ export interface SymbolInfo {
   startLine: number;
   endLine: number;
   exported?: boolean;
+  /** First source line of the declaration, trimmed to 100 characters. */
+  signature?: string;
+}
+
+function firstSourceLine(content: string, lineNumber: number): string {
+  return (content.split(/\r?\n/)[lineNumber - 1] ?? "").trim().slice(0, 100);
 }
 
 export interface ParsedFileResult {
@@ -177,6 +183,7 @@ export function extractRegexSymbols(content: string): SymbolInfo[] {
       startLine: lineNumber,
       endLine: lineNumber,
       exported: true,
+      signature: firstSourceLine(content, lineNumber),
     });
   }
 
@@ -192,6 +199,7 @@ export function extractRegexSymbols(content: string): SymbolInfo[] {
         kind: "function",
         startLine: lineNumber,
         endLine: lineNumber,
+        signature: firstSourceLine(content, lineNumber),
       });
     }
   }
@@ -207,6 +215,7 @@ export function extractRegexSymbols(content: string): SymbolInfo[] {
       kind: "class",
       startLine: lineNumber,
       endLine: lineNumber,
+      signature: firstSourceLine(content, lineNumber),
     });
   }
 
@@ -221,6 +230,7 @@ export function extractRegexSymbols(content: string): SymbolInfo[] {
       kind: "type",
       startLine: lineNumber,
       endLine: lineNumber,
+      signature: firstSourceLine(content, lineNumber),
     });
   }
 
@@ -295,6 +305,7 @@ export async function parseSourceFile(filePath: string, content: string): Promis
             kind: node.type.includes("method") ? "method" : "function",
             startLine: node.startPosition.row + 1,
             endLine: node.endPosition.row + 1,
+            signature: (node.text.split(/\r?\n/)[0] ?? "").trim().slice(0, 100),
           });
         }
       }
@@ -316,6 +327,7 @@ export async function parseSourceFile(filePath: string, content: string): Promis
             kind: "class",
             startLine: node.startPosition.row + 1,
             endLine: node.endPosition.row + 1,
+            signature: (node.text.split(/\r?\n/)[0] ?? "").trim().slice(0, 100),
           });
         }
       }
@@ -330,6 +342,7 @@ export async function parseSourceFile(filePath: string, content: string): Promis
             kind: "interface",
             startLine: node.startPosition.row + 1,
             endLine: node.endPosition.row + 1,
+            signature: (node.text.split(/\r?\n/)[0] ?? "").trim().slice(0, 100),
           });
         }
       }
@@ -350,6 +363,7 @@ export async function parseSourceFile(filePath: string, content: string): Promis
             kind: "type",
             startLine: node.startPosition.row + 1,
             endLine: node.endPosition.row + 1,
+            signature: (node.text.split(/\r?\n/)[0] ?? "").trim().slice(0, 100),
           });
         }
       }
@@ -369,6 +383,7 @@ export async function parseSourceFile(filePath: string, content: string): Promis
             kind: "function",
             startLine: node.startPosition.row + 1,
             endLine: node.endPosition.row + 1,
+            signature: (node.text.split(/\r?\n/)[0] ?? "").trim().slice(0, 100),
           });
         }
       }

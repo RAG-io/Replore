@@ -100,6 +100,37 @@ describe("renderAsciiTree", () => {
     expect(tree).not.toContain("secret.ts");
     expect(tree).toContain("ok.ts");
   });
+
+  it("never re-parents files of hidden or collapsed directories", () => {
+    // Real-world shape: docs/, bench/ and treeshake/ sit under packages/ beside
+    // real packages. Their files used to be printed as direct children of
+    // packages/ once their directory segment was ignored.
+    const paths = [
+      "packages/docs/src/components/accordion.tsx",
+      "packages/docs/src/components/array.ts",
+      "packages/docs/src/components/boolean.ts",
+      "packages/bench/src/bench-a.ts",
+      "packages/treeshake/src/entry.ts",
+      "packages/mini/package.json",
+      "packages/mini/src/index.ts",
+      "packages/zod/package.json",
+      "packages/zod/src/index.ts",
+    ];
+    const tree = renderAsciiTree(paths, { depth: 6 });
+    const packagesLine = tree.split("\n").findIndex((line) => line.includes("packages/"));
+    const children = tree.split("\n").slice(packagesLine + 1).filter((line) => line.startsWith("    "));
+
+    expect(children.some((line) => line.includes("accordion.tsx"))).toBe(false);
+    expect(children.some((line) => line.includes("array.ts"))).toBe(false);
+    expect(children.some((line) => line.includes("boolean.ts"))).toBe(false);
+    expect(children.some((line) => line.includes("bench-a.ts"))).toBe(false);
+    expect(children.some((line) => line.includes("entry.ts"))).toBe(false);
+    expect(tree).toMatch(/docs\/ \(\d+ entries hidden\)/);
+    expect(tree).toMatch(/bench\/ \(\d+ entries hidden\)/);
+    expect(tree).toMatch(/treeshake\/ \(\d+ entries hidden\)/);
+    expect(tree).toContain("mini/");
+    expect(tree).toContain("zod/");
+  });
 });
 
 describe("buildDigestPlan filters", () => {
@@ -543,5 +574,113 @@ describe("budget mode file exclusion and demotion", () => {
     const paths = plan.files.map((f) => f.path);
     expect(paths).toContain("src/main.ts");
     expect(paths.some((p) => p.startsWith("bench/"))).toBe(true);
+  });
+});
+
+
+describe("renderAsciiTree ranking", () => {
+  it("expands the highest-ranked source branch first and summarizes larger tooling dirs", () => {
+    const paths: string[] = [];
+    // Tooling directories are much larger than the real source tree.
+    for (const dir of ["bench", "treeshake", "tsc", "resolution", "integration"]) {
+      const count = { bench: 50, treeshake: 40, tsc: 30, resolution: 20, integration: 15 }[dir]!;
+      for (let i = 0; i < count; i++) paths.push(`${dir}/file-${i}.ts`);
+    }
+    for (const sub of ["core", "classic", "mini"]) {
+      for (let i = 0; i < 4; i++) paths.push(`packages/zod/src/v4/${sub}/file-${i}.ts`);
+    }
+    for (let i = 0; i < 3; i++) paths.push(`packages/zod/src/locales/file-${i}.ts`);
+    for (let i = 0; i < 3; i++) paths.push(`packages/zod/src/v3/file-${i}.ts`);
+
+    const sourceFileCounts = new Map<string, number>([
+      ["bench", 50], ["treeshake", 40], ["tsc", 30], ["resolution", 20], ["integration", 15],
+      ["packages/zod/src", 18], ["packages/zod/src/v4", 12],
+    ]);
+    const graphNodeDirs = new Set(["packages/zod/src", "packages/zod/src/v4"]);
+    const importInDegree = new Map<string, number>([["packages/zod/src/v4", 25]]);
+
+    const tree = renderAsciiTree(paths, {
+      depth: 4,
+      maxLines: 40,
+      importanceSort: true,
+      sourceFileCounts,
+      graphNodeDirs,
+      importInDegree,
+      mainSourceRoot: "packages/zod/src",
+    });
+
+    expect(tree).toContain("v4/");
+    for (const sub of ["core", "classic", "mini"]) {
+      expect(tree).toContain(`${sub}/`);
+    }
+    for (const dir of ["bench", "treeshake", "tsc", "resolution", "integration"]) {
+      expect(tree).toMatch(new RegExp(`${dir}/ \\(\\d+ entries hidden\\)`));
+    }
+    expect(tree).toContain("v4/");
+    expect(tree).toContain("bench/ (");
+  });
+});
+
+
+describe("formatSymbolOutline signatures", () => {
+  it("includes the first declaration line, kind, name and line range", () => {
+    const outline = formatSymbolOutline([
+      {
+        name: "parse",
+        kind: "function",
+        startLine: 10,
+        endLine: 42,
+        exported: true,
+        signature: "export function parse(schema: ZodType, value: unknown) {",
+      },
+      {
+        name: "schemas",
+        kind: "variable",
+        startLine: 50,
+        endLine: 80,
+        exported: true,
+        signature: "export const schemas = { string, number, object } as const;",
+      },
+    ]);
+    expect(outline).toContain("export function parse (lines 10–42) export function parse(schema: ZodType, value: unknown) {");
+    expect(outline).toContain("export variable schemas (lines 50–80)");
+    expect(outline).toContain("export const schemas = { string, number, object } as const;");
+  });
+
+  it("trims signatures to 100 characters", () => {
+    const long = "export function " + "x".repeat(200);
+    const outline = formatSymbolOutline([
+      { name: "f", kind: "function", startLine: 1, endLine: 2, signature: long },
+    ]);
+    const match = outline.match(/x{10,}/);
+    expect(match?.[0].length).toBe(84);
+  });
+});
+
+
+describe("central module selection", () => {
+  it("boosts central modules by import in-degree inside the main source root", () => {
+    const files = [
+      { path: "packages/widget/src/core/parse.ts", size: 9000 },
+      { path: "packages/widget/src/core/core.ts", size: 9000 },
+      { path: "packages/widget/src/classic/schemas.ts", size: 9000 },
+      { path: "packages/widget/src/util/random-helper.ts", size: 100 },
+    ];
+    const plan = buildDigestPlan({
+      tree: files,
+      importInDegree: new Map([
+        ["packages/widget/src/core/parse.ts", 40],
+        ["packages/widget/src/core/core.ts", 35],
+        ["packages/widget/src/classic/schemas.ts", 30],
+        ["packages/widget/src/util/random-helper.ts", 1],
+      ]),
+      mainSourceRoot: "packages/widget/src",
+      options: { mode: "budget", budgetTokens: 2000, includeTree: false },
+    });
+    const selected = plan.files.map((file) => file.path);
+    expect(selected).toContain("packages/widget/src/core/parse.ts");
+    expect(selected).toContain("packages/widget/src/core/core.ts");
+    expect(selected).toContain("packages/widget/src/classic/schemas.ts");
+    expect(plan.files.some((file) => file.why.includes("central"))).toBe(true);
   });
 });

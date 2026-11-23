@@ -56,6 +56,7 @@ export function buildDigestContext(index: RepoIndex): DigestContext {
           startLine: s.startLine,
           endLine: s.endLine,
           exported: s.exported,
+          signature: s.signature,
         }))
       );
     }

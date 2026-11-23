@@ -37,6 +37,7 @@ export interface DigestFile {
   required: boolean;
   outlineOnly?: boolean;
   outlineText?: string;
+  previewOnly?: boolean;
 }
 
 export interface DigestOmittedFile {
@@ -64,6 +65,7 @@ export interface SymbolOutlineItem {
   startLine: number;
   endLine: number;
   exported?: boolean;
+  signature?: string;
 }
 
 export interface BuildDigestPlanInput {
@@ -74,6 +76,8 @@ export interface BuildDigestPlanInput {
   symbolMap?: Map<string, SymbolOutlineItem[]>;
   graphNodeDirs?: Set<string>;
   importInDegree?: Map<string, number>;
+  sourceFileCounts?: Map<string, number>;
+  mainSourceRoot?: string;
   options: DigestOptions;
 }
 
@@ -95,7 +99,8 @@ export function formatSymbolOutline(
   for (let i = 0; i < symbols.length; i++) {
     const sym = symbols[i]!;
     const exp = sym.exported ? "export " : "";
-    const line = `${exp}${sym.kind} ${sym.name} (lines ${sym.startLine}–${sym.endLine})`;
+    const signature = sym.signature ? ` ${sym.signature.slice(0, 100)}` : "";
+    const line = `${exp}${sym.kind} ${sym.name} (lines ${sym.startLine}–${sym.endLine})${signature}`;
     const remaining = symbols.length - i;
     const truncationLine = `// … ${remaining} more symbols`;
 
@@ -328,8 +333,21 @@ function isHardExcluded(path: string, prefix: string, includeMatchers: Array<(p:
     (prefix && prefix.toLowerCase().includes(seg)) ||
     (includeMatchers.length > 0);
 
-  // root dotfiles / config files
-  if (segments.length === 1 && (name.startsWith(".") || isConfigFile(name))) {
+  // root dotfiles / config files / scratch scripts
+  if (segments.length === 1) {
+    const rootConfigOrScratch =
+      name.startsWith(".") ||
+      isConfigFile(name) ||
+      /\.(jsonc|ya?ml|mjs|cjs)$/i.test(name) ||
+      /^(vitest|vite|biome|eslint|prettier|play|mm|tea|scratch|tmp|temp)([.-]|$)/i.test(name);
+    if (rootConfigOrScratch && !exempt(name)) return true;
+  }
+  // package/build config files at any depth
+  if (
+    /^(tsconfig|jsconfig|vitest\.config|vite\.config|biome(\.jsonc)?|eslint|prettier)/i.test(name) ||
+    /\.config\.(js|mjs|cjs|ts|json)$/i.test(name) ||
+    /^jsr\.json$/i.test(name)
+  ) {
     if (!exempt(name)) return true;
   }
   // scratch / temp / scripts
@@ -356,6 +374,59 @@ function isHardExcluded(path: string, prefix: string, includeMatchers: Array<(p:
 }
 
 
+
+
+/**
+ * Names of the repo's central modules, derived generically from the files with
+ * the highest import in-degree inside the main source root. A file whose stem
+ * matches one of these names is a central module even if it lives in a nested
+ * directory (e.g. core/parse.ts, classic/schemas.ts).
+ */
+function centralModuleNames(
+  paths: string[],
+  importInDegree: Map<string, number> | undefined,
+  mainRoot: string
+): Set<string> {
+  const inMain = mainRoot
+    ? paths.filter((path) => path === mainRoot || path.startsWith(`${mainRoot}/`))
+    : paths;
+  const top = [...inMain]
+    .sort((a, b) => (importInDegree?.get(b) ?? 0) - (importInDegree?.get(a) ?? 0) || a.localeCompare(b))
+    .slice(0, Math.max(4, Math.ceil(inMain.length * 0.08)));
+  const names = new Set<string>();
+  for (const path of top) {
+    const base = path.split("/").pop() ?? "";
+    const stem = base.replace(/\.[^.]+$/, "");
+    if (stem) names.add(stem.toLowerCase());
+  }
+  return names;
+}
+
+
+function computeSourceFileCounts(paths: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const path of paths) {
+    const segments = path.split("/");
+    for (let index = 1; index < segments.length; index++) {
+      const dir = segments.slice(0, index).join("/");
+      counts.set(dir, (counts.get(dir) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** Finds the dominant source directory (e.g. packages/zod/src) generically. */
+function detectMainSourceRoot(paths: string[], counts: Map<string, number>): string {
+  const candidatesDirs = [...counts.entries()]
+    .filter(([dir]) => {
+      const name = dir.split("/").pop()?.toLowerCase() ?? "";
+      return name === "src" || name === "lib" || name === "source";
+    })
+    .sort((a, b) => b[1] - a[1] || a[0].split("/").length - b[0].split("/").length || a[0].localeCompare(b[0]));
+  return candidatesDirs[0]?.[0] ?? "";
+}
+
+
 export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
   const { tree, metaFiles = {}, entryPoints = [], symbolCounts, importInDegree } = input;
   const options = input.options;
@@ -368,6 +439,11 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 
   const omitted: DigestOmittedFile[] = [];
   const candidates: DigestEntry[] = [];
+  const allPaths = input.tree.map((entry) => entry.path);
+  const earlyCounts = computeSourceFileCounts(allPaths);
+  const earlyRoot = input.mainSourceRoot ?? detectMainSourceRoot(allPaths, earlyCounts);
+  const earlyCentralNames = centralModuleNames(allPaths, importInDegree, earlyRoot);
+  const oversizedCentralPaths = new Set<string>();
 
   for (const entry of tree) {
     if (!underPrefix(entry.path, prefix)) continue;
@@ -402,8 +478,18 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       }
     }
     if (entry.size > maxFileBytes) {
-      omitted.push({ path: entry.path, reason: "over size limit" });
-      continue;
+      const stem = (entry.path.split("/").pop() ?? "").replace(/\.[^.]+$/, "").toLowerCase();
+      if (
+        earlyCentralNames.has(stem) &&
+        (importInDegree?.get(entry.path) ?? 0) > 0 &&
+        entry.size <= 512 * 1024 &&
+        (!earlyRoot || entry.path.startsWith(`${earlyRoot}/`))
+      ) {
+        oversizedCentralPaths.add(entry.path);
+      } else {
+        omitted.push({ path: entry.path, reason: "over size limit" });
+        continue;
+      }
     }
     candidates.push(entry);
   }
@@ -510,7 +596,30 @@ function isPrivateToolingManifest(path: string): boolean {
   const selectedSet = new Set<string>();
   const warnings: string[] = [];
 
-  const treeSourcePaths = candidates.map((entry) => entry.path);
+  const localeSegments = new Set(["locales", "locale", "i18n", "translations"]);
+  const summaryDirs = new Map<string, number>();
+  const localePaths: string[] = [];
+  for (const entry of input.tree) {
+    if (!underPrefix(entry.path, prefix)) continue;
+    const segments = entry.path.toLowerCase().split("/");
+    const index = segments.findIndex((segment) => localeSegments.has(segment));
+    if (index < 0) continue;
+    const dir = entry.path.split("/").slice(0, index + 1).join("/");
+    summaryDirs.set(dir, (summaryDirs.get(dir) ?? 0) + 1);
+    if (!localePaths.includes(dir)) localePaths.push(`${dir}/__hidden__`);
+  }
+
+  const treeSourcePaths = [...candidates.map((entry) => entry.path), ...localePaths];
+  const sourceFileCounts = input.sourceFileCounts ?? computeSourceFileCounts(treeSourcePaths);
+  const mainSourceRoot = input.mainSourceRoot ?? detectMainSourceRoot(treeSourcePaths, sourceFileCounts);
+  const centralNames = centralModuleNames(treeSourcePaths, importInDegree, mainSourceRoot);
+  const treeRankOptions = {
+    sourceFileCounts,
+    mainSourceRoot,
+    graphNodeDirs: input.graphNodeDirs,
+    importInDegree: input.importInDegree,
+    summaryDirs,
+  };
   let treeDepth = 4;
   let treeText = "";
   let treeNotice: string | undefined;
@@ -526,9 +635,10 @@ function isPrivateToolingManifest(path: string): boolean {
           depth,
           showSizes: false,
           applyDefaultIgnores: true,
-          maxLines: 800,
+          maxLines: Math.max(16, Math.floor(treeTokenCap / 6)),
           importanceSort: true,
           priorityDirs: entryPointSet,
+          ...treeRankOptions,
         });
         const tokens = estimateTokens(rendered.length);
         treeText = rendered;
@@ -536,6 +646,10 @@ function isPrivateToolingManifest(path: string): boolean {
         if (tokens <= treeTokenCap) break;
       }
       const finalTokens = estimateTokens(treeText.length);
+      if (!treeNotice && /… \d+ more/.test(treeText)) {
+        treeNotice = "The directory tree was shortened to fit the token budget.";
+        warnings.push(treeNotice);
+      }
       if (treeDepth < 4 || finalTokens > treeTokenCap) {
         treeNotice =
           treeDepth < 4
@@ -551,6 +665,7 @@ function isPrivateToolingManifest(path: string): boolean {
         maxLines: 2000,
         importanceSort: true,
         priorityDirs: entryPointSet,
+        ...treeRankOptions,
       });
     }
   }
@@ -688,7 +803,7 @@ function isPrivateToolingManifest(path: string): boolean {
           entry.path === "schemas.ts";
         const willOutline = isOutlineCand && (rawTokens > 3000 || isCoreOrSchemas);
         const effectiveTokens = willOutline ? Math.min(rawTokens, 800) : rawTokens;
-        const score = scoreFile(
+        let score = scoreFile(
           {
             importInDegree: importInDegree?.get(entry.path) ?? 0,
             isEntryPoint: entryPointSet.has(entry.path),
@@ -699,7 +814,12 @@ function isPrivateToolingManifest(path: string): boolean {
           },
           maxima
         );
-        return { entry, tokens: rawTokens, score, density: scoreDensity(score, effectiveTokens) };
+        const baseStem = (entry.path.split("/").pop() ?? "").replace(/\.[^.]+$/, "").toLowerCase();
+        const isCentral =
+          (!mainSourceRoot || entry.path.startsWith(`${mainSourceRoot}/`)) &&
+          centralNames.has(baseStem);
+        if (isCentral) score += 6;
+        return { entry, tokens: rawTokens, score, isCentral, density: scoreDensity(score, effectiveTokens) };
       })
       .sort((a, b) => b.density - a.density || a.entry.path.localeCompare(b.entry.path));
 
@@ -718,6 +838,20 @@ function isPrivateToolingManifest(path: string): boolean {
       const symbols = input.symbolMap?.get(item.entry.path);
       const isOutlineCandidate = !!(symbols && symbols.length > 0);
       let effectiveChars = item.entry.size;
+
+      if (oversizedCentralPaths.has(item.entry.path)) {
+        const previewChars = Math.min(3200, Math.max(256, Math.floor(fileCharBudget * 0.08)));
+        files.push({
+          path: item.entry.path,
+          size: previewChars,
+          why: ["central", "preview"],
+          maxChars: previewChars,
+          required: false,
+          previewOnly: true,
+        });
+        selectedSet.add(item.entry.path);
+        continue;
+      }
       let outlineText: string | undefined;
       let isOutline = false;
 
@@ -758,6 +892,7 @@ function isPrivateToolingManifest(path: string): boolean {
 
       const why: string[] = [];
       if (isOutline) why.push("outline");
+      if (item.isCentral) why.push("central");
       files.push({
         path: item.entry.path,
         size: effectiveChars,

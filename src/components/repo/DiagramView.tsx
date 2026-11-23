@@ -668,10 +668,18 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                       </title>
                       <circle
                         r={radius + (selectedId === node.id ? 4 : 0)}
+                        fill="var(--bg-card)"
+                        fillOpacity={1}
+                        stroke={selectedId === node.id ? "var(--primary)" : "var(--border-strong)"}
+                        strokeWidth={selectedId === node.id ? 2 : 1.2}
+                      />
+                      <circle
+                        cx={radius * 0.45}
+                        cy={-radius * 0.45}
+                        r={Math.max(2.5, radius * 0.22)}
                         fill={color}
-                        fillOpacity={0.85}
-                        stroke={selectedId === node.id ? "#f3f0e8" : color}
-                        strokeWidth={selectedId === node.id ? 2 : 1}
+                        stroke="var(--bg-card)"
+                        strokeWidth={1}
                       />
                       {showLabel && (
                         <text
@@ -1015,6 +1023,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
   const [generating, setGenerating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
+  const [showTooling, setShowTooling] = useState(false);
   const [viewMode, setViewMode] = useState<"diagram" | "list">("diagram");
   const [copied, setCopied] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -1099,14 +1108,34 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
   }, [endpoint, generating]);
 
   const diagram = payload?.diagram ?? null;
+  const visibleDiagram = useMemo(() => {
+    if (!diagram || showTooling) return diagram;
+    const hiddenIds = new Set(
+      diagram.components.filter((component) => component.kind === "tooling").map((component) => component.id)
+    );
+    if (hiddenIds.size === 0) return diagram;
+    return {
+      ...diagram,
+      components: diagram.components.filter((component) => !hiddenIds.has(component.id)),
+      edges: diagram.edges.filter(
+        (edge) => !hiddenIds.has(edge.from) && !hiddenIds.has(edge.to)
+      ),
+      groups: diagram.groups
+        ?.map((group) => ({
+          ...group,
+          componentIds: group.componentIds.filter((id) => !hiddenIds.has(id)),
+        }))
+        .filter((group) => group.componentIds.length > 0),
+    };
+  }, [diagram, showTooling]);
   const layout = useMemo(
-    () => (diagram ? computeLayeredLayout(diagram) : null),
-    [diagram]
+    () => (visibleDiagram ? computeLayeredLayout(visibleDiagram) : null),
+    [visibleDiagram]
   );
 
   const selected = useMemo(
-    () => (diagram && selectedId ? diagram.components.find((item) => item.id === selectedId) ?? null : null),
-    [diagram, selectedId]
+    () => (visibleDiagram && selectedId ? visibleDiagram.components.find((item) => item.id === selectedId) ?? null : null),
+    [visibleDiagram, selectedId]
   );
 
   const copy = useCallback(async (value: string, key: string) => {
@@ -1208,7 +1237,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
     );
   }
 
-  if (!diagram || !layout) return null;
+  if (!diagram || !visibleDiagram || !layout) return null;
 
   const mermaid = payload?.mermaid ?? "";
 
@@ -1218,12 +1247,21 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
       <section className="panel flex min-h-[520px] flex-col overflow-hidden">
         <div className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-[var(--text)]">{diagram.title}</h2>
+            <h2 className="truncate text-sm font-semibold text-[var(--text)]">{visibleDiagram.title}</h2>
             <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-              {diagram.summary}
+              {visibleDiagram.summary}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1">
+            <label className="mr-1 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+              <input
+                type="checkbox"
+                checked={showTooling}
+                onChange={(event) => setShowTooling(event.target.checked)}
+                className="h-3.5 w-3.5 accent-[var(--primary)]"
+              />
+              Show tooling
+            </label>
             <div className="mr-1 flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] p-1">
               <button
                 type="button"
@@ -1276,12 +1314,12 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-4 py-2 text-[10px] text-[var(--text-subtle)]">
-          <LegendLine solid label={`${diagram.meta.verifiedEdges} verified`} />
-          <LegendLine solid={false} label={`${diagram.meta.inferredEdges} inferred`} />
+          <LegendLine solid label={`${visibleDiagram.meta.verifiedEdges} verified`} />
+          <LegendLine solid={false} label={`${visibleDiagram.meta.inferredEdges} inferred`} />
           <span className="font-mono">
-            {diagram.meta.verifiedEdges} of {diagram.edges.length} connections backed by imports
+            {visibleDiagram.meta.verifiedEdges} of {visibleDiagram.edges.length} connections backed by imports
           </span>
-          {diagram.meta.lightMode && (
+          {visibleDiagram.meta.lightMode && (
             <span className="rounded-[4px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2 py-0.5 font-mono text-[9px] text-[var(--warning)]">
               Light mode · all connections inferred
             </span>
@@ -1372,7 +1410,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                 })}
 
                 {layout.nodes.map((node) => {
-                  const component = diagram.components.find((item) => item.id === node.id);
+                  const component = visibleDiagram.components.find((item) => item.id === node.id);
                   const fill = KIND_FILL[node.kind] ?? KIND_FILL.other;
                   const isSelected = selectedId === node.id;
                   const isActive = !selectedId || isSelected || layout.edges.some(
@@ -1439,9 +1477,9 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                 </tr>
               </thead>
               <tbody>
-                {diagram.edges.map((edge) => {
-                  const from = diagram.components.find((item) => item.id === edge.from);
-                  const to = diagram.components.find((item) => item.id === edge.to);
+                {visibleDiagram.edges.map((edge) => {
+                  const from = visibleDiagram.components.find((item) => item.id === edge.from);
+                  const to = visibleDiagram.components.find((item) => item.id === edge.to);
                   return (
                     <tr
                       key={`${edge.from}->${edge.to}`}
@@ -1474,22 +1512,22 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
         owner={owner}
         repo={repo}
         component={selected}
-        edges={diagram.edges}
-        components={diagram.components}
+        edges={visibleDiagram.edges}
+        components={visibleDiagram.components}
         onClose={() => setSelectedId(null)}
       />
     </div>
-    {(diagram.howItWorks || (diagram.entryPoints ?? []).length > 0) && (
+    {(visibleDiagram.howItWorks || (visibleDiagram.entryPoints ?? []).length > 0) && (
       <section className="panel p-4">
         <h2 className="section-title">How it works</h2>
-        {diagram.howItWorks && (
-          <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-muted)]">{diagram.howItWorks}</p>
+        {visibleDiagram.howItWorks && (
+          <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-muted)]">{visibleDiagram.howItWorks}</p>
         )}
-        {(diagram.entryPoints ?? []).length > 0 && (
+        {(visibleDiagram.entryPoints ?? []).length > 0 && (
           <div className="mt-3">
             <p className="label">Entry points</p>
             <ul className="mt-1.5 flex flex-wrap gap-1.5">
-              {(diagram.entryPoints ?? []).map((path) => (
+              {(visibleDiagram.entryPoints ?? []).map((path) => (
                 <li key={path} className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-inset)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
                   {path}
                 </li>
