@@ -17,6 +17,8 @@ import {
 import { renderAsciiTree } from "@/core/digest/ascii-tree";
 import { friendlyErrorMessage } from "@/lib/error-messages";
 import { repoPath } from "@/lib/repo-params";
+import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { DIGEST_SURFACE } from "@/lib/provenance";
 import { useShellPageAction } from "@/components/app-shell/page-action";
 
 interface TreePayload {
@@ -293,9 +295,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-lg font-semibold tracking-[-0.025em] text-[var(--text)]">Digest</h1>
-            <span className="rounded-[4px] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[var(--primary-hover)]">
-              deterministic
-            </span>
+            <ProvenanceBadge kind={DIGEST_SURFACE} compact />
           </div>
           <p className="mt-1 text-xs text-[var(--text-subtle)]">
             Inspect the tree or build a plain-text digest that fits a token budget.
@@ -314,7 +314,10 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
         <aside className="space-y-4">
           <section className="panel p-4">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="section-title">Tree</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="section-title">Tree</h2>
+                <ProvenanceBadge kind={DIGEST_SURFACE} compact />
+              </div>
               <button
                 type="button"
                 onClick={() => setOutputTab("tree")}
