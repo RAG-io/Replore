@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   const { SYSTEM_DESIGN_PROMPT } = await import("../src/core/llm/prompts/system-design");
   const {
     buildSystemDiagramPromptInput,
-    SystemDiagramSchema,
+    ModelOutputSchema,
   } = await import("../src/core/analysis/system-diagram");
   const { enrichSystemDiagram } = await import(
     "../src/core/analysis/system-diagram-store"
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
     model: env.GEMINI_MODEL,
     system: SYSTEM_DESIGN_PROMPT,
     user: prompt.text,
-    schema: SystemDiagramSchema,
+    schema: ModelOutputSchema,
     temperature: 0.2,
     purpose: "system_design",
     maxOutputTokens: 3500,

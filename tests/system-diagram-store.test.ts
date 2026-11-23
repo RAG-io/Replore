@@ -41,15 +41,15 @@ const raw: SystemDiagramOutput = {
   title: "Project design",
   summary: "A UI and an API.",
   components: [
-    { id: "ui", name: "Web UI", role: "Renders pages", kind: "ui", paths: ["src/ui"] },
-    { id: "api", name: "API", role: "Serves requests", kind: "api", paths: ["src/api"] },
+    { id: "ui", name: "Web UI", role: "Renders pages", kind: "ui", paths: ["src/ui/App.tsx"] },
+    { id: "api", name: "API", role: "Serves requests", kind: "api", paths: ["src/api/server.ts"] },
   ],
   edges: [{ from: "ui", to: "api", label: "calls", kind: "calls" }],
 };
 
 const cachedRaw: SystemDiagramOutput = {
   ...raw,
-  version: 2,
+  version: 3,
 };
 
 const index = {
@@ -80,7 +80,17 @@ const index = {
   workspacePackages: {},
   stack: null,
   entryPoints: null,
-  graph: null,
+  graph: {
+    depth: 1,
+    mode: "directory",
+    nodes: [
+      { id: "src/ui", fileCount: 1, dominantLanguage: "TypeScript", inWeight: 0, outWeight: 1, topFiles: ["src/ui/App.tsx"] },
+      { id: "src/api", fileCount: 1, dominantLanguage: "TypeScript", inWeight: 1, outWeight: 0, topFiles: ["src/api/server.ts"] },
+    ],
+    edges: [{ from: "src/ui", to: "src/api", weight: 1, samples: [{ from: "src/ui/App.tsx", to: "src/api/server.ts" }] }],
+    edgeCount: 1,
+    unresolvedCount: 0,
+  },
   stats: null,
   cpuMs: 1,
   createdAt: Date.now(),
@@ -227,13 +237,13 @@ describe("getOrGenerateSystemDiagram", () => {
         title: "Too small",
         summary: "One component.",
         components: [
-          { id: "ui", name: "UI", role: "Renders", kind: "ui", paths: ["src/ui"] },
+          { id: "ui", name: "UI", role: "Renders", kind: "ui", paths: ["src/ui/App.tsx"] },
         ],
         edges: [],
       },
     });
 
-    const outcome = await getOrGenerateSystemDiagram(options);
+    const outcome = await getOrGenerateSystemDiagram({ ...options, index: { ...options.index, graph: null } });
 
     expect(outcome.status).toBe("failed");
     expect(mocks.refundCounter).toHaveBeenCalled();

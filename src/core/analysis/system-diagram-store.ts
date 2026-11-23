@@ -12,11 +12,12 @@ import {
   type FileEdge,
 } from "./import-resolver";
 import {
-  SystemDiagramSchema,
+  ModelOutputSchema,
+  buildSystemDiagramSkeleton,
+  buildHybridSystemDiagram,
   buildSystemDiagramPromptContext,
-  validateSystemDiagram,
   type EnrichedSystemDiagram,
-  type SystemDiagramOutput,
+  type SystemModelOutput,
 } from "./system-diagram";
 
 /**
@@ -54,12 +55,18 @@ export function buildResolvedFileEdges(index: RepoIndex): FileEdge[] {
 /** Validates model output against the current tree and import graph. */
 export function enrichSystemDiagram(
   index: RepoIndex,
-  raw: SystemDiagramOutput
+  raw: SystemModelOutput
 ): EnrichedSystemDiagram {
-  return validateSystemDiagram(raw, {
+  const skeleton = buildSystemDiagramSkeleton(index);
+  return buildHybridSystemDiagram({
+    model: raw,
+    skeleton,
     treePaths: new Set(index.tree.map((entry) => entry.path)),
     resolvedEdges: buildResolvedFileEdges(index),
     lightMode: index.mode === "light",
+    extraEdges: raw.extraEdges,
+    howItWorks: raw.howItWorks,
+    entryPoints: raw.entryPoints,
   });
 }
 
@@ -67,7 +74,7 @@ export async function readSystemDiagramRaw(
   owner: string,
   repo: string,
   commitSha: string
-): Promise<SystemDiagramOutput | null> {
+): Promise<SystemModelOutput | null> {
   try {
     const [row] = await db
       .select({ payload: repoInsights.payload })
@@ -88,7 +95,7 @@ export async function readSystemDiagramRaw(
     if (typeof rawPayload !== "object" || rawPayload.version !== SYSTEM_DESIGN_PROMPT_VERSION) {
       return null;
     }
-    const parsed = SystemDiagramSchema.safeParse(row.payload);
+    const parsed = ModelOutputSchema.safeParse(row.payload);
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -112,7 +119,7 @@ async function persistOutput(
   owner: string,
   repo: string,
   commitSha: string,
-  output: SystemDiagramOutput
+  output: SystemModelOutput
 ): Promise<void> {
   try {
     const payloadWithVersion = {
@@ -156,7 +163,7 @@ export async function generateSystemDiagramUncached(
       model: env.GEMINI_MODEL,
       system: SYSTEM_DESIGN_PROMPT,
       user: buildSystemDiagramPromptContext(index),
-      schema: SystemDiagramSchema,
+      schema: ModelOutputSchema,
       apiKey,
       signal,
       temperature: 0.2,

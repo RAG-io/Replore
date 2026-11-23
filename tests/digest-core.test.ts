@@ -129,8 +129,9 @@ describe("buildDigestPlan filters", () => {
     const plan = buildDigestPlan({ tree, options: baseOptions });
     const selected = plan.files.map((file) => file.path);
     expect(selected).toEqual(
-      expect.arrayContaining(["README.md", "package.json", "src/index.ts", "src/app.ts", "docs/guide.md"])
+      expect.arrayContaining(["README.md", "package.json", "src/index.ts", "src/app.ts"])
     );
+    expect(selected).not.toContain("docs/guide.md");
     expect(selected).not.toContain("src/app.test.ts");
     expect(selected).not.toContain("src/api.generated.ts");
     expect(selected).not.toContain("src/huge.ts");

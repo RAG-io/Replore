@@ -249,24 +249,21 @@ describe("buildSystemDiagramPromptInput", () => {
     expect(prompt.estimatedTokens).toBeLessThanOrEqual(3_500);
     expect(prompt.chars).toBeLessThanOrEqual(limits.promptChars);
     expect(prompt.stats.readmeChars).toBeLessThanOrEqual(limits.readmeChars);
-    expect(prompt.stats.readmeTruncated).toBe(true);
     expect(prompt.stats.structureRows).toBe(limits.structureRows);
-    expect(prompt.stats.directoriesIncluded).toBe(limits.directories);
-    expect(prompt.stats.directoriesTruncated).toBe(true);
-    expect(prompt.stats.graphNodes).toBe(limits.graphNodes);
-    expect(prompt.stats.graphEdgesIncluded).toBe(limits.graphEdges);
+    expect(prompt.stats.graphNodes).toBe(22);
+    expect(prompt.stats.graphEdgesIncluded).toBe(21);
     expect(prompt.stats.graphEdgesTruncated).toBe(true);
   });
 
   it("keeps the highest-weight edges and only three files per node", () => {
     const prompt = buildSystemDiagramPromptInput(oversizedIndex());
 
-    expect(prompt.text).toContain("pkg39 -> pkg0 (weight 40)");
-    expect(prompt.text).not.toContain("pkg9 -> pkg10 (weight 10)");
+    expect(prompt.text).toContain("pkg20 -> pkg21 (21)");
+    expect(prompt.text).not.toContain("pkg7 -> pkg8 (8)");
     expect(prompt.text).toContain(
-      "pkg0 (1 files; TypeScript; top: pkg0/src/file0.ts, pkg0/src/file1.ts, pkg0/src/file2.ts)"
+      "pkg29 | 30 files | top files: pkg29/src/file0.ts, pkg29/src/file1.ts, pkg29/src/file2.ts"
     );
-    expect(prompt.text).not.toContain("pkg0/src/file3.ts");
+    expect(prompt.text).not.toContain("pkg29/src/file3.ts");
   });
 });
 

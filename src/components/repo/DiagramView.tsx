@@ -32,6 +32,8 @@ import {
 } from "@/core/analysis/layered-layout";
 import { repoPath } from "@/lib/repo-params";
 import { friendlyErrorMessage } from "@/lib/error-messages";
+import { DIAGRAM_SURFACES } from "@/lib/provenance";
+import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 
 // ─────────────────────────────────────────────────────
 // Types
@@ -82,6 +84,7 @@ type SystemComponentKind =
   | "library"
   | "cli"
   | "external"
+  | "tooling"
   | "other";
 
 type SystemEdgeKind =
@@ -116,6 +119,8 @@ interface SystemEdge {
 interface SystemDiagramPayload {
   title: string;
   summary: string;
+  howItWorks?: string;
+  entryPoints?: string[];
   components: SystemComponent[];
   edges: SystemEdge[];
   groups?: Array<{ name: string; componentIds: string[] }>;
@@ -294,9 +299,7 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-lg font-semibold tracking-[-0.025em] text-[var(--text)]">Diagram</h1>
-            <span className="rounded-[4px] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[var(--primary-hover)]">
-              {tab === "dependencies" ? "deterministic" : "AI-assisted"}
-            </span>
+            <ProvenanceBadge kind={DIAGRAM_SURFACES[tab]} compact />
           </div>
           <p className="mt-1 text-xs text-[var(--text-subtle)]">
             {tab === "dependencies"
@@ -1011,6 +1014,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"diagram" | "list">("diagram");
   const [copied, setCopied] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -1209,6 +1213,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
   const mermaid = payload?.mermaid ?? "";
 
   return (
+    <>
     <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <section className="panel flex min-h-[520px] flex-col overflow-hidden">
         <div className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
@@ -1274,7 +1279,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
           <LegendLine solid label={`${diagram.meta.verifiedEdges} verified`} />
           <LegendLine solid={false} label={`${diagram.meta.inferredEdges} inferred`} />
           <span className="font-mono">
-            {diagram.components.length} components · {diagram.edges.length} connections
+            {diagram.meta.verifiedEdges} of {diagram.edges.length} connections backed by imports
           </span>
           {diagram.meta.lightMode && (
             <span className="rounded-[4px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2 py-0.5 font-mono text-[9px] text-[var(--warning)]">
@@ -1339,12 +1344,30 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                       key={`${edge.from}->${edge.to}`}
                       d={edge.path}
                       fill="none"
-                      stroke={edge.support === "verified" ? "#6ea8fe" : "#8a8f98"}
+                      stroke={edge.support === "verified" ? "#ff6a3d" : "#87837a"}
                       strokeWidth={1.4}
                       strokeOpacity={isActive ? 0.85 : 0.18}
                       strokeDasharray={edge.support === "inferred" ? "5 4" : undefined}
                       markerEnd="url(#sys-arrow)"
+                      onMouseEnter={() => setHoveredEdge(`${edge.from}->${edge.to}`)}
+                      onMouseLeave={() => setHoveredEdge(null)}
                     />
+                  );
+                })}
+                {hoveredEdge && layout.edges.map((edge) => {
+                  if (`${edge.from}->${edge.to}` !== hoveredEdge || !edge.label) return null;
+                  return (
+                    <text
+                      key={`label-${edge.from}->${edge.to}`}
+                      x={edge.labelX}
+                      y={edge.labelY}
+                      fontSize={10}
+                      fill="#f3f0e8"
+                      textAnchor="middle"
+                      className="pointer-events-none"
+                    >
+                      {edge.label}
+                    </text>
                   );
                 })}
 
@@ -1387,6 +1410,17 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                       >
                         {node.kind.toUpperCase()}
                       </text>
+                      {component?.paths.slice(0, 2).map((path, index) => (
+                        <text
+                          key={path}
+                          x={node.x + 12}
+                          y={node.y + 62 + index * 12}
+                          fontSize={8}
+                          fill="#87837a"
+                        >
+                          {truncate(path, 30)}
+                        </text>
+                      ))}
                     </g>
                   );
                 })}
@@ -1445,6 +1479,27 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
         onClose={() => setSelectedId(null)}
       />
     </div>
+    {(diagram.howItWorks || (diagram.entryPoints ?? []).length > 0) && (
+      <section className="panel p-4">
+        <h2 className="section-title">How it works</h2>
+        {diagram.howItWorks && (
+          <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-muted)]">{diagram.howItWorks}</p>
+        )}
+        {(diagram.entryPoints ?? []).length > 0 && (
+          <div className="mt-3">
+            <p className="label">Entry points</p>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {(diagram.entryPoints ?? []).map((path) => (
+                <li key={path} className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-inset)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                  {path}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    )}
+    </>
   );
 }
 

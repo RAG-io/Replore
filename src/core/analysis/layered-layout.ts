@@ -5,7 +5,7 @@ import type {
 } from "./system-diagram";
 
 /**
- * Deterministic layered layout for the AI system design.
+ * Deterministic layered layout for the system design.
  *
  * Ranking uses a DFS over the component graph; edges that point back into the
  * active DFS stack are excluded from ranking but still drawn. Ranks are the
@@ -19,6 +19,7 @@ export const COMPONENT_KIND_ORDER = [
   "service",
   "data",
   "infra",
+  "tooling",
   "library",
   "cli",
   "external",
@@ -37,6 +38,7 @@ export interface LayeredLayoutOptions {
 export interface PositionedNode {
   id: string;
   name: string;
+  role: string;
   kind: string;
   x: number;
   y: number;
@@ -53,6 +55,8 @@ export interface PositionedEdge {
   label?: string;
   kind: string;
   path: string;
+  labelX: number;
+  labelY: number;
 }
 
 export interface GroupBox {
@@ -71,6 +75,24 @@ export interface LayeredLayout {
   groups: GroupBox[];
   ranks: string[][];
   backEdgeCount: number;
+}
+
+/** Surface-token colours; language colour never drives node fills. */
+export const KIND_FILL: Record<string, string> = {
+  ui: "#3178c6",
+  api: "#22a06b",
+  service: "#ff6a3d",
+  data: "#c08a2e",
+  infra: "#87837a",
+  tooling: "#6b675f",
+  library: "#7d5bb8",
+  cli: "#c25a9a",
+  external: "#b5543f",
+  other: "#5d6470",
+};
+
+export function kindFill(kind: string): string {
+  return (KIND_FILL[kind] ?? KIND_FILL.other) as string;
 }
 
 function compareText(a: string, b: string): number {
@@ -197,12 +219,35 @@ function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * Fits the content bounds plus padding. Callers get a tight viewBox so the
+ * whole design fills the available pane instead of a fixed 960x560 canvas.
+ */
+export function fitBounds(
+  nodes: Array<{ x: number; y: number; width: number; height: number }>,
+  padding = 40
+): { x: number; y: number; width: number; height: number } {
+  if (nodes.length === 0) {
+    return { x: 0, y: 0, width: padding * 2, height: padding * 2 };
+  }
+  const minX = Math.min(...nodes.map((node) => node.x));
+  const minY = Math.min(...nodes.map((node) => node.y));
+  const maxX = Math.max(...nodes.map((node) => node.x + node.width));
+  const maxY = Math.max(...nodes.map((node) => node.y + node.height));
+  return {
+    x: round(minX - padding),
+    y: round(minY - padding),
+    width: Math.ceil(maxX - minX + padding * 2),
+    height: Math.ceil(maxY - minY + padding * 2),
+  };
+}
+
 export function computeLayeredLayout(
   diagram: EnrichedSystemDiagram,
   options: LayeredLayoutOptions = {}
 ): LayeredLayout {
   const nodeWidth = options.nodeWidth ?? 200;
-  const nodeHeight = options.nodeHeight ?? 68;
+  const nodeHeight = options.nodeHeight ?? 76;
   const horizontalGap = options.horizontalGap ?? 96;
   const verticalGap = options.verticalGap ?? 26;
   const padding = options.padding ?? 40;
@@ -248,6 +293,7 @@ export function computeLayeredLayout(
         positioned.push({
           id: component.id,
           name: component.name,
+          role: component.role,
           kind: component.kind,
           x: padding + rankIndex * (nodeWidth + horizontalGap),
           y: padding + offset + order * (nodeHeight + verticalGap),
@@ -260,6 +306,7 @@ export function computeLayeredLayout(
         positioned.push({
           id: component.id,
           name: component.name,
+          role: component.role,
           kind: component.kind,
           x: padding + offset + order * (nodeWidth + horizontalGap),
           y: padding + rankIndex * (nodeHeight + verticalGap),
@@ -286,6 +333,8 @@ export function computeLayeredLayout(
       label: edge.label,
       kind: edge.kind,
       path: edgePath(from, to, direction, backEdges.has(edgeKey(edge.from, edge.to))),
+      labelX: round((from.x + from.width + to.x) / 2),
+      labelY: round((from.y + to.y + from.height) / 2 - 6),
     });
   }
   edges.sort(
@@ -314,12 +363,11 @@ export function computeLayeredLayout(
     });
   }
 
-  const maxX = Math.max(...positioned.map((node) => node.x + node.width));
-  const maxY = Math.max(...positioned.map((node) => node.y + node.height));
+  const bounds = fitBounds(positioned, padding);
 
   return {
-    width: Math.ceil(maxX + padding),
-    height: Math.ceil(maxY + padding),
+    width: bounds.width,
+    height: bounds.height,
     nodes: positioned,
     edges,
     groups,
@@ -341,18 +389,6 @@ function truncate(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 }
 
-export const KIND_FILL: Record<string, string> = {
-  ui: "#6d5efc",
-  api: "#22a06b",
-  service: "#0e8ea8",
-  data: "#c08a2e",
-  infra: "#8a8f98",
-  library: "#7d5bb8",
-  cli: "#c25a9a",
-  external: "#b5543f",
-  other: "#5d6470",
-};
-
 /** Standalone SVG for download; the on-screen view uses the same layout data. */
 export function buildLayeredSvg(
   diagram: EnrichedSystemDiagram,
@@ -360,22 +396,22 @@ export function buildLayeredSvg(
 ): string {
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">`,
-    `<rect width="100%" height="100%" fill="#0e1016"/>`,
+    `<rect width="100%" height="100%" fill="#0b0b0a"/>`,
     `<defs>`,
-    `<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#8a8f98"/></marker>`,
+    `<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#87837a"/></marker>`,
     `</defs>`,
   ];
 
   for (const group of layout.groups) {
     parts.push(
-      `<g><rect x="${group.x}" y="${group.y}" width="${group.width}" height="${group.height}" rx="10" fill="none" stroke="#2a2f3a" stroke-dasharray="4 4"/><text x="${group.x + 10}" y="${group.y + 18}" fill="#8a8f98" font-size="11">${escapeXml(group.name)}</text></g>`
+      `<g><rect x="${group.x}" y="${group.y}" width="${group.width}" height="${group.height}" rx="10" fill="none" stroke="#2a2a26" stroke-dasharray="4 4"/><text x="${group.x + 10}" y="${group.y + 18}" fill="#87837a" font-size="11">${escapeXml(group.name)}</text></g>`
     );
   }
 
   for (const edge of layout.edges) {
     const dashed = edge.support === "inferred" ? ` stroke-dasharray="5 4"` : "";
     parts.push(
-      `<path d="${edge.path}" fill="none" stroke="#8a8f98" stroke-width="1.4"${dashed} marker-end="url(#arrow)"/>`
+      `<path d="${edge.path}" fill="none" stroke="#ff6a3d" stroke-opacity="${edge.support === "verified" ? 0.75 : 0.45}" stroke-width="1.4"${dashed} marker-end="url(#arrow)"/>`
     );
   }
 
@@ -385,17 +421,15 @@ export function buildLayeredSvg(
     const from = nodeById.get(edge.from);
     const to = nodeById.get(edge.to);
     if (!from || !to) continue;
-    const x = (from.x + from.width + to.x) / 2;
-    const y = (from.y + to.y + from.height) / 2 - 6;
     parts.push(
-      `<text x="${round(x)}" y="${round(y)}" fill="#8a8f98" font-size="10" text-anchor="middle">${escapeXml(truncate(edge.label, 32))}</text>`
+      `<text x="${edge.labelX}" y="${edge.labelY}" fill="#aaa69b" font-size="10" text-anchor="middle">${escapeXml(truncate(edge.label, 32))}</text>`
     );
   }
 
   for (const node of layout.nodes) {
-    const fill = KIND_FILL[node.kind] ?? KIND_FILL.other;
+    const fill = kindFill(node.kind);
     parts.push(
-      `<g><rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="9" fill="#151922" stroke="${fill}" stroke-width="1.5"/><text x="${node.x + 12}" y="${node.y + 26}" fill="#e7e9ee" font-size="13" font-weight="600">${escapeXml(truncate(node.name, 24))}</text><text x="${node.x + 12}" y="${node.y + 46}" fill="${fill}" font-size="10" letter-spacing="0.08em">${escapeXml(node.kind.toUpperCase())}</text></g>`
+      `<g><rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="9" fill="#161613" stroke="${fill}" stroke-opacity="0.55" stroke-width="1.4"/><text x="${node.x + 12}" y="${node.y + 24}" fill="#f3f0e8" font-size="13" font-weight="600">${escapeXml(truncate(node.name, 24))}</text><text x="${node.x + 12}" y="${node.y + 41}" fill="#aaa69b" font-size="10">${escapeXml(truncate(node.kind.toUpperCase(), 14))}</text><text x="${node.x + 12}" y="${node.y + 58}" fill="#87837a" font-size="9">${escapeXml(truncate(node.role, 34))}</text></g>`
     );
   }
 

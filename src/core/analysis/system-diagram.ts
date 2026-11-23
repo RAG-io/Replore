@@ -1,10 +1,6 @@
 import { z } from "zod";
 import type { RepoIndex } from "../indexer/index-repo";
-import {
-  buildResolverContext,
-  resolveAllImports,
-  type FileEdge,
-} from "./import-resolver";
+import { type FileEdge } from "./import-resolver";
 import type { PersistedGraph } from "./graph-builder";
 
 /**
@@ -18,6 +14,7 @@ const COMPONENT_KINDS = [
   "service",
   "data",
   "infra",
+  "tooling",
   "library",
   "cli",
   "external",
@@ -48,6 +45,15 @@ const COMPONENT_KIND_ALIASES: Record<string, (typeof COMPONENT_KINDS)[number]> =
   queue: "infra",
   infrastructure: "infra",
   config: "infra",
+  tooling: "tooling",
+  tool: "tooling",
+  tests: "tooling",
+  test: "tooling",
+  benchmark: "tooling",
+  benchmarks: "tooling",
+  bench: "tooling",
+  docs: "tooling",
+  documentation: "tooling",
   package: "library",
   module: "library",
   script: "cli",
@@ -219,9 +225,7 @@ export function coerceDiagram(raw: unknown): unknown {
   return d;
 }
 
-export const SystemDiagramSchema = z.preprocess(
-  coerceDiagram,
-  z.object({
+export const SystemDiagramObjectSchema = z.object({
     version: z.number().optional(),
     title: z.string().max(120),
     summary: z.string().max(400).default(""),
@@ -234,6 +238,7 @@ export const SystemDiagramSchema = z.preprocess(
             name: z.string().min(1).max(80),
             role: z.string().max(120),
             kind: ComponentKindSchema,
+            group: z.string().max(60).optional(),
             paths: z.array(z.string().max(300)).max(20),
             tech: z.array(z.string().max(40)).max(8).optional(),
           })
@@ -263,9 +268,33 @@ export const SystemDiagramSchema = z.preprocess(
       .max(8)
       .optional(),
   })
+
+export const ModelOutputSchema = z.preprocess(
+  coerceDiagram,
+  SystemDiagramObjectSchema.extend({
+  howItWorks: z.string().max(600).optional(),
+  entryPoints: z.array(z.string().max(300)).max(8).optional(),
+  extraEdges: z
+    .array(
+      z.preprocess(
+        (raw) => coerceEdge(raw),
+        z.object({
+          from: z.string().min(1).max(60),
+          to: z.string().min(1).max(60),
+          label: z.string().max(40).optional(),
+          kind: EdgeKindSchema,
+        })
+      )
+    )
+    .max(8)
+    .optional(),
+  })
 );
 
+export const SystemDiagramSchema = z.preprocess(coerceDiagram, SystemDiagramObjectSchema);
+
 export type SystemDiagramOutput = z.infer<typeof SystemDiagramSchema>;
+export type SystemModelOutput = z.infer<typeof ModelOutputSchema>;
 export type SystemComponent = SystemDiagramOutput["components"][number];
 export type SystemEdge = SystemDiagramOutput["edges"][number];
 export type SystemDiagramEdgeKind = z.infer<typeof EdgeKindSchema>;
@@ -281,6 +310,7 @@ export interface EnrichedSystemEdge extends SystemEdge {
 
 export interface EnrichedSystemComponent extends SystemComponent {
   paths: string[];
+  group?: string;
 }
 
 export interface DroppedItemDetails {
@@ -483,7 +513,7 @@ export function validateSystemDiagram(
       id: mergedId,
       name: "Tooling and tests",
       role: "Development tooling, tests, benchmarks and documentation",
-      kind: "other",
+      kind: "tooling",
       paths: mergedPaths.slice(0, 20),
     };
     for (const c of toolingComps) {
@@ -502,7 +532,8 @@ export function validateSystemDiagram(
     components.length = 0;
     components.push(...nonTooling);
   } else if (toolingComps.length === 1 && toolingComps[0]) {
-    toolingComps[0].kind = "other";
+    toolingComps[0].kind = "tooling";
+    toolingComps[0].name = "Tooling and tests";
   }
 
   const componentsById = new Map(components.map((component) => [component.id, component]));
@@ -620,6 +651,16 @@ export const SYSTEM_DIAGRAM_PROMPT_LIMITS = {
   promptChars: 14_000,
 } as const;
 
+/** Caps for the deterministic skeleton handed to the model. */
+export const SYSTEM_DIAGRAM_SKELETON_LIMITS = {
+  components: 22,
+  edges: 60,
+  entryPoints: 8,
+  topFiles: 3,
+  topSymbols: 4,
+  readmeChars: 2_400,
+} as const;
+
 /** Rough token estimate used by the input measurement script (characters / 4). */
 export function estimatePromptTokens(text: string): number {
   return Math.ceil(text.length / 4);
@@ -636,6 +677,8 @@ export interface SystemDiagramPromptStats {
   graphEdgesIncluded: number;
   graphEdgesTotal: number;
   graphEdgesTruncated: boolean;
+  skeletonComponents: number;
+  skeletonEdges: number;
 }
 
 export interface SystemDiagramPromptInput {
@@ -643,144 +686,107 @@ export interface SystemDiagramPromptInput {
   chars: number;
   estimatedTokens: number;
   stats: SystemDiagramPromptStats;
+  skeleton: SystemDiagramSkeleton;
 }
 
-function directoryPaths(tree: RepoIndex["tree"]): string[] {
-  const paths = new Set<string>();
-  for (const entry of tree ?? []) {
-    const parts = entry.path.split("/");
-    if (parts.length < 2) continue;
-    const top = parts[0]!.toLowerCase();
-    if (TOOLING_DIR_NAMES.has(top)) continue;
-    paths.add(parts[0]!);
-    if (parts.length >= 3) {
-      const second = parts[1]!.toLowerCase();
-      if (!TOOLING_DIR_NAMES.has(second)) {
-        paths.add(`${parts[0]}/${parts[1]}`);
-      }
+export interface SystemDiagramSkeletonComponent {
+  id: string;
+  paths: string[];
+  topFiles: string[];
+  topSymbols: string[];
+  fileCount: number;
+}
+
+export interface SystemDiagramSkeletonEdge {
+  from: string;
+  to: string;
+  weight: number;
+}
+
+export interface SystemDiagramSkeleton {
+  components: SystemDiagramSkeletonComponent[];
+  edges: SystemDiagramSkeletonEdge[];
+  entryPoints: string[];
+  readmeChars: number;
+}
+
+function skeletonTopSymbols(index: RepoIndex, path: string, limit = 4): string[] {
+  const symbols = (index.parsedFiles ?? []).find((file) => file.path === path)?.symbols ?? [];
+  return symbols
+    .filter((symbol) => symbol.exported !== false)
+    .slice(0, limit)
+    .map((symbol) => `${symbol.kind} ${symbol.name}`);
+}
+
+/**
+ * Deterministic component skeleton: one entry per persisted graph node plus one
+ * for test/bench/docs directories that the graph folded away. The skeleton is
+ * the only set of component ids the model may name.
+ */
+export function buildSystemDiagramSkeleton(index: RepoIndex): SystemDiagramSkeleton {
+  const persisted = index.graph as PersistedGraph | null;
+  const treePaths = new Set((index.tree ?? []).map((entry) => entry.path));
+  const parsedPaths = new Set((index.parsedFiles ?? []).map((file) => file.path));
+
+  const components: SystemDiagramSkeletonComponent[] = (persisted?.nodes ?? [])
+    .filter((node) => node.id !== "(other)")
+    .map((node) => {
+      const paths = (node.topFiles ?? []).slice(0, 3);
+      return {
+        id: node.id,
+        paths: paths.length > 0 ? paths : [node.id],
+        topFiles: paths.slice(0, 3).map((path) => path.slice(0, 120)),
+        topSymbols: paths.slice(0, 2).flatMap((path) => skeletonTopSymbols(index, path, 3)),
+        fileCount: node.fileCount,
+      };
+    })
+    .sort((a, b) => b.fileCount - a.fileCount || a.id.localeCompare(b.id))
+    .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.components);
+
+  const keptIds = new Set(components.map((component) => component.id));
+  const edges = [...(persisted?.edges ?? [])]
+    .filter((edge) => keptIds.has(edge.from) && keptIds.has(edge.to))
+    .sort((a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
+    .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.edges)
+    .map((edge) => ({ from: edge.from, to: edge.to, weight: edge.weight }));
+
+  // The tooling component groups source directories the graph never nodes.
+  const toolingPaths = new Set<string>();
+  for (const path of treePaths) {
+    if (!parsedPaths.has(path)) continue;
+    const segments = path.split("/");
+    if (segments.some((segment) => TOOLING_DIR_NAMES.has(segment.toLowerCase()))) {
+      toolingPaths.add(path);
     }
   }
-  return [...paths].sort((a, b) => {
-    const depth = a.split("/").length - b.split("/").length;
-    return depth || a.localeCompare(b);
-  });
-}
-
-interface DominantPackageInfo {
-  name: string;
-  dir: string;
-  percentage: number;
-  internalDirectories: string[];
-  nodes: Array<{ id: string; fileCount: number; dominantLanguage: string; topFiles: string[] }>;
-  edges: Array<{ from: string; to: string; weight: number }>;
-}
-
-function findDominantWorkspacePackage(index: RepoIndex): DominantPackageInfo | null {
-  const workspacePkgs = Object.entries(index.workspacePackages ?? {});
-  if (workspacePkgs.length === 0) return null;
-
-  const parsedFiles = index.parsedFiles ?? [];
-  if (parsedFiles.length < 5) return null;
-
-  for (const [name, rawDir] of workspacePkgs) {
-    const pkgDir = rawDir.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "");
-    const pkgFiles = parsedFiles.filter((f) => underPath(f.path, pkgDir));
-    const ratio = pkgFiles.length / parsedFiles.length;
-    if (ratio > 0.6) {
-      const dirMap = new Map<string, { files: string[]; langCounts: Record<string, number> }>();
-
-      for (const file of pkgFiles) {
-        const rel = file.path.startsWith(`${pkgDir}/`)
-          ? file.path.slice(pkgDir.length + 1)
-          : file.path;
-        const segs = rel.split("/");
-        if (segs.length < 2) continue;
-        let subDirSegs: string[];
-        if (segs.length >= 4 && !segs[2]!.includes(".")) {
-          subDirSegs = [segs[0]!, segs[1]!, segs[2]!];
-        } else if (segs.length >= 3 && !segs[1]!.includes(".")) {
-          subDirSegs = [segs[0]!, segs[1]!];
-        } else {
-          subDirSegs = [segs[0]!];
-        }
-
-        if (subDirSegs.some((s) => TOOLING_DIR_NAMES.has(s.toLowerCase()))) continue;
-
-        const subDirPath = `${pkgDir}/${subDirSegs.join("/")}`;
-        let entry = dirMap.get(subDirPath);
-        if (!entry) {
-          entry = { files: [], langCounts: {} };
-          dirMap.set(subDirPath, entry);
-        }
-        entry.files.push(file.path);
-        const lang = file.language || "unknown";
-        entry.langCounts[lang] = (entry.langCounts[lang] ?? 0) + 1;
-      }
-
-      if (dirMap.size >= 2) {
-        const nodes = Array.from(dirMap.entries())
-          .map(([dir, info]) => {
-            const dominantLang =
-              Object.entries(info.langCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unknown";
-            return {
-              id: dir,
-              fileCount: info.files.length,
-              dominantLanguage: dominantLang,
-              topFiles: info.files.slice(0, 3),
-            };
-          })
-          .sort((a, b) => b.fileCount - a.fileCount);
-
-        const fileToDir = new Map<string, string>();
-        for (const [dir, info] of dirMap.entries()) {
-          for (const f of info.files) {
-            fileToDir.set(f, dir);
-          }
-        }
-
-        const edgeWeights = new Map<string, number>();
-        const pathSet = new Set(index.tree.map((e) => e.path));
-        const resolver = buildResolverContext(pathSet, index.workspacePackages ?? {}, index.metaFiles ?? {});
-        const resolved = resolveAllImports(
-          pkgFiles.map((f) => ({ path: f.path, language: f.language, imports: f.imports ?? [] })),
-          resolver
-        );
-
-        for (const edge of resolved.edges) {
-          const fromDir = fileToDir.get(edge.fromPath);
-          const toDir = fileToDir.get(edge.toPath);
-          if (fromDir && toDir && fromDir !== toDir) {
-            const key = `${fromDir}->${toDir}`;
-            edgeWeights.set(key, (edgeWeights.get(key) ?? 0) + 1);
-          }
-        }
-
-        const edges = Array.from(edgeWeights.entries())
-          .map(([key, weight]) => {
-            const [from, to] = key.split("->");
-            return { from: from!, to: to!, weight };
-          })
-          .sort((a, b) => b.weight - a.weight);
-
-        const internalDirectories = Array.from(dirMap.keys()).sort((a, b) => {
-          const depth = a.split("/").length - b.split("/").length;
-          return depth || a.localeCompare(b);
-        });
-
-        return {
-          name,
-          dir: pkgDir,
-          percentage: Math.round(ratio * 100),
-          internalDirectories,
-          nodes,
-          edges,
-        };
-      }
-    }
+  if (toolingPaths.size > 0) {
+    const files = [...toolingPaths]
+      .sort((a, b) => a.length - b.length || a.localeCompare(b))
+      .slice(0, 3);
+    const fileSet = new Set(toolingPaths);
+    components.push({
+      id: "tooling",
+      paths: files,
+      topFiles: files,
+      topSymbols: files.slice(0, 1).flatMap((path) => skeletonTopSymbols(index, path, 3)),
+      fileCount: fileSet.size,
+    });
   }
 
-  return null;
+  const entryPointsRaw = index.entryPoints as
+    | { startReading?: Array<{ path: string }>; detected?: Array<{ path: string }> }
+    | Array<{ path: string }>
+    | null;
+  const entryPoints = (Array.isArray(entryPointsRaw)
+    ? entryPointsRaw.map((item) => item.path)
+    : (entryPointsRaw?.startReading ?? entryPointsRaw?.detected ?? []).map((item) => item.path)
+  )
+    .filter((path) => treePaths.has(path))
+    .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.entryPoints);
+
+  return { components, edges, entryPoints, readmeChars: 0 };
 }
+
 
 /**
  * Builds the bounded prompt input. Sections are capped so the whole input fits
@@ -788,17 +794,17 @@ function findDominantWorkspacePackage(index: RepoIndex): DominantPackageInfo | n
  */
 export function buildSystemDiagramPromptInput(index: RepoIndex): SystemDiagramPromptInput {
   const limits = SYSTEM_DIAGRAM_PROMPT_LIMITS;
+  const skeleton = buildSystemDiagramSkeleton(index);
+
   const readmeEntry = Object.entries(index.metaFiles ?? {})
-    .filter(([path]) => /^readme(\..+)?$/i.test(path.split("/").pop() ?? ""))
+    .filter(([path]) => /^readme(\\.[^.]+)?$/i.test(path.split("/").pop() ?? ""))
     .sort(([a], [b]) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0];
   const fullReadme = readmeEntry?.[1] ?? "";
-  const stack = Array.isArray(index.stack)
-    ? (index.stack as Array<{ label?: string }>).map((chip) => chip.label).filter(Boolean)
-    : [];
   const languages = Object.entries(index.languages ?? {})
     .slice(0, 8)
     .map(([name, bytes]) => `${name} (${bytes} bytes)`)
     .join(", ");
+
   const structureRows = (index.structure ?? [])
     .filter((row) => {
       const top = row.directory.split("/")[0]?.toLowerCase();
@@ -808,118 +814,48 @@ export function buildSystemDiagramPromptInput(index: RepoIndex): SystemDiagramPr
   const structure = structureRows
     .map((item) => `${item.directory} (${item.fileCount} files)`)
     .join(", ");
-  const entryPointsRaw = index.entryPoints as
-    | { startReading?: Array<{ path: string; reason?: string }> }
-    | null;
-  const entryPoints = (entryPointsRaw?.startReading ?? [])
-    .slice(0, 8)
-    .map((item) => `${item.path}${item.reason ? ` (${item.reason})` : ""}`)
-    .join(", ");
 
-  const dominantPkg = findDominantWorkspacePackage(index);
+  const componentLines = skeleton.components
+    .map((component) => {
+      const files = component.topFiles.join(", ") || "none";
+      const symbols = component.topSymbols.join(", ") || "none";
+      return `${component.id} | ${component.fileCount} files | top files: ${files} | top symbols: ${symbols}`;
+    })
+    .join("\n");
 
-  let directoryList: string;
-  let allDirectoriesCount: number;
-  let allDirectoriesTotal: number;
-  let graphNodesText: string;
-  let graphNodesCount: number;
-  let graphEdgesText: string;
-  let graphEdgesIncluded: number;
-  let graphEdgesTotal: number;
-  let dominantNote = "";
+  const edgeLines = skeleton.edges
+    .map((edge) => `${edge.from} -> ${edge.to} (${edge.weight})`)
+    .join("\n");
 
-  if (dominantPkg) {
-    const dirList = dominantPkg.internalDirectories.slice(0, limits.directories);
-    directoryList = dirList.join(", ");
-    allDirectoriesCount = dirList.length;
-    allDirectoriesTotal = dominantPkg.internalDirectories.length;
-
-    const nodesSlice = dominantPkg.nodes.slice(0, limits.graphNodes);
-    graphNodesText = nodesSlice
-      .map((node) => {
-        const files = node.topFiles.slice(0, limits.nodeFiles).join(", ");
-        return `${node.id} (${node.fileCount} files; ${node.dominantLanguage}; top: ${files || "none"})`;
-      })
-      .join("\n");
-    graphNodesCount = nodesSlice.length;
-
-    const edgesSlice = dominantPkg.edges.slice(0, limits.graphEdges);
-    graphEdgesText = edgesSlice
-      .map((edge) => `${edge.from} -> ${edge.to} (weight ${edge.weight})`)
-      .join("\n");
-    graphEdgesIncluded = edgesSlice.length;
-    graphEdgesTotal = dominantPkg.edges.length;
-
-    dominantNote = `Architecture note: Dominant package "${dominantPkg.name}" (${dominantPkg.dir}) holds ${dominantPkg.percentage}% of source files. Focus components on its internal architecture (e.g. ${dominantPkg.nodes.slice(0, 5).map((n) => n.id.split("/").pop()).join(", ")}) rather than top-level repo wrappers.\n`;
-  } else {
-    const allDirectories = directoryPaths(index.tree);
-    directoryList = allDirectories.slice(0, limits.directories).join(", ");
-    allDirectoriesCount = Math.min(allDirectories.length, limits.directories);
-    allDirectoriesTotal = allDirectories.length;
-
-    const persisted = index.graph as PersistedGraph | null;
-    const allNodes = (persisted?.nodes ?? []).filter((node) => {
-      const first = node.id.split("/")[0]?.toLowerCase();
-      return first ? !TOOLING_DIR_NAMES.has(first) : true;
-    });
-    graphNodesText = allNodes
-      .slice(0, limits.graphNodes)
-      .map((node) => {
-        const files = (node.topFiles ?? [])
-          .slice(0, limits.nodeFiles)
-          .map((path) => path.slice(0, 100))
-          .join(", ");
-        const language = node.dominantLanguage ?? "unknown";
-        return `${node.id} (${node.fileCount} files; ${language}; top: ${files || "none"})`;
-      })
-      .join("\n");
-    graphNodesCount = Math.min(allNodes.length, limits.graphNodes);
-
-    const allEdges = [...(persisted?.edges ?? [])]
-      .filter((e) => {
-        const fromTop = e.from.split("/")[0]?.toLowerCase();
-        const toTop = e.to.split("/")[0]?.toLowerCase();
-        return (
-          (!fromTop || !TOOLING_DIR_NAMES.has(fromTop)) &&
-          (!toTop || !TOOLING_DIR_NAMES.has(toTop))
-        );
-      })
-      .sort(
-        (a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to)
-      );
-    graphEdgesText = allEdges
-      .slice(0, limits.graphEdges)
-      .map((edge) => `${edge.from} -> ${edge.to} (weight ${edge.weight})`)
-      .join("\n");
-    graphEdgesIncluded = Math.min(allEdges.length, limits.graphEdges);
-    graphEdgesTotal = allEdges.length;
-  }
-
-  let readmeSnippet = fullReadme.slice(0, limits.readmeChars);
   const buildText = (readme: string): string =>
     `Repository: ${index.owner}/${index.repo}
 Mode: ${index.mode}
 Languages: ${languages || "unknown"}
-Stack: ${stack.join(", ") || "unknown"}
-Structure (top ${limits.structureRows} rows): ${structure || "unknown"}
-Entry points: ${entryPoints || "unknown"}
-Directories (depth <= 2, up to ${limits.directories}): ${directoryList || "unknown"}
-${dominantNote}
-Directory graph nodes (id, files, language, top ${limits.nodeFiles} files; up to ${limits.graphNodes}):
-${graphNodesText || "none"}
+Top-level structure: ${structure || "unknown"}
+Entry points: ${skeleton.entryPoints.join(", ") || "unknown"}
 
-Directory graph edges (top ${limits.graphEdges} by weight):
-${graphEdgesText || "none"}
+COMPONENTS (id | source files | top files | top exported symbols) — the only ids you may use:
+${componentLines || "none"}
 
-README (first ${limits.readmeChars} chars):
+IMPORT-BACKED CONNECTIONS (from -> to (weight)) — verified by the index:
+${edgeLines || "none"}
+
+README excerpt:
 ${readme || "none"}
 
-Return a JSON system design with at most 14 components and 25 edges.
-Every non-external component needs at least one path that exists in the tree.
-Keep the JSON response under 3,500 output tokens.`;
+Reply with a single JSON object and nothing else. Use ONLY the component ids above.
+Rules:
+- Emit one entry per component id in "components", with keys id, name (<= 28 chars), role (<= 120 chars), kind, group (one of 3-5 layer names).
+- kind must be one of: ui, api, service, data, infra, tooling, library, cli, external, other.
+- groups: give each component a group from a small set of 3-5 layer names (e.g. "Public API", "Core", "Support"). Use "Tooling and tests" for the tooling component.
+- edges: label each listed connection with a short verb phrase (<= 40 chars) in "label".
+- extraEdges: OPTIONAL. Only add edges between EXISTING ids where the code structure implies a dependency that imports do not prove (max 8). Same keys as edges. They are stored as inferred/dashed.
+- howItWorks: one paragraph, <= 600 chars, describing the architecture from the components above.
+- Never invent component ids. Never claim an extra edge is verified.`;
 
+  let readmeSnippet = fullReadme.slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.readmeChars);
   let text = buildText(readmeSnippet);
-  let readmeTruncated = fullReadme.length > limits.readmeChars;
+  let readmeTruncated = fullReadme.length > SYSTEM_DIAGRAM_SKELETON_LIMITS.readmeChars;
 
   if (text.length > limits.promptChars) {
     const excess = text.length - limits.promptChars;
@@ -936,13 +872,16 @@ Keep the JSON response under 3,500 output tokens.`;
     readmeChars: readmeSnippet.length,
     readmeTruncated,
     structureRows: structureRows.length,
-    directoriesIncluded: allDirectoriesCount,
-    directoriesTotal: allDirectoriesTotal,
-    directoriesTruncated: allDirectoriesTotal > limits.directories,
-    graphNodes: graphNodesCount,
-    graphEdgesIncluded,
-    graphEdgesTotal,
-    graphEdgesTruncated: graphEdgesTotal > limits.graphEdges,
+    directoriesIncluded: Math.min((index.structure ?? []).length, limits.structureRows),
+    directoriesTotal: (index.structure ?? []).length,
+    directoriesTruncated: (index.structure ?? []).length > limits.structureRows,
+    graphNodes: skeleton.components.length,
+    graphEdgesIncluded: skeleton.edges.length,
+    graphEdgesTotal: (index.graph as PersistedGraph | null)?.edges.length ?? 0,
+    graphEdgesTruncated:
+      ((index.graph as PersistedGraph | null)?.edges.length ?? 0) > skeleton.edges.length,
+    skeletonComponents: skeleton.components.length,
+    skeletonEdges: skeleton.edges.length,
   };
 
   return {
@@ -950,10 +889,140 @@ Keep the JSON response under 3,500 output tokens.`;
     chars: text.length,
     estimatedTokens: estimatePromptTokens(text),
     stats,
+    skeleton,
   };
 }
 
 /** Text prompt input assembled from persisted index facts. */
 export function buildSystemDiagramPromptContext(index: RepoIndex): string {
   return buildSystemDiagramPromptInput(index).text;
+}
+
+export interface HybridSystemDiagram {
+  title: string;
+  summary: string;
+  howItWorks?: string;
+  entryPoints: string[];
+  components: EnrichedSystemComponent[];
+  edges: EnrichedSystemEdge[];
+  groups?: Array<{ name: string; componentIds: string[] }>;
+  meta: {
+    lightMode: boolean;
+    verifiedEdges: number;
+    inferredEdges: number;
+    droppedPaths: number;
+    droppedComponents: number;
+    droppedEdges: number;
+  };
+}
+
+export interface BuildHybridSystemDiagramOptions {
+  model: SystemDiagramOutput | null;
+  skeleton: SystemDiagramSkeleton;
+  treePaths: Set<string>;
+  resolvedEdges: FileEdge[];
+  lightMode: boolean;
+  extraEdges?: SystemDiagramOutput["edges"];
+  howItWorks?: string;
+  entryPoints?: string[];
+}
+
+/**
+ * Builds the shipped diagram: a deterministic component/edge skeleton from the
+ * persisted graph, enriched with the model's names, roles, kinds, groups and
+ * optional inferred edges. Model output can never add or drop a component and
+ * can never downgrade a verified edge.
+ */
+export function buildHybridSystemDiagram(
+  options: BuildHybridSystemDiagramOptions
+): HybridSystemDiagram {
+  const { model, skeleton, treePaths, resolvedEdges, lightMode } = options;
+  const modelById = new Map((model?.components ?? []).map((component) => [component.id, component]));
+
+  const components: EnrichedSystemComponent[] = skeleton.components
+    .map((component) => {
+      const enriched = modelById.get(component.id);
+      const paths = component.paths.filter((path) => pathExistsInTree(path, treePaths));
+      return {
+        id: component.id,
+        name: enriched?.name?.slice(0, 80) ?? component.id,
+        role: enriched?.role?.slice(0, 120) ?? "",
+        kind: enriched?.kind ?? (component.id === "tooling" ? "tooling" : "library"),
+        group: enriched?.group?.slice(0, 60) || undefined,
+        paths,
+        tech: enriched?.tech?.slice(0, 8),
+      };
+    })
+    .filter((component) => component.paths.length > 0 || component.kind === "external");
+
+  const componentIds = new Set(components.map((component) => component.id));
+  const edges: EnrichedSystemEdge[] = [];
+  const seenPairs = new Set<string>();
+
+  const pushEdge = (
+    edge: { from: string; to: string; label?: string; kind: string },
+    forceInferred: boolean
+  ): void => {
+    if (!componentIds.has(edge.from) || !componentIds.has(edge.to) || edge.from === edge.to) return;
+    const key = `${edge.from}->${edge.to}`;
+    if (seenPairs.has(key)) return;
+    seenPairs.add(key);
+    edges.push({
+      from: edge.from,
+      to: edge.to,
+      label: edge.label?.slice(0, 40),
+      kind: edge.kind as SystemEdge["kind"],
+      support: "inferred",
+      evidenceCount: 0,
+      samples: [],
+      ...(forceInferred ? { note: "model-proposed connection" } : {}),
+    });
+  };
+
+  for (const edge of skeleton.edges.slice(0, 24)) {
+    pushEdge({ ...edge, kind: "imports" }, false);
+  }
+  for (const edge of model?.edges ?? []) {
+    pushEdge(edge, false);
+  }
+  for (const edge of options.extraEdges ?? []) {
+    pushEdge(edge, true);
+  }
+
+  const componentsById = new Map(components.map((component) => [component.id, component]));
+  for (const edge of edges) {
+    const support = edgeSupport(edge, componentsById, resolvedEdges);
+    const verified = !lightMode && support.evidenceCount > 0;
+    edge.support = verified ? "verified" : "inferred";
+    edge.evidenceCount = verified ? support.evidenceCount : 0;
+    edge.samples = verified ? support.samples : [];
+    if (!verified) edge.note = edge.note ?? support.note ?? "no source import confirmed";
+  }
+
+  const groups = (model?.groups ?? [])
+    .map((group) => ({
+      name: group.name.slice(0, 60),
+      componentIds: group.componentIds.filter((id) => componentIds.has(id)),
+    }))
+    .filter((group) => group.componentIds.length > 0);
+
+  const verifiedEdges = edges.filter((edge) => edge.support === "verified").length;
+
+  return {
+    title: model?.title.slice(0, 120) || "System architecture",
+    summary: model?.summary.slice(0, 600) || "Component graph with import-backed connections.",
+    howItWorks: options.howItWorks?.slice(0, 600) || undefined,
+    entryPoints: (options.entryPoints ?? skeleton.entryPoints).slice(0, 8),
+    components,
+    edges,
+    groups: groups.length > 0 ? groups : undefined,
+    meta: {
+      lightMode,
+      verifiedEdges,
+      inferredEdges: edges.length - verifiedEdges,
+      droppedPaths: 0,
+      droppedComponents: Math.max(0, skeleton.components.length - components.length),
+      droppedEdges: 0,
+    },
+  };
 }

@@ -433,9 +433,16 @@ async function main(): Promise<void> {
     const { readSystemDiagram } = await import(
       "../../src/core/analysis/system-diagram-store"
     );
+    const { buildSystemDiagramSkeleton } = await import("../../src/core/analysis/system-diagram");
+    const skeleton = buildSystemDiagramSkeleton(index);
+    const deterministicPairs = new Set(skeleton.edges.map((edge) => `${edge.from}->${edge.to}`));
     const cachedDiagram = await readSystemDiagram(owner, repo, commitSha, index);
     if (!options.system && cachedDiagram) {
       const verifiedEdges = cachedDiagram.edges.filter((e) => e.support === "verified").slice(0, 10);
+      const solidCovered = cachedDiagram.edges.filter((edge) => edge.support === "verified").filter((edge) => deterministicPairs.has(`${edge.from}->${edge.to}`)).length;
+      const solidTotal = cachedDiagram.edges.filter((edge) => edge.support === "verified").length;
+      const coverage = solidTotal > 0 ? ((solidCovered / solidTotal) * 100).toFixed(1) : "100.0";
+      console.log(`    Solid-edge coverage: ${coverage}% (${solidCovered}/${solidTotal})`);
       const samples: EdgeSampleVerification[] = verifiedEdges.map((edge) => {
         const fromComp = cachedDiagram.components.find((c) => c.id === edge.from);
         const toComp = cachedDiagram.components.find((c) => c.id === edge.to);
@@ -538,6 +545,10 @@ async function main(): Promise<void> {
           });
 
           await verifySampledEdges(owner, repo, commitSha, index, samples, "system-design");
+          const solidCovered = diagram.edges.filter((edge) => edge.support === "verified").filter((edge) => deterministicPairs.has(`${edge.from}->${edge.to}`)).length;
+          const solidTotal = diagram.edges.filter((edge) => edge.support === "verified").length;
+          const coverage = solidTotal > 0 ? ((solidCovered / solidTotal) * 100).toFixed(1) : "100.0";
+          console.log(`    Solid-edge coverage: ${coverage}% (${solidCovered}/${solidTotal})`);
           const inferredShare = ((diagram.meta.inferredEdges / diagram.edges.length) * 100).toFixed(1);
           console.log(`    Inferred share: ${inferredShare}% (${diagram.meta.inferredEdges}/${diagram.edges.length})`);
         }

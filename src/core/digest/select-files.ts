@@ -286,6 +286,76 @@ function requiredRank(path: string): number {
  * Computes the exact selection plan without touching the network.
  * Tokens are approximate: ceil(characters / 4).
  */
+
+
+const DIGEST_HARD_EXCLUDED_SEGMENTS = new Set([
+  "locales",
+  "locale",
+  "i18n",
+  "translations",
+  "v1",
+  "v2",
+  "v3",
+  "legacy",
+  "old",
+  "wiki",
+  "docs",
+  "doc",
+  "documentation",
+  "scratch",
+  "tmp",
+  "temp",
+  "scripts",
+]);
+
+function isConfigFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower.startsWith(".") ||
+    lower === "config" ||
+    lower.endsWith(".config.js") ||
+    lower.endsWith(".config.ts") ||
+    lower.endsWith(".config.json") ||
+    lower === "tsconfig.json" ||
+    lower === "jsconfig.json"
+  );
+}
+
+function isHardExcluded(path: string, prefix: string, includeMatchers: Array<(p: string) => boolean>): boolean {
+  const segments = path.toLowerCase().split("/");
+  const name = segments[segments.length - 1] ?? "";
+  const exempt = (seg: string) =>
+    (prefix && prefix.toLowerCase().includes(seg)) ||
+    (includeMatchers.length > 0);
+
+  // root dotfiles / config files
+  if (segments.length === 1 && (name.startsWith(".") || isConfigFile(name))) {
+    if (!exempt(name)) return true;
+  }
+  // scratch / temp / scripts
+  if (segments.some((seg) => seg === "scripts" || seg === "scratch" || seg === "tmp" || seg === "temp")) {
+    if (!segments.some((seg) => exempt(seg))) return true;
+  }
+  // locales / i18n
+  if (segments.some((seg) => seg === "locales" || seg === "locale" || seg === "i18n" || seg === "translations")) {
+    if (!segments.some((seg) => exempt(seg))) return true;
+  }
+  // legacy versions
+  if (segments.some((seg) => seg === "v1" || seg === "v2" || seg === "v3" || seg === "legacy" || seg === "old")) {
+    if (!segments.some((seg) => exempt(seg))) return true;
+  }
+  // wiki / docs
+  if (segments.some((seg) => seg === "wiki" || seg === "docs" || seg === "doc" || seg === "documentation")) {
+    if (!segments.some((seg) => exempt(seg))) return true;
+  }
+  // any hard-excluded segment
+  if (segments.some((seg) => DIGEST_HARD_EXCLUDED_SEGMENTS.has(seg))) {
+    if (!segments.some((seg) => exempt(seg))) return true;
+  }
+  return false;
+}
+
+
 export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
   const { tree, metaFiles = {}, entryPoints = [], symbolCounts, importInDegree } = input;
   const options = input.options;
@@ -321,6 +391,10 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       omitted.push({ path: entry.path, reason: "generated file" });
       continue;
     }
+    if (isHardExcluded(entry.path, prefix, includeMatchers)) {
+      omitted.push({ path: entry.path, reason: "excluded by default" });
+      continue;
+    }
     if (options.mode === "budget" && isBoilerplatePath(entry.path)) {
       if (includeMatchers.length === 0 || !matchesAny(entry.path, includeMatchers)) {
         omitted.push({ path: entry.path, reason: "boilerplate" });
@@ -333,6 +407,42 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     }
     candidates.push(entry);
   }
+
+  // Dedupe near-identical READMEs: keep only the shallowest copy.
+  const seenReadmeContent = new Set<string>();
+  const readmeKeep = new Set<string>();
+  const readmeEntries = candidates
+    .filter((entry) => isReadmePath(entry.path))
+    .sort((a, b) => depthOf(a.path) - depthOf(b.path) || a.path.localeCompare(b.path));
+  for (const entry of readmeEntries) {
+    const content = (metaFiles[entry.path] ?? "").slice(0, 2000);
+    const key = content.trim();
+    if (seenReadmeContent.has(key)) continue;
+    seenReadmeContent.add(key);
+    readmeKeep.add(entry.path);
+  }
+
+  // Keep at most one non-README markdown file.
+  let nonReadmeMarkdownKept = false;
+
+  const keptCandidates: DigestEntry[] = [];
+  for (const entry of candidates) {
+    if (isReadmePath(entry.path) && !readmeKeep.has(entry.path)) {
+      omitted.push({ path: entry.path, reason: "duplicate readme" });
+      continue;
+    }
+    const name = (entry.path.split("/").pop() ?? "").toLowerCase();
+    if (!isReadmePath(entry.path) && name.endsWith(".md")) {
+      if (nonReadmeMarkdownKept) {
+        omitted.push({ path: entry.path, reason: "duplicate markdown" });
+        continue;
+      }
+      nonReadmeMarkdownKept = true;
+    }
+    keptCandidates.push(entry);
+  }
+  candidates.length = 0;
+  candidates.push(...keptCandidates);
 
   const candidateSet = new Set(candidates.map((entry) => entry.path));
   const entryPointSet = new Set(entryPoints.filter((path) => candidateSet.has(path)));
@@ -617,10 +727,15 @@ function isPrivateToolingManifest(path: string): boolean {
         item.entry.path === "core.ts" ||
         item.entry.path === "schemas.ts";
 
-      if (isOutlineCandidate && (item.tokens > 3000 || isCoreOrSchemas)) {
+      const fileCap = Math.max(256, Math.floor(fileCharBudget * 0.08));
+      if (isOutlineCandidate && (item.tokens > 3000 || isCoreOrSchemas || item.entry.size > fileCap)) {
         outlineText = formatSymbolOutline(symbols!);
         effectiveChars = outlineText.length;
         isOutline = true;
+      }
+      if (effectiveChars > fileCap) {
+        effectiveChars = fileCap;
+        if (outlineText) outlineText = outlineText.slice(0, fileCap);
       }
 
       const usedChars = getUsedChars(files) + files.length * SECTION_OVERHEAD_CHARS;
