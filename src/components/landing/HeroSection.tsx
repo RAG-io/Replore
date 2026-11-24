@@ -26,16 +26,18 @@ export function HeroSection() {
 
   const handleExplore = (target?: string) => {
     const raw = (target ?? input).trim();
-    if (!raw) return;
-
-    const parsed = parseRepoInput(raw);
-    if (!parsed) {
-      setError("Please enter a valid owner/repo (e.g. facebook/react) or GitHub URL.");
+    if (!raw) {
+      setError("Enter a public GitHub repository, for example facebook/react.");
       return;
     }
 
-    setError(null);
-    router.push(repoPath(parsed.owner, parsed.repo));
+    try {
+      const parsed = parseRepoInput(raw);
+      setError(null);
+      router.push(repoPath(parsed.owner, parsed.repo));
+    } catch {
+      setError("Use owner/repo or a github.com URL, for example facebook/react.");
+    }
   };
 
   const demoVideoUrl = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL;

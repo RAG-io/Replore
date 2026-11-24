@@ -443,6 +443,10 @@ async function main(): Promise<void> {
       const solidTotal = cachedDiagram.edges.filter((edge) => edge.support === "verified").length;
       const coverage = solidTotal > 0 ? ((solidCovered / solidTotal) * 100).toFixed(1) : "100.0";
       console.log(`    Solid-edge coverage: ${coverage}% (${solidCovered}/${solidTotal})`);
+      const diagramPairs = new Set(cachedDiagram.edges.map((edge) => `${edge.from}->${edge.to}`));
+      const present = [...deterministicPairs].filter((pair) => diagramPairs.has(pair)).length;
+      const presentPct = deterministicPairs.size > 0 ? ((present / deterministicPairs.size) * 100).toFixed(1) : "100.0";
+      console.log(`    Deterministic edges present in diagram: ${presentPct}% (${present}/${deterministicPairs.size})`);
       const samples: EdgeSampleVerification[] = verifiedEdges.map((edge) => {
         const fromComp = cachedDiagram.components.find((c) => c.id === edge.from);
         const toComp = cachedDiagram.components.find((c) => c.id === edge.to);
@@ -549,6 +553,10 @@ async function main(): Promise<void> {
           const solidTotal = diagram.edges.filter((edge) => edge.support === "verified").length;
           const coverage = solidTotal > 0 ? ((solidCovered / solidTotal) * 100).toFixed(1) : "100.0";
           console.log(`    Solid-edge coverage: ${coverage}% (${solidCovered}/${solidTotal})`);
+          const diagramPairs = new Set(diagram.edges.map((edge) => `${edge.from}->${edge.to}`));
+          const present = [...deterministicPairs].filter((pair) => diagramPairs.has(pair)).length;
+          const presentPct = deterministicPairs.size > 0 ? ((present / deterministicPairs.size) * 100).toFixed(1) : "100.0";
+          console.log(`    Deterministic edges present in diagram: ${presentPct}% (${present}/${deterministicPairs.size})`);
           const inferredShare = ((diagram.meta.inferredEdges / diagram.edges.length) * 100).toFixed(1);
           console.log(`    Inferred share: ${inferredShare}% (${diagram.meta.inferredEdges}/${diagram.edges.length})`);
         }

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildSystemDiagramMermaid,
   buildSystemDiagramPromptInput,
+  buildSystemDiagramSkeleton,
+  buildHybridSystemDiagram,
   coerceEdge,
   SYSTEM_DIAGRAM_PROMPT_LIMITS,
   validateSystemDiagram,
@@ -202,7 +204,7 @@ describe("buildSystemDiagramPromptInput", () => {
       dominantLanguage: "TypeScript",
       inWeight: 0,
       outWeight: 0,
-      topFiles: Array.from({ length: 8 }, (__, fileIndex) => `pkg${index}/src/file${fileIndex}.ts`),
+      topFiles: [`pkg${index}/src/file${index}.ts`],
     }));
     const edges = Array.from({ length: 40 }, (_, index) => ({
       from: `pkg${index}`,
@@ -250,8 +252,8 @@ describe("buildSystemDiagramPromptInput", () => {
     expect(prompt.chars).toBeLessThanOrEqual(limits.promptChars);
     expect(prompt.stats.readmeChars).toBeLessThanOrEqual(limits.readmeChars);
     expect(prompt.stats.structureRows).toBe(limits.structureRows);
-    expect(prompt.stats.graphNodes).toBe(22);
-    expect(prompt.stats.graphEdgesIncluded).toBe(21);
+    expect(prompt.stats.graphNodes).toBe(14);
+    expect(prompt.stats.graphEdgesIncluded).toBe(13);
     expect(prompt.stats.graphEdgesTruncated).toBe(true);
   });
 
@@ -261,7 +263,7 @@ describe("buildSystemDiagramPromptInput", () => {
     expect(prompt.text).toContain("pkg20 -> pkg21 (21)");
     expect(prompt.text).not.toContain("pkg7 -> pkg8 (8)");
     expect(prompt.text).toContain(
-      "pkg29 | 30 files | top files: pkg29/src/file0.ts, pkg29/src/file1.ts, pkg29/src/file2.ts"
+      "pkg29 | 30 files | top files: pkg29/src/file29.ts"
     );
     expect(prompt.text).not.toContain("pkg29/src/file3.ts");
   });
@@ -514,5 +516,114 @@ describe("extractImportStatements import forms", () => {
     expect(res[0]?.specifiers).toEqual(["./foo"]);
     expect(res[1]?.specifiers).toEqual(["../bar"]);
     expect(res[2]?.specifiers).toEqual(["baz"]);
+  });
+});
+
+
+describe("hybrid skeleton guarantees", () => {
+  const treePaths = new Set([
+    "src/ui/App.tsx", "src/ui/Button.tsx", "src/api/server.ts",
+    "src/data/db.ts", "bench/bench.ts", "docs/guide.md",
+  ]);
+  const resolvedEdges = [
+    { fromPath: "src/ui/App.tsx", toPath: "src/api/server.ts" },
+    { fromPath: "src/api/server.ts", toPath: "src/data/db.ts" },
+  ];
+  const index = {
+    owner: "acme", repo: "project", commitSha: "abcdef123456", mode: "full",
+    tree: [...treePaths].map((path, i) => ({ path, blobSha: `b${i}`, size: 100 })),
+    parsedFiles: [
+      { path: "src/ui/App.tsx", language: "TypeScript", symbols: [], imports: [], lineCount: 10 },
+      { path: "src/api/server.ts", language: "TypeScript", symbols: [], imports: [], lineCount: 10 },
+    ],
+    metaFiles: { "README.md": "# Project\n\nAn example repository.\n" },
+    graph: {
+      depth: 1, mode: "directory",
+      nodes: [
+        { id: "src/ui", fileCount: 2, dominantLanguage: "TypeScript", inWeight: 0, outWeight: 1, topFiles: ["src/ui/App.tsx"] },
+        { id: "src/api", fileCount: 1, dominantLanguage: "TypeScript", inWeight: 1, outWeight: 1, topFiles: ["src/api/server.ts"] },
+        { id: "bench", fileCount: 1, dominantLanguage: "TypeScript", inWeight: 0, outWeight: 0, topFiles: ["bench/bench.ts"] },
+        { id: "docs", fileCount: 1, dominantLanguage: "Markdown", inWeight: 0, outWeight: 0, topFiles: ["docs/guide.md"] },
+      ],
+      edges: [
+        { from: "src/ui", to: "src/api", weight: 4, samples: [{ from: "src/ui/App.tsx", to: "src/api/server.ts" }] },
+        { from: "bench", to: "src/api", weight: 2, samples: [{ from: "bench/bench.ts", to: "src/api/server.ts" }] },
+        { from: "src/api", to: "docs", weight: 1, samples: [{ from: "src/api/server.ts", to: "docs/guide.md" }] },
+        { from: "docs", to: "src/ui", weight: 1, samples: [{ from: "docs/guide.md", to: "src/ui/App.tsx" }] },
+        { from: "src/ui", to: "docs", weight: 1, samples: [] },
+        { from: "bench", to: "docs", weight: 1, samples: [] },
+      ],
+      edgeCount: 6, unresolvedCount: 0,
+    },
+  } as unknown as RepoIndex;
+
+  it("keeps every deterministic edge SOLID and merges tooling deterministically", () => {
+    const skeleton = buildSystemDiagramSkeleton(index);
+    const diagram = buildHybridSystemDiagram({
+      model: null,
+      skeleton,
+      treePaths,
+      resolvedEdges,
+      lightMode: false,
+    });
+    const deterministic = new Set(skeleton.edges.map((edge) => `${edge.from}->${edge.to}`));
+    const solid = diagram.edges.filter((edge) => edge.support === "verified");
+    const solidPairs = new Set(solid.map((edge) => `${edge.from}->${edge.to}`));
+    expect(solid.length).toBe(deterministic.size);
+    for (const pair of deterministic) expect(solidPairs.has(pair)).toBe(true);
+    const tooling = diagram.components.filter((component) => component.kind === "tooling");
+    expect(tooling).toHaveLength(1);
+    expect(tooling[0]!.id).toBe("tooling");
+  });
+
+  it("model edges only relabel existing pairs; extras are dashed", () => {
+    const skeleton = buildSystemDiagramSkeleton(index);
+    const diagram = buildHybridSystemDiagram({
+      model: {
+        title: "Design", summary: "Summary",
+        components: [],
+        edges: [{ from: "src/data", to: "src/ui", kind: "calls", label: "feeds" }],
+      },
+      skeleton,
+      treePaths,
+      resolvedEdges,
+      lightMode: false,
+      extraEdges: [{ from: "src/api", to: "src/ui", kind: "calls", label: "uses" }],
+    });
+    expect(diagram.edges.some((edge) => edge.from === "src/data" && edge.to === "src/ui")).toBe(false);
+    const extra = diagram.edges.find((edge) => edge.from === "src/api" && edge.to === "src/ui");
+    expect(extra?.support).toBe("inferred");
+  });
+
+  it("restores a real README excerpt", () => {
+    const prompt = buildSystemDiagramPromptInput(index);
+    expect(prompt.stats.readmeChars).toBeGreaterThan(10);
+    expect(prompt.text).toContain("An example repository.");
+  });
+
+  it("builds a file-level skeleton when the module graph is flat", () => {
+    const flatIndex = {
+      ...index,
+      graph: { depth: 1, mode: "directory", nodes: [{ id: "src", fileCount: 12, dominantLanguage: "Python", inWeight: 0, outWeight: 0, topFiles: [] }], edges: [], edgeCount: 0, unresolvedCount: 0 },
+      parsedFiles: Array.from({ length: 12 }, (_, i) => ({
+        path: `requests/api${i}.py`, language: "Python", symbols: [], lineCount: 20,
+        imports: i > 0 ? [`requests/api${i - 1}.py`] : [],
+      })),
+    } as unknown as RepoIndex;
+    flatIndex.tree = flatIndex.parsedFiles.map((file, i) => ({ path: file.path, blobSha: `b${i}`, size: 100 }));
+    const skeleton = buildSystemDiagramSkeleton(flatIndex);
+    expect(skeleton.components.length).toBeGreaterThanOrEqual(6);
+    expect(skeleton.edges.length).toBeGreaterThanOrEqual(8);
+    const resolvedEdges = skeleton.edges
+      .map((edge) => edge.samples[0])
+      .filter((sample): sample is { from: string; to: string } => Boolean(sample))
+      .map((sample) => ({ fromPath: sample.from, toPath: sample.to }));
+    const diagram = buildHybridSystemDiagram({
+      model: null, skeleton,
+      treePaths: new Set(flatIndex.parsedFiles.map((f) => f.path)),
+      resolvedEdges,
+      lightMode: false,
+    });
+    expect(diagram.meta.verifiedEdges).toBe(skeleton.edges.length);
   });
 });

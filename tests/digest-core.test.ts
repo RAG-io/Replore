@@ -409,6 +409,7 @@ describe("outline substitution and mid-file truncation", () => {
     ];
     const plan = buildDigestPlan({
       tree,
+      importInDegree: new Map([["src/a.ts", 5], ["src/b.ts", 4]]),
       options: { mode: "budget", budgetTokens: 350, includeTree: false },
     });
     const contents = new Map([
@@ -682,5 +683,73 @@ describe("central module selection", () => {
     expect(selected).toContain("packages/widget/src/core/core.ts");
     expect(selected).toContain("packages/widget/src/classic/schemas.ts");
     expect(plan.files.some((file) => file.why.includes("central"))).toBe(true);
+  });
+});
+
+
+describe("digest selection rules", () => {
+  it("uses a source outline (never a raw preview) for oversized central files", () => {
+    const content = [
+      "import { x } from 'y';",
+      "export const first = 1;",
+      "export function second() {",
+      "  return 2;",
+      "}",
+    ].join("\n");
+    const rendered = renderDigest({
+      owner: "acme", repo: "big", commitSha: "sha",
+      plan: {
+        mode: "budget", budgetTokens: 1000,
+        files: [{ path: "src/core/schemas.ts", size: content.length, why: ["outline", "central"], maxChars: 500, required: false, outlineOnly: true, outlineFromSource: true }],
+        omitted: [], omittedCount: 0, totalCandidates: 1,
+        treePaths: [], treeText: "", treeDepth: 1, warnings: [],
+      },
+      contents: new Map([["src/core/schemas.ts", content]]),
+      totalFiles: 1,
+    });
+    expect(rendered.text).toContain("// outline (from source)");
+    expect(rendered.text).toContain("export const first = 1;");
+    expect(rendered.text).not.toContain("import { x } from 'y';");
+  });
+
+  it("skips trailing outline lines that end with an incomplete signature", () => {
+    const outline = formatSymbolOutline([
+      { name: "complete", kind: "function", startLine: 1, endLine: 2, signature: "function complete() {" },
+      { name: "partial", kind: "variable", startLine: 3, endLine: 4, signature: "export const partial =" },
+    ]);
+    expect(outline).not.toContain("partial =");
+    expect(outline).toContain("complete");
+  });
+
+  it("tags only high in-degree files as central", () => {
+    const plan = buildDigestPlan({
+      tree: [
+        { path: "src/a.ts", size: 200 },
+        { path: "src/b.ts", size: 200 },
+      ],
+      importInDegree: new Map([["src/a.ts", 7], ["src/b.ts", 2]]),
+      mainSourceRoot: "src",
+      options: { mode: "budget", budgetTokens: 4000, includeTree: false },
+    });
+    const a = plan.files.find((file) => file.path === "src/a.ts");
+    const b = plan.files.find((file) => file.path === "src/b.ts");
+    expect(a?.why).toContain("central");
+    expect(b?.why).not.toContain("central");
+  });
+
+  it("clips README at a boundary and marks truncation", () => {
+    const content = "# Title\n\nFirst paragraph here.\n\nSecond paragraph that is much longer than the cap and should be cut away after the boundary.";
+    const rendered = renderDigest({
+      owner: "acme", repo: "proj", commitSha: "sha",
+      plan: {
+        mode: "budget", budgetTokens: 400,
+        files: [{ path: "README.md", size: 80, why: ["readme"], maxChars: 60, required: true }],
+        omitted: [], omittedCount: 0, totalCandidates: 1,
+        treePaths: [], treeText: "", treeDepth: 1, warnings: [],
+      },
+      contents: new Map([["README.md", content]]),
+      totalFiles: 1,
+    });
+    expect(rendered.text).toContain("... truncated");
   });
 });

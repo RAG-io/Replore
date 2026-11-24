@@ -682,19 +682,27 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                         strokeWidth={1}
                       />
                       {showLabel && (
-                        <text
-                          x={radius + 8}
-                          y={4}
-                          fontSize={10}
-                          fill="#aaa69b"
-                          stroke="#0b0b0a"
-                          strokeWidth={3}
-                          strokeLinejoin="round"
-                          paintOrder="stroke fill"
-                          className="pointer-events-none select-none"
-                        >
-                          {truncate(node.id, 26)}
-                        </text>
+                        <>
+                          <rect
+                            x={radius + 4}
+                            y={-10}
+                            width={truncate(node.id, 26).length * 6.2 + 6}
+                            height={17}
+                            rx={3}
+                            fill="var(--bg)"
+                            fillOpacity={0.94}
+                            className="pointer-events-none"
+                          />
+                          <text
+                            x={radius + 8}
+                            y={2}
+                            fontSize={10}
+                            fill="#aaa69b"
+                            className="pointer-events-none select-none"
+                          >
+                            {truncate(node.id, 26)}
+                          </text>
+                        </>
                       )}
                     </g>
                   );

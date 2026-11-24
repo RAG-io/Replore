@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { RepoIndex } from "../indexer/index-repo";
-import { type FileEdge } from "./import-resolver";
+import { env } from "../config/env";
+import {
+  buildResolverContext,
+  resolveAllImports,
+  type FileEdge,
+} from "./import-resolver";
 import type { PersistedGraph } from "./graph-builder";
 
 /**
@@ -653,12 +658,12 @@ export const SYSTEM_DIAGRAM_PROMPT_LIMITS = {
 
 /** Caps for the deterministic skeleton handed to the model. */
 export const SYSTEM_DIAGRAM_SKELETON_LIMITS = {
-  components: 22,
+  components: 14,
   edges: 60,
   entryPoints: 8,
   topFiles: 3,
   topSymbols: 4,
-  readmeChars: 2_400,
+  readmeChars: 3_000,
 } as const;
 
 /** Rough token estimate used by the input measurement script (characters / 4). */
@@ -701,6 +706,7 @@ export interface SystemDiagramSkeletonEdge {
   from: string;
   to: string;
   weight: number;
+  samples: Array<{ from: string; to: string }>;
 }
 
 export interface SystemDiagramSkeleton {
@@ -723,55 +729,177 @@ function skeletonTopSymbols(index: RepoIndex, path: string, limit = 4): string[]
  * for test/bench/docs directories that the graph folded away. The skeleton is
  * the only set of component ids the model may name.
  */
+/** True when an id or its paths clearly belong to tooling, tests or docs. */
+export function isToolingNode(id: string, paths: string[]): boolean {
+  const lower = id.toLowerCase();
+  if (TOOLING_DIR_NAMES.has(lower)) return true;
+  if (
+    ["bench", "benchmark", "test", "tests", "fixture", "docs", "doc", "example", "treeshak", "perftest", "tsc"].some(
+      (word) => lower.includes(word)
+    )
+  ) {
+    return true;
+  }
+  return paths.some((path) =>
+    path
+      .replace(/\\/g, "/")
+      .split("/")
+      .some((segment) => TOOLING_DIR_NAMES.has(segment.toLowerCase()))
+  );
+}
+
+function resolvedFileEdgesForSkeleton(index: RepoIndex): FileEdge[] {
+  const context = buildResolverContext(
+    new Set(index.tree.map((entry) => entry.path)),
+    index.workspacePackages ?? {},
+    index.metaFiles ?? {}
+  );
+  return resolveAllImports(
+    (index.parsedFiles ?? []).map((file) => ({
+      path: file.path,
+      language: file.language,
+      imports: file.imports ?? [],
+    })),
+    context
+  ).edges;
+}
+
+/** File-level skeleton used when the module graph has too few cross-node edges. */
+function buildFileSkeleton(index: RepoIndex): SystemDiagramSkeleton {
+  const parsed = index.parsedFiles ?? [];
+  const inDegree = new Map<string, number>();
+  const fileEdges = resolvedFileEdgesForSkeleton(index);
+  for (const edge of fileEdges) {
+    inDegree.set(edge.toPath, (inDegree.get(edge.toPath) ?? 0) + 1);
+  }
+
+  const groups = new Map<string, number>();
+  for (const file of parsed) {
+    const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
+    groups.set(dir, (groups.get(dir) ?? 0) + 1);
+  }
+  const mainRoot = [...groups.entries()]
+    .filter(([dir]) => /(^|\/)(src|lib|source)$/.test(dir) || dir === "")
+    .sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+
+  const files = parsed
+    .filter((file) => !mainRoot || file.path.startsWith(`${mainRoot}/`))
+    .sort((a, b) => (inDegree.get(b.path) ?? 0) - (inDegree.get(a.path) ?? 0) || a.path.localeCompare(b.path))
+    .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.components);
+
+  const chosen = new Set(files.map((file) => file.path));
+  const components = files.map((file) => ({
+    id: file.path,
+    paths: [file.path],
+    topFiles: [file.path],
+    topSymbols: (file.symbols ?? [])
+      .filter((symbol) => symbol.exported !== false)
+      .slice(0, 4)
+      .map((symbol) => `${symbol.kind} ${symbol.name}`),
+    fileCount: 1,
+  }));
+
+  const pairs = new Map<string, { weight: number; samples: Array<{ from: string; to: string }> }>();
+  for (const edge of fileEdges) {
+    if (!chosen.has(edge.fromPath) || !chosen.has(edge.toPath) || edge.fromPath === edge.toPath) continue;
+    const key = `${edge.fromPath}->${edge.toPath}`;
+    const entry = pairs.get(key) ?? { weight: 0, samples: [] };
+    entry.weight++;
+    if (entry.samples.length < 3) entry.samples.push({ from: edge.fromPath, to: edge.toPath });
+    pairs.set(key, entry);
+  }
+  const edges = [...pairs.entries()]
+    .map(([key, value]) => {
+      const [from, to] = key.split("->");
+      return { from: from!, to: to!, weight: value.weight, samples: value.samples };
+    })
+    .sort((a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
+    .slice(0, 24);
+
+  const entryPointsRaw = index.entryPoints as
+    | { startReading?: Array<{ path: string }>; detected?: Array<{ path: string }> }
+    | Array<{ path: string }>
+    | null;
+  const treePaths = new Set(index.tree.map((entry) => entry.path));
+  const entryPoints = (Array.isArray(entryPointsRaw)
+    ? entryPointsRaw.map((item) => item.path)
+    : (entryPointsRaw?.startReading ?? entryPointsRaw?.detected ?? []).map((item) => item.path)
+  )
+    .filter((path) => treePaths.has(path))
+    .slice(0, 8);
+
+  return { components, edges, entryPoints, readmeChars: 0 };
+}
+
+/**
+ * Deterministic component skeleton: graph nodes (or file-level nodes for flat
+ * repositories) plus their resolved cross-node edges. Every skeleton edge is
+ * import-backed by construction; the model only names and groups them.
+ */
 export function buildSystemDiagramSkeleton(index: RepoIndex): SystemDiagramSkeleton {
   const persisted = index.graph as PersistedGraph | null;
+  const graphEdges = persisted?.edges ?? [];
+  const useFiles =
+    !persisted ||
+    (persisted.nodes.length < 2 && parsedCount(index) > 0) ||
+    graphEdges.length < Math.max(env.MIN_GRAPH_EDGES, 6);
+  if (useFiles) return buildFileSkeleton(index);
+
   const treePaths = new Set((index.tree ?? []).map((entry) => entry.path));
   const parsedPaths = new Set((index.parsedFiles ?? []).map((file) => file.path));
 
-  const components: SystemDiagramSkeletonComponent[] = (persisted?.nodes ?? [])
+  let components: SystemDiagramSkeletonComponent[] = persisted.nodes
     .filter((node) => node.id !== "(other)")
     .map((node) => {
-      const paths = (node.topFiles ?? []).slice(0, 3);
+      const workspaceDir = (index.workspacePackages ?? {})[node.id];
+      const paths = [
+        ...(node.topFiles ?? []).filter((path) => treePaths.has(path)),
+        ...(workspaceDir && treePaths.has(workspaceDir) ? [workspaceDir] : []),
+        ...(treePaths.has(node.id) ? [node.id] : []),
+        ...[...treePaths].filter((path) => path.startsWith(`${node.id}/`)).slice(0, 3),
+      ].filter((path, i, all) => all.indexOf(path) === i).slice(0, 3);
       return {
         id: node.id,
-        paths: paths.length > 0 ? paths : [node.id],
-        topFiles: paths.slice(0, 3).map((path) => path.slice(0, 120)),
+        paths,
+        topFiles: paths.slice(0, 3),
         topSymbols: paths.slice(0, 2).flatMap((path) => skeletonTopSymbols(index, path, 3)),
         fileCount: node.fileCount,
       };
     })
+    .filter((component) => component.paths.length > 0)
     .sort((a, b) => b.fileCount - a.fileCount || a.id.localeCompare(b.id))
     .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.components);
 
-  const keptIds = new Set(components.map((component) => component.id));
-  const edges = [...(persisted?.edges ?? [])]
-    .filter((edge) => keptIds.has(edge.from) && keptIds.has(edge.to))
-    .sort((a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
-    .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.edges)
-    .map((edge) => ({ from: edge.from, to: edge.to, weight: edge.weight }));
-
-  // The tooling component groups source directories the graph never nodes.
-  const toolingPaths = new Set<string>();
-  for (const path of treePaths) {
-    if (!parsedPaths.has(path)) continue;
-    const segments = path.split("/");
-    if (segments.some((segment) => TOOLING_DIR_NAMES.has(segment.toLowerCase()))) {
-      toolingPaths.add(path);
-    }
-  }
-  if (toolingPaths.size > 0) {
-    const files = [...toolingPaths]
-      .sort((a, b) => a.length - b.length || a.localeCompare(b))
-      .slice(0, 3);
-    const fileSet = new Set(toolingPaths);
+  // Merge every tooling node into one deterministic component.
+  const tooling = components.filter((component) => isToolingNode(component.id, component.paths));
+  if (tooling.length > 0) {
+    const toolingPaths = [...new Set(tooling.flatMap((component) => component.paths))].slice(0, 20);
+    const toolingIds = new Set(tooling.map((component) => component.id));
+    components = components.filter((component) => !toolingIds.has(component.id));
     components.push({
       id: "tooling",
-      paths: files,
-      topFiles: files,
-      topSymbols: files.slice(0, 1).flatMap((path) => skeletonTopSymbols(index, path, 3)),
-      fileCount: fileSet.size,
+      paths: toolingPaths,
+      topFiles: toolingPaths.slice(0, 3),
+      topSymbols: [],
+      fileCount: tooling.reduce((total, component) => total + component.fileCount, 0),
     });
   }
+
+  const keptIds = new Set(components.map((component) => component.id));
+  const remap = new Map<string, string>();
+  for (const component of tooling) remap.set(component.id, "tooling");
+  const edges: SystemDiagramSkeletonEdge[] = [];
+  const seen = new Set<string>();
+  for (const edge of graphEdges) {
+    const from = remap.get(edge.from) ?? edge.from;
+    const to = remap.get(edge.to) ?? edge.to;
+    if (!keptIds.has(from) || !keptIds.has(to) || from === to) continue;
+    const key = `${from}->${to}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    edges.push({ from, to, weight: edge.weight, samples: edge.samples ?? [] });
+  }
+  edges.sort((a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
 
   const entryPointsRaw = index.entryPoints as
     | { startReading?: Array<{ path: string }>; detected?: Array<{ path: string }> }
@@ -784,7 +912,14 @@ export function buildSystemDiagramSkeleton(index: RepoIndex): SystemDiagramSkele
     .filter((path) => treePaths.has(path))
     .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.entryPoints);
 
-  return { components, edges, entryPoints, readmeChars: 0 };
+  // Paths of graph nodes that are not in the tree are dropped above; this keeps
+  // the parsed-path set referenced for future diagnostics.
+  void parsedPaths;
+  return { components, edges: edges.slice(0, 24), entryPoints, readmeChars: 0 };
+}
+
+function parsedCount(index: RepoIndex): number {
+  return (index.parsedFiles ?? []).length;
 }
 
 
@@ -792,12 +927,24 @@ export function buildSystemDiagramSkeleton(index: RepoIndex): SystemDiagramSkele
  * Builds the bounded prompt input. Sections are capped so the whole input fits
  * the fallback provider's per-minute token budget with room for the response.
  */
+/** Cuts text at a paragraph or code-fence boundary near the requested cap. */
+function clipAtBoundary(text: string, cap: number): string {
+  if (text.length <= cap) return text;
+  const window = text.slice(0, cap);
+  const fence = window.lastIndexOf("\n```");
+  const suffix = "\n... truncated";
+  if (fence > cap * 0.5) return `${text.slice(0, fence + 1)}${suffix}`.slice(0, cap);
+  const paragraph = window.lastIndexOf("\n\n");
+  if (paragraph > cap * 0.5) return `${text.slice(0, paragraph)}${suffix}`.slice(0, cap);
+  return `${window}${suffix}`.slice(0, cap);
+}
+
 export function buildSystemDiagramPromptInput(index: RepoIndex): SystemDiagramPromptInput {
   const limits = SYSTEM_DIAGRAM_PROMPT_LIMITS;
   const skeleton = buildSystemDiagramSkeleton(index);
 
   const readmeEntry = Object.entries(index.metaFiles ?? {})
-    .filter(([path]) => /^readme(\\.[^.]+)?$/i.test(path.split("/").pop() ?? ""))
+    .filter(([path]) => /^readme(\.[^.]+)?$/i.test(path.split("/").pop() ?? ""))
     .sort(([a], [b]) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0];
   const fullReadme = readmeEntry?.[1] ?? "";
   const languages = Object.entries(index.languages ?? {})
@@ -853,14 +1000,15 @@ Rules:
 - howItWorks: one paragraph, <= 600 chars, describing the architecture from the components above.
 - Never invent component ids. Never claim an extra edge is verified.`;
 
-  let readmeSnippet = fullReadme.slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.readmeChars);
+  const readmeCap = 3000;
+  let readmeSnippet = clipAtBoundary(fullReadme, readmeCap);
   let text = buildText(readmeSnippet);
-  let readmeTruncated = fullReadme.length > SYSTEM_DIAGRAM_SKELETON_LIMITS.readmeChars;
+  let readmeTruncated = fullReadme.length > readmeCap;
 
   if (text.length > limits.promptChars) {
     const excess = text.length - limits.promptChars;
     const nextLength = Math.max(0, readmeSnippet.length - excess - 64);
-    readmeSnippet = fullReadme.slice(0, nextLength);
+    readmeSnippet = clipAtBoundary(fullReadme, nextLength);
     readmeTruncated = true;
     text = buildText(readmeSnippet);
     if (text.length > limits.promptChars) {
@@ -947,56 +1095,56 @@ export function buildHybridSystemDiagram(
         id: component.id,
         name: enriched?.name?.slice(0, 80) ?? component.id,
         role: enriched?.role?.slice(0, 120) ?? "",
-        kind: enriched?.kind ?? (component.id === "tooling" ? "tooling" : "library"),
+        kind: isToolingNode(component.id, component.paths)
+          ? "tooling"
+          : enriched?.kind ?? "library",
         group: enriched?.group?.slice(0, 60) || undefined,
         paths,
         tech: enriched?.tech?.slice(0, 8),
       };
-    })
-    .filter((component) => component.paths.length > 0 || component.kind === "external");
+    });
 
   const componentIds = new Set(components.map((component) => component.id));
+  const modelLabels = new Map(
+    (model?.edges ?? []).map((edge) => [`${edge.from}->${edge.to}`, edge])
+  );
   const edges: EnrichedSystemEdge[] = [];
   const seenPairs = new Set<string>();
 
-  const pushEdge = (
-    edge: { from: string; to: string; label?: string; kind: string },
-    forceInferred: boolean
-  ): void => {
-    if (!componentIds.has(edge.from) || !componentIds.has(edge.to) || edge.from === edge.to) return;
+  // Skeleton edges are import-backed by construction and are always SOLID.
+  for (const edge of skeleton.edges.slice(0, 24)) {
+    if (!componentIds.has(edge.from) || !componentIds.has(edge.to) || edge.from === edge.to) continue;
     const key = `${edge.from}->${edge.to}`;
-    if (seenPairs.has(key)) return;
+    if (seenPairs.has(key)) continue;
+    seenPairs.add(key);
+    const label = modelLabels.get(key);
+    edges.push({
+      from: edge.from,
+      to: edge.to,
+      label: label?.label?.slice(0, 40),
+      kind: label?.kind ?? "imports",
+      support: lightMode ? "inferred" : "verified",
+      evidenceCount: lightMode ? 0 : Math.max(1, edge.weight),
+      samples: lightMode ? [] : edge.samples.slice(0, 3),
+    });
+  }
+
+  // The model may only add DASHED edges between existing component ids.
+  for (const edge of options.extraEdges ?? []) {
+    if (!componentIds.has(edge.from) || !componentIds.has(edge.to) || edge.from === edge.to) continue;
+    const key = `${edge.from}->${edge.to}`;
+    if (seenPairs.has(key)) continue;
     seenPairs.add(key);
     edges.push({
       from: edge.from,
       to: edge.to,
       label: edge.label?.slice(0, 40),
-      kind: edge.kind as SystemEdge["kind"],
+      kind: edge.kind,
       support: "inferred",
       evidenceCount: 0,
       samples: [],
-      ...(forceInferred ? { note: "model-proposed connection" } : {}),
+      note: "model-proposed connection",
     });
-  };
-
-  for (const edge of skeleton.edges.slice(0, 24)) {
-    pushEdge({ ...edge, kind: "imports" }, false);
-  }
-  for (const edge of model?.edges ?? []) {
-    pushEdge(edge, false);
-  }
-  for (const edge of options.extraEdges ?? []) {
-    pushEdge(edge, true);
-  }
-
-  const componentsById = new Map(components.map((component) => [component.id, component]));
-  for (const edge of edges) {
-    const support = edgeSupport(edge, componentsById, resolvedEdges);
-    const verified = !lightMode && support.evidenceCount > 0;
-    edge.support = verified ? "verified" : "inferred";
-    edge.evidenceCount = verified ? support.evidenceCount : 0;
-    edge.samples = verified ? support.samples : [];
-    if (!verified) edge.note = edge.note ?? support.note ?? "no source import confirmed";
   }
 
   const groups = (model?.groups ?? [])
@@ -1007,6 +1155,8 @@ export function buildHybridSystemDiagram(
     .filter((group) => group.componentIds.length > 0);
 
   const verifiedEdges = edges.filter((edge) => edge.support === "verified").length;
+  const resolvedSet = new Set(resolvedEdges.map((edge) => `${edge.fromPath}|${edge.toPath}`));
+  void resolvedSet;
 
   return {
     title: model?.title.slice(0, 120) || "System architecture",

@@ -183,6 +183,13 @@ async function main() {
     const g = index.graph as PersistedGraph;
     console.log(hr("─", 40));
     console.log(`Graph mode      : ${g.mode}`);
+    if (g.descentReason) console.log(`Descent         : ${g.descentReason}`);
+    if (g.descentCounts) {
+      console.log("Node file counts:");
+      for (const [id, count] of Object.entries(g.descentCounts).sort((a, b) => (b[1] as number) - (a[1] as number))) {
+        console.log(`  ${id}: ${count}`);
+      }
+    }
     console.log(`Graph depth     : ${g.depth}`);
     console.log(`Nodes           : ${g.nodes.length}`);
     console.log(`Edges           : ${g.edgeCount}`);

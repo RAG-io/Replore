@@ -46,12 +46,18 @@ export interface PersistedGraph {
   pythonRelativeStats?: PythonRelativeStats;
   /** Package ids expanded into directory children by workspace descent. */
   expandedPackages?: string[];
+  /** Human-readable reason for the expansion decision. */
+  descentReason?: string;
+  /** File counts for each candidate node before aggregation. */
+  descentCounts?: Record<string, number>;
 }
 
 const OTHER_NODE = "(other)";
 
 /** A package above this share of all source files is expanded into children. */
-const DOMINANT_SHARE = 0.6;
+const DOMINANT_SHARE = 0.4;
+/** Minimum lead the largest package needs over the next one to be expanded. */
+const DOMINANT_LEAD = 1.5;
 /** Maximum directory levels added below an expanded package's source root. */
 const WORKSPACE_DESCENT_LEVELS = 3;
 /** Directory names that are never treated as a package's source root. */
@@ -224,7 +230,7 @@ function buildWorkspaceGraph(
 
   // Dominant-package descent: a single package holding > 60% of source files
   // is replaced by its own directory children while its siblings are kept.
-  const dominantEntry = [...Object.entries(workspacePackages)]
+  const packageCounts = Object.entries(workspacePackages)
     .map(([name, dir]) => {
       const files = parsedFiles
         .filter((file) => fileToNode.get(file.path) === name)
@@ -232,13 +238,25 @@ function buildWorkspaceGraph(
       return { name, dir: dir.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, ""), files };
     })
     .filter((entry) => entry.files.length > 0 && !isTestPackageName(entry.name))
-    .sort((a, b) => b.files.length - a.files.length)[0];
+    .sort((a, b) => b.files.length - a.files.length);
+  const descentCounts = Object.fromEntries(packageCounts.map((entry) => [entry.name, entry.files.length]));
+  const dominantEntry = packageCounts[0];
+  const secondCount = packageCounts[1]?.files.length ?? 0;
+  const dominantShare = dominantEntry ? dominantEntry.files.length / Math.max(1, assignedFiles) : 0;
+  const hasLead = !dominantEntry || secondCount === 0 || dominantEntry.files.length >= secondCount * DOMINANT_LEAD;
+  let descentReason = dominantEntry
+    ? `Largest package ${dominantEntry.name} holds ${dominantEntry.files.length}/${assignedFiles} source files (${(dominantShare * 100).toFixed(1)}%); `
+    : "No package holds parsed source files; ";
+  if (!dominantEntry) descentReason += "nothing to expand.";
+  else if (dominantShare <= DOMINANT_SHARE) descentReason += `below the ${(DOMINANT_SHARE * 100).toFixed(0)}% expansion threshold.`;
+  else if (!hasLead) descentReason += `lead over ${packageCounts[1]!.name} is below ${DOMINANT_LEAD}x.`;
+  else descentReason += "expanding into its source subdirectories.";
 
-  if (dominantEntry && dominantEntry.files.length / Math.max(1, assignedFiles) > DOMINANT_SHARE) {
+  if (dominantEntry && dominantShare > DOMINANT_SHARE && hasLead) {
     const expandedPackage = expandDominantPackage(
       dominantEntry.dir,
       dominantEntry.files,
-      Math.max(1, assignedFiles)
+      Math.max(1, dominantEntry.files.length)
     );
     if (expandedPackage && expandedPackage.groups.size > 1) {
       for (const file of dominantEntry.files) fileToNode.delete(file);
@@ -248,6 +266,21 @@ function buildWorkspaceGraph(
           continue;
         }
         for (const file of files) fileToNode.set(file, dir);
+      }
+      // Fold tiny expanded directories into (other).
+      const tinyThreshold = Math.max(1, Math.round(assignedFiles * 0.01));
+      const nodeCounts = new Map<string, number>();
+      for (const nodeId of fileToNode.values()) {
+        nodeCounts.set(nodeId, (nodeCounts.get(nodeId) ?? 0) + 1);
+      }
+      for (const [filePath, nodeId] of [...fileToNode.entries()]) {
+        if (nodeId === OTHER_NODE) continue;
+        if (
+          (nodeCounts.get(nodeId) ?? 0) < tinyThreshold &&
+          nodeId.startsWith(`${dominantEntry.dir}/`)
+        ) {
+          fileToNode.set(filePath, OTHER_NODE);
+        }
       }
       expanded.push(dominantEntry.name);
       depth = Math.max(1, expandedPackage.depth - dominantEntry.dir.split("/").length + 1);
@@ -268,7 +301,9 @@ function buildWorkspaceGraph(
     maxNodes,
     logWhy,
     graphMeta,
-    expanded
+    expanded,
+    descentReason,
+    descentCounts
   );
 }
 
@@ -460,7 +495,7 @@ function expandDominantPackage(
 
   for (let level = 0; level < WORKSPACE_DESCENT_LEVELS; level++) {
     const dominant = [...current.entries()]
-      .filter(([, files]) => files.length / allFilesCount > DOMINANT_SHARE)
+      .filter(([, files]) => files.length / allFilesCount > 0.6)
       .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))[0];
     if (!dominant) break;
 
@@ -520,7 +555,9 @@ function aggregateGraph(
     pythonRelativeStats?: PythonRelativeStats;
     totalResolvedEdges?: number;
   },
-  expandedPackages?: string[]
+  expandedPackages?: string[],
+  descentReason?: string,
+  descentCounts?: Record<string, number>
 ): PersistedGraph {
   // Collect nodes
   const nodeFiles = new Map<string, string[]>();
@@ -630,6 +667,8 @@ function aggregateGraph(
     unresolvedPrefixes: graphMeta?.unresolvedPrefixes,
     pythonRelativeStats: graphMeta?.pythonRelativeStats,
     expandedPackages: expandedPackages && expandedPackages.length > 0 ? expandedPackages : undefined,
+    descentReason,
+    descentCounts,
   };
 }
 

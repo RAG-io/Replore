@@ -158,29 +158,48 @@ export async function generateSystemDiagramUncached(
 ): Promise<EnrichedSystemDiagram | null> {
   const { owner, repo, commitSha, index, apiKey, signal } = options;
 
-  try {
-    const response = await llmRouter.generateJson({
-      model: env.GEMINI_MODEL,
-      system: SYSTEM_DESIGN_PROMPT,
-      user: buildSystemDiagramPromptContext(index),
-      schema: ModelOutputSchema,
-      apiKey,
-      signal,
-      temperature: 0.2,
-      purpose: "system_design",
-      maxOutputTokens: 3500,
-    });
-
-    const enriched = enrichSystemDiagram(index, response.data);
-    if (enriched.components.length < 2 || enriched.edges.length === 0) {
-      return null;
+  const compactIndex = (): RepoIndex => {
+    const metaFiles = { ...(index.metaFiles ?? {}) };
+    for (const key of Object.keys(metaFiles)) {
+      if (/^readme(\.[^.]+)?$/i.test(key.split("/").pop() ?? "")) {
+        metaFiles[key] = metaFiles[key]!.slice(0, 1200);
+      }
     }
+    return { ...index, metaFiles };
+  };
 
-    await persistOutput(owner, repo, commitSha, response.data);
-    return enriched;
+  let lastFailure: string | null = null;
+  try {
+    for (const attempt of [index, compactIndex()]) {
+      try {
+        const response = await llmRouter.generateJson({
+          model: env.GEMINI_MODEL,
+          system: SYSTEM_DESIGN_PROMPT,
+          user: buildSystemDiagramPromptContext(attempt),
+          schema: ModelOutputSchema,
+          apiKey,
+          signal,
+          temperature: 0.2,
+          purpose: "system_design",
+          maxOutputTokens: attempt === index ? 4500 : 3000,
+        });
+
+        const enriched = enrichSystemDiagram(index, response.data);
+        if (enriched.components.length < 2 || enriched.edges.length === 0) {
+          lastFailure = "validation";
+          continue;
+        }
+        await persistOutput(owner, repo, commitSha, response.data);
+        return enriched;
+      } catch (error) {
+        lastFailure = error instanceof Error ? error.message : String(error);
+      }
+    }
   } catch {
     return null;
   }
+  if (lastFailure) console.warn(`[system-design] generation failed: ${lastFailure}`);
+  return null;
 }
 
 export interface GetOrGenerateSystemDiagramOptions

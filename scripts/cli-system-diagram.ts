@@ -10,6 +10,7 @@
  */
 
 import fs from "node:fs";
+import type { SystemModelOutput } from "../src/core/analysis/system-diagram";
 import path from "node:path";
 
 function loadLocalEnv(): void {
@@ -75,18 +76,69 @@ async function main(): Promise<void> {
   );
 
   const started = Date.now();
-  const response = await llmRouter.generateJson({
-    model: env.GEMINI_MODEL,
-    system: SYSTEM_DESIGN_PROMPT,
-    user: prompt.text,
-    schema: ModelOutputSchema,
-    temperature: 0.2,
-    purpose: "system_design",
-    maxOutputTokens: 3500,
-  });
+  type Response = {
+    data: SystemModelOutput;
+    usage?: {
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens: number;
+      finishReason?: string;
+      attempts?: Array<{ attempt: number; finishReason?: string; outputTokens?: number; error?: string }>;
+    };
+    provider: "gemini" | "fallback";
+  };
+  let response: Response | null = null;
+  let failureReason: string | null = null;
+  const compactIndex = {
+    ...index,
+    metaFiles: Object.fromEntries(
+      Object.entries(index.metaFiles ?? {}).map(([key, value]) => [
+        key,
+        /^readme(\.[^.]+)?$/i.test(key.split("/").pop() ?? "") ? value.slice(0, 1200) : value,
+      ])
+    ),
+  };
+  for (const attemptNumber of [0, 1]) {
+    try {
+      const attemptPrompt =
+        attemptNumber === 0 ? prompt : buildSystemDiagramPromptInput(compactIndex as typeof index);
+      response = await llmRouter.generateJson({
+        model: env.GEMINI_MODEL,
+        system: SYSTEM_DESIGN_PROMPT,
+        user: attemptPrompt.text,
+        schema: ModelOutputSchema,
+        temperature: 0.2,
+        purpose: "system_design",
+        maxOutputTokens: attemptNumber === 0 ? 4500 : 3000,
+      });
+      failureReason = null;
+      break;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      failureReason = /timeout|timed out|abort/i.test(message) ? "timeout" : `llm: ${message}`;
+      console.log(`  Attempt ${attemptNumber + 1} failed: ${failureReason}`);
+    }
+  }
   const latencyMs = Date.now() - started;
 
+  if (!response) {
+    console.log("─".repeat(72));
+    console.log(`Latency          : ${(latencyMs / 1000).toFixed(2)} s (${latencyMs} ms)`);
+    console.log(`Failure reason   : ${failureReason ?? "llm"}`);
+    console.log("Usable diagram   : no");
+    console.log("─".repeat(72));
+    return;
+  }
+
   const diagram = enrichSystemDiagram(index, response.data);
+  if (diagram.components.length < 2 || diagram.edges.length === 0) {
+    console.log("─".repeat(72));
+    console.log(`Latency          : ${(latencyMs / 1000).toFixed(2)} s (${latencyMs} ms)`);
+    console.log(`Failure reason   : validation (${diagram.components.length} components, ${diagram.edges.length} edges)`);
+    console.log("Usable diagram   : no");
+    console.log("─".repeat(72));
+    return;
+  }
 
   console.log("─".repeat(72));
   console.log(`Provider         : ${response.provider}`);

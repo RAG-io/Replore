@@ -37,7 +37,8 @@ export interface DigestFile {
   required: boolean;
   outlineOnly?: boolean;
   outlineText?: string;
-  previewOnly?: boolean;
+  /** Outline generated from source lines when no symbol metadata exists. */
+  outlineFromSource?: boolean;
 }
 
 export interface DigestOmittedFile {
@@ -113,6 +114,13 @@ export function formatSymbolOutline(
     currentChars += 1 + line.length;
   }
 
+  while (lines.length > 1) {
+    const last = lines[lines.length - 1] ?? "";
+    const body = last.replace(/^export /, "");
+    if (!/[=({]$/.test(body.trim())) break;
+    lines.pop();
+    if (lines.length > 1) lines.push(`// … more symbols`);
+  }
   return lines.join("\n");
 }
 
@@ -305,6 +313,7 @@ const DIGEST_HARD_EXCLUDED_SEGMENTS = new Set([
   "old",
   "wiki",
   "docs",
+  "docs-v3",
   "doc",
   "documentation",
   "scratch",
@@ -613,12 +622,27 @@ function isPrivateToolingManifest(path: string): boolean {
   const sourceFileCounts = input.sourceFileCounts ?? computeSourceFileCounts(treeSourcePaths);
   const mainSourceRoot = input.mainSourceRoot ?? detectMainSourceRoot(treeSourcePaths, sourceFileCounts);
   const centralNames = centralModuleNames(treeSourcePaths, importInDegree, mainSourceRoot);
+  const collapsedTopFiles = new Map<string, Array<{ path: string; degree: number }>>();
+  if (input.importInDegree) {
+    for (const entry of candidates) {
+      const dir = entry.path.includes("/") ? entry.path.slice(0, entry.path.lastIndexOf("/")) : "";
+      const degree = input.importInDegree.get(entry.path) ?? 0;
+      const list = collapsedTopFiles.get(dir) ?? [];
+      list.push({ path: entry.path, degree });
+      collapsedTopFiles.set(dir, list);
+    }
+    for (const [dir, list] of collapsedTopFiles) {
+      collapsedTopFiles.set(dir, list.sort((a, b) => b.degree - a.degree || a.path.localeCompare(b.path)));
+    }
+  }
+
   const treeRankOptions = {
     sourceFileCounts,
     mainSourceRoot,
     graphNodeDirs: input.graphNodeDirs,
     importInDegree: input.importInDegree,
     summaryDirs,
+    collapsedTopFiles,
   };
   let treeDepth = 4;
   let treeText = "";
@@ -803,6 +827,13 @@ function isPrivateToolingManifest(path: string): boolean {
           entry.path === "schemas.ts";
         const willOutline = isOutlineCand && (rawTokens > 3000 || isCoreOrSchemas);
         const effectiveTokens = willOutline ? Math.min(rawTokens, 800) : rawTokens;
+        const fileSymbols = input.symbolMap?.get(entry.path) ?? [];
+        const typeOnlyRatio =
+          fileSymbols.length > 0
+            ? fileSymbols.filter((symbol) =>
+                ["type", "interface"].includes(symbol.kind.toLowerCase())
+              ).length / fileSymbols.length
+            : 0;
         let score = scoreFile(
           {
             importInDegree: importInDegree?.get(entry.path) ?? 0,
@@ -819,9 +850,16 @@ function isPrivateToolingManifest(path: string): boolean {
           (!mainSourceRoot || entry.path.startsWith(`${mainSourceRoot}/`)) &&
           centralNames.has(baseStem);
         if (isCentral) score += 6;
+        if (typeOnlyRatio >= 0.8) score -= 3;
         return { entry, tokens: rawTokens, score, isCentral, density: scoreDensity(score, effectiveTokens) };
       })
-      .sort((a, b) => b.density - a.density || a.entry.path.localeCompare(b.entry.path));
+      .sort((a, b) => b.density - a.density || a.entry.path.localeCompare(b.entry.path))
+      .map((item, rank) => ({
+        ...item,
+        centralTag:
+          item.isCentral &&
+          ((importInDegree?.get(item.entry.path) ?? 0) >= 5 || rank < 10),
+      }));
 
     const isExempt = (p: string) => isDemotionExempt(prefix, includeMatchers, p);
     const primary = scored.filter(
@@ -840,14 +878,15 @@ function isPrivateToolingManifest(path: string): boolean {
       let effectiveChars = item.entry.size;
 
       if (oversizedCentralPaths.has(item.entry.path)) {
-        const previewChars = Math.min(3200, Math.max(256, Math.floor(fileCharBudget * 0.08)));
+        const outlineChars = Math.min(3200, Math.max(256, Math.floor(fileCharBudget * 0.08)));
         files.push({
           path: item.entry.path,
-          size: previewChars,
-          why: ["central", "preview"],
-          maxChars: previewChars,
+          size: outlineChars,
+          why: ["outline", "central"],
+          maxChars: outlineChars,
           required: false,
-          previewOnly: true,
+          outlineOnly: true,
+          outlineFromSource: true,
         });
         selectedSet.add(item.entry.path);
         continue;
@@ -862,7 +901,12 @@ function isPrivateToolingManifest(path: string): boolean {
         item.entry.path === "schemas.ts";
 
       const fileCap = Math.max(256, Math.floor(fileCharBudget * 0.08));
-      if (isOutlineCandidate && (item.tokens > 3000 || isCoreOrSchemas || item.entry.size > fileCap)) {
+      const lowEvidence =
+        (importInDegree?.get(item.entry.path) ?? 0) < 3 && !entryPointSet.has(item.entry.path);
+      if (
+        isOutlineCandidate &&
+        (item.tokens > 3000 || isCoreOrSchemas || item.entry.size > fileCap || lowEvidence)
+      ) {
         outlineText = formatSymbolOutline(symbols!);
         effectiveChars = outlineText.length;
         isOutline = true;
@@ -870,6 +914,22 @@ function isPrivateToolingManifest(path: string): boolean {
       if (effectiveChars > fileCap) {
         effectiveChars = fileCap;
         if (outlineText) outlineText = outlineText.slice(0, fileCap);
+      }
+
+      const needsSourceOutline = !isOutlineCandidate && (lowEvidence || item.tokens > 3000);
+      if (needsSourceOutline) {
+        const outlineChars = Math.min(fileCap, Math.max(256, Math.floor(fileCharBudget * 0.08)));
+        files.push({
+          path: item.entry.path,
+          size: outlineChars,
+          why: lowEvidence ? ["outline"] : ["outline", "large"],
+          maxChars: outlineChars,
+          required: false,
+          outlineOnly: true,
+          outlineFromSource: true,
+        });
+        selectedSet.add(item.entry.path);
+        continue;
       }
 
       const usedChars = getUsedChars(files) + files.length * SECTION_OVERHEAD_CHARS;
@@ -892,7 +952,7 @@ function isPrivateToolingManifest(path: string): boolean {
 
       const why: string[] = [];
       if (isOutline) why.push("outline");
-      if (item.isCentral) why.push("central");
+      if (item.centralTag) why.push("central");
       files.push({
         path: item.entry.path,
         size: effectiveChars,

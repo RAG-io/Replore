@@ -28,6 +28,8 @@ export interface AsciiTreeOptions {
   /** Directory names to summarize with a caller-supplied hidden count. */
   /** Directory paths to summarize with a caller-supplied hidden count. */
   summaryDirs?: Map<string, number>;
+  /** Top files by in-degree to show before a collapsed directory's summary. */
+  collapsedTopFiles?: Map<string, Array<{ path: string; degree: number }>>;
 }
 
 export type AsciiTreePath = string | { path: string; size?: number };
@@ -392,6 +394,12 @@ export function renderAsciiTree(
         const remaining = maxLines - lines.length - 1;
 
         if (level >= effectiveDepth || subtreeLines > remaining) {
+          const topFiles = options.collapsedTopFiles?.get(child.path) ?? [];
+          for (const top of topFiles.slice(0, 8)) {
+            const name = top.path.slice(child.path.length + 1);
+            if (!name || name.includes("/")) continue;
+            lines.push(`${childPrefix}├── ${name} (in-degree ${top.degree})`);
+          }
           if (options.dirsOnly) {
             const subdirs = countDirs(child);
             if (subdirs > 0) {

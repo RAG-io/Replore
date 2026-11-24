@@ -183,7 +183,7 @@ describe("getOrGenerateSystemDiagram", () => {
       expect.objectContaining({
         apiKey: "visitor-key",
         purpose: "system_design",
-        maxOutputTokens: 3500,
+        maxOutputTokens: 4500,
       })
     );
   });
@@ -243,7 +243,7 @@ describe("getOrGenerateSystemDiagram", () => {
       },
     });
 
-    const outcome = await getOrGenerateSystemDiagram({ ...options, index: { ...options.index, graph: null } });
+    const outcome = await getOrGenerateSystemDiagram({ ...options, index: { ...options.index, graph: null, parsedFiles: [] } });
 
     expect(outcome.status).toBe("failed");
     expect(mocks.refundCounter).toHaveBeenCalled();

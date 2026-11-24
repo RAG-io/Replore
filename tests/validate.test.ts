@@ -20,6 +20,13 @@ describe("parseRepoInput", () => {
     });
   });
 
+  it("rejects input with fewer than two path segments", () => {
+    expect(() => parseRepoInput("react")).toThrow(
+      "INVALID_INPUT: Expected format owner/repo or https://github.com/owner/repo"
+    );
+    expect(() => parseRepoInput("https://github.com/react")).toThrow("INVALID_INPUT");
+  });
+
   it("rejects non-github hosts", () => {
     expect(() => parseRepoInput("https://gitlab.com/owner/repo")).toThrow("INVALID_INPUT");
   });

@@ -286,3 +286,10 @@ This document records all significant technical choices, validations, and deviat
 - Directory expansion ranks by source-file count, graph membership and import in-degree. Two levels below the main source root are always expanded when the line budget allows; tooling directories stay summarized. Locale/i18n directories are summarized in the tree even though their files are excluded from the digest.
 - Outlines carry the first source line of each exported declaration (capped at 100 characters) alongside kind, name and line range, within the existing token cap.
 - Central modules are found generically by import in-degree inside the main source root; an oversized central module is represented by a token-capped preview instead of being dropped by the per-file size limit.
+
+## Decision 22: Skeleton fidelity and evidence-aware selection
+
+- Workspace descent expands the largest package when it holds at least 40% of parsed files and leads the next package by 1.5x; descent inside that package uses its own file count as the denominator, so zod expands into v4/core, v4/classic, v4/mini, v3 and locales while keeping workspace siblings. Expansion decisions and per-node counts are printed by the index CLI.
+- Every cross-node edge in the deterministic skeleton is emitted as a verified, solid edge with its original file samples. Model output may only relabel those edges or add dashed edges between existing ids; tooling nodes are merged and classified by path rules before the model runs.
+- Flat repositories build a file-level skeleton from resolved imports when the module graph has fewer than six cross-node edges. System input always carries a real README excerpt cut at a paragraph or fence boundary, and generation retries once with a shorter input and smaller output cap if the first call fails.
+- Digest selection emits outlines rather than full text for low-evidence files, generates outlines from source when no symbol metadata exists, penalizes type-only modules, and restricts the central tag to high in-degree or top-ranked files. Collapsed tree directories list their highest in-degree files before the summary line.

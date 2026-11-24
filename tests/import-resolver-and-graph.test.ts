@@ -556,8 +556,8 @@ describe("Import resolver and architecture graph", () => {
   });
 
   describe("Indexer version bump and cache invalidation", () => {
-    it("reports INDEX_VERSION as 8", () => {
-      expect(INDEX_VERSION).toBe(8);
+    it("reports INDEX_VERSION as 9", () => {
+      expect(INDEX_VERSION).toBe(9);
     });
 
     it("triggers rebuilding when cached indexVersion is older than current version", () => {

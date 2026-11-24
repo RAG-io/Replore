@@ -41,6 +41,41 @@ function fileSectionHeader(path: string, tokens: number, why: string[]): string 
  * remaining text does not fit, optional files are omitted and required files
  * are truncated instead of exceeding the requested budget.
  */
+function buildSourceOutline(content: string, maxChars: number): string {
+  const lines = content.split(/\r?\n/);
+  const declarations: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]!.trim();
+    if (!raw) continue;
+    if (
+      /^(export\s+)?(default\s+)?(async\s+)?(function|class|interface|type|const|let|var|enum|def|struct)\b/.test(raw) ||
+      /^#\s*(type|class|interface)\b/.test(raw)
+    ) {
+      declarations.push(`${raw.slice(0, 100)} // L${i + 1}`);
+    }
+  }
+  const header = "// outline (from source)";
+  const chosen: string[] = [header];
+  let used = header.length;
+  for (const declaration of declarations) {
+    if (used + declaration.length + 1 > maxChars) {
+      chosen.push(`// … more declarations`);
+      break;
+    }
+    chosen.push(declaration);
+    used += declaration.length + 1;
+  }
+  return chosen.join("\n");
+}
+
+function clipAtBoundary(content: string, cap: number): string {
+  if (content.length <= cap) return content;
+  const window = content.slice(0, cap);
+  const fence = window.lastIndexOf("\n```");
+  const cut = fence > cap * 0.4 ? fence + 1 : Math.max(window.lastIndexOf("\n\n"), 0);
+  return `${content.slice(0, cut)}\n... truncated`;
+}
+
 export function renderDigest(input: RenderDigestInput): RenderedDigest {
   const { owner, repo, commitSha, plan, contents, totalFiles } = input;
   const budgetChars =
@@ -78,8 +113,10 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
         continue;
       }
       content = raw;
-      if (file.maxChars !== undefined && (isReadmePath(file.path) || file.previewOnly)) {
-        content = content.slice(0, Math.max(0, file.maxChars));
+      if (file.outlineFromSource) {
+        content = buildSourceOutline(content, file.maxChars ?? 3200);
+      } else if (file.maxChars !== undefined && isReadmePath(file.path)) {
+        content = clipAtBoundary(content, file.maxChars);
       }
     }
 
