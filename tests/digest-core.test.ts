@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { renderAsciiTree } from "../src/core/digest/ascii-tree";
-import { buildDigestPlan, formatSymbolOutline } from "../src/core/digest/select-files";
+import {
+  buildDigestPlan,
+  formatSymbolOutline,
+  isEmptyOutline,
+} from "../src/core/digest/select-files";
 import { renderDigest } from "../src/core/digest/render";
 import { estimateTokens, scoreFile, SCORE_WEIGHTS } from "../src/core/digest/score";
 
@@ -162,7 +166,8 @@ describe("buildDigestPlan filters", () => {
     expect(selected).toEqual(
       expect.arrayContaining(["README.md", "package.json", "src/index.ts", "src/app.ts"])
     );
-    expect(selected).not.toContain("docs/guide.md");
+    // Design and architecture docs under docs/ are eligible by design.
+    expect(selected).toContain("docs/guide.md");
     expect(selected).not.toContain("src/app.test.ts");
     expect(selected).not.toContain("src/api.generated.ts");
     expect(selected).not.toContain("src/huge.ts");
@@ -338,7 +343,7 @@ describe("digest scoring", () => {
 });
 
 describe("outline substitution and mid-file truncation", () => {
-  it("substitutes symbol outline for files larger than ~3,000 tokens and labels them outline", () => {
+  it("includes top-ranked large files in full up to the per-file cap before outlining", () => {
     const symbolMap = new Map([
       [
         "src/large.ts",
@@ -358,10 +363,9 @@ describe("outline substitution and mid-file truncation", () => {
     });
     const largeFile = plan.files.find((f) => f.path === "src/large.ts");
     expect(largeFile).toBeDefined();
-    expect(largeFile?.outlineOnly).toBe(true);
-    expect(largeFile?.why).toContain("outline");
-    expect(largeFile?.outlineText).toContain("class Parser");
-    expect(largeFile?.outlineText).toContain("function parse");
+    expect(largeFile?.outlineOnly).toBeFalsy();
+    expect(largeFile?.maxChars).toBeLessThanOrEqual(3200);
+    expect(largeFile?.size).toBe(largeFile?.maxChars);
   });
 
   it("caps symbol outlines at ~800 tokens and truncates with '… N more symbols'", () => {
@@ -561,20 +565,24 @@ describe("budget mode file exclusion and demotion", () => {
     expect(paths[0]).toBe("src/core.ts");
   });
 
-  it("fills leftover budget with demoted candidate files", () => {
+  it("excludes demoted tooling directories from the file list", () => {
     const tree = [
       { path: "src/main.ts", size: 200 },
+      { path: "src/other.ts", size: 200 },
       { path: "bench/bench1.ts", size: 200 },
-      { path: "bench/bench2.ts", size: 200 },
+      { path: "treeshake/bench2.ts", size: 200 },
     ];
-    // Budget is plenty for src/main.ts and some demoted files
     const plan = buildDigestPlan({
       tree,
-      options: { mode: "budget", budgetTokens: 200, includeTree: false },
+      options: { mode: "budget", budgetTokens: 2000, includeTree: false },
     });
     const paths = plan.files.map((f) => f.path);
     expect(paths).toContain("src/main.ts");
-    expect(paths.some((p) => p.startsWith("bench/"))).toBe(true);
+    expect(paths.some((p) => p.startsWith("bench/"))).toBe(false);
+    expect(paths.some((p) => p.startsWith("treeshake/"))).toBe(false);
+    expect(plan.omitted.find((entry) => entry.path === "bench/bench1.ts")?.reason).toBe(
+      "demoted directory"
+    );
   });
 });
 
@@ -751,5 +759,220 @@ describe("digest selection rules", () => {
       totalFiles: 1,
     });
     expect(rendered.text).toContain("... truncated");
+  });
+});
+
+describe("budget-aware digest rules", () => {
+  it("includes files under ~400 tokens in full, never as an outline", () => {
+    const plan = buildDigestPlan({
+      tree: [
+        { path: "src/small.ts", size: 800 },
+        { path: "src/other.ts", size: 900 },
+      ],
+      symbolMap: new Map([
+        ["src/small.ts", [{ name: "small", kind: "function", startLine: 1, endLine: 4, exported: true }]],
+      ]),
+      importInDegree: new Map([["src/small.ts", 0]]),
+      options: { mode: "budget", budgetTokens: 4000, includeTree: false },
+    });
+    const small = plan.files.find((file) => file.path === "src/small.ts");
+    expect(small?.outlineOnly).toBeFalsy();
+    expect(small?.maxChars).toBe(800);
+    expect(small?.size).toBe(800);
+  });
+
+  it("lists only top-level declarations in a source outline", () => {
+    const content = [
+      "export function topLevel() {",
+      "  const localOnly = 1;",
+      "}",
+      "const objectValue = {",
+      '  nestedKey: "value",',
+      "};",
+    ].join("\n");
+    const rendered = renderDigest({
+      owner: "acme", repo: "proj", commitSha: "sha",
+      plan: {
+        mode: "budget", budgetTokens: 2000,
+        files: [{ path: "src/top.ts", size: content.length, why: ["outline"], maxChars: 800, required: false, outlineOnly: true, outlineFromSource: true }],
+        omitted: [], omittedCount: 0, totalCandidates: 1,
+        treePaths: [], treeText: "", treeDepth: 1, warnings: [],
+      },
+      contents: new Map([["src/top.ts", content]]),
+      totalFiles: 1,
+    });
+    expect(rendered.text).toContain("export function topLevel()");
+    expect(rendered.text).toContain("const objectValue = {");
+    expect(rendered.text).not.toContain("localOnly");
+    expect(rendered.text).not.toContain("nestedKey");
+  });
+
+  it("uses full text for an outline when no top-level declarations exist", () => {
+    const content = "just prose with no declarations at all";
+    const rendered = renderDigest({
+      owner: "acme", repo: "proj", commitSha: "sha",
+      plan: {
+        mode: "budget", budgetTokens: 2000,
+        files: [{ path: "notes/readme.txt", size: 100, why: ["outline"], maxChars: 100, required: false, outlineOnly: true, outlineFromSource: true }],
+        omitted: [], omittedCount: 0, totalCandidates: 1,
+        treePaths: [], treeText: "", treeDepth: 1, warnings: [],
+      },
+      contents: new Map([["notes/readme.txt", content]]),
+      totalFiles: 1,
+    });
+    expect(rendered.text).toContain("just prose with no declarations");
+  });
+
+  it("fills the budget with full text before substituting outlines", () => {
+    const tree = Array.from({ length: 24 }, (_, index) => ({
+      path: `src/file${index}.ts`,
+      size: 100_000,
+    }));
+    const symbolMap = new Map(
+      tree.map((entry) => [
+        entry.path,
+        [{ name: "a", kind: "function", startLine: 1, endLine: 3, exported: true }],
+      ])
+    );
+    const plan = buildDigestPlan({
+      tree,
+      symbolMap,
+      importInDegree: new Map(tree.map((entry, index) => [entry.path, 24 - index])),
+      options: { mode: "budget", budgetTokens: 32_000, includeTree: false },
+    });
+    const full = plan.files.filter((file) => !file.outlineOnly);
+    const outlines = plan.files.filter((file) => file.outlineOnly);
+    expect(full.length).toBeGreaterThan(0);
+    expect(full[0]?.maxChars).toBeGreaterThan(3200);
+    expect(outlines.length + full.length).toBeGreaterThan(5);
+    expect(outlines[0]?.maxChars ?? 0).toBeLessThanOrEqual(full[0]?.maxChars ?? 0);
+  });
+
+  it("keeps demoted tooling directories out of the tree", () => {
+    const plan = buildDigestPlan({
+      tree: [
+        { path: "src/main.ts", size: 200 },
+        { path: "bench/b.ts", size: 200 },
+        { path: "integration/i.ts", size: 200 },
+      ],
+      options: { mode: "budget", budgetTokens: 4000, includeTree: true },
+    });
+    expect(plan.treePaths).toContain("src/main.ts");
+    expect(plan.treePaths).not.toContain("bench/b.ts");
+    expect(plan.treePaths).not.toContain("integration/i.ts");
+  });
+
+  it("adds up to three design docs while budget remains", () => {
+    const tree = [
+      { path: "src/main.ts", size: 200 },
+      { path: "docs/a.md", size: 200 },
+      { path: "docs/b.md", size: 200 },
+      { path: "ARCHITECTURE.md", size: 200 },
+      { path: "wiki/c.md", size: 200 },
+    ];
+    const plan = buildDigestPlan({
+      tree,
+      options: { mode: "budget", budgetTokens: 8000, includeTree: false },
+    });
+    const docs = plan.files.filter((file) => /docs\/|ARCHITECTURE\.md|wiki\//i.test(file.path));
+    expect(docs.length).toBeLessThanOrEqual(3);
+    expect(docs.length).toBeGreaterThan(0);
+  });
+
+  it("scales the README cap with the budget up to 8,000 characters", () => {
+    const plan = buildDigestPlan({
+      tree: [
+        { path: "README.md", size: 20_000 },
+        { path: "src/main.ts", size: 200 },
+      ],
+      options: { mode: "budget", budgetTokens: 128_000, includeTree: false },
+    });
+    const readme = plan.files.find((file) => file.path === "README.md");
+    expect(readme?.maxChars).toBeGreaterThan(4000);
+    expect(readme?.maxChars).toBeLessThanOrEqual(8000);
+  });
+
+  it("cuts README before a lead-in paragraph that opens a code block", () => {
+    const content = [
+      "# Project",
+      "",
+      "A concise introduction that explains the project.",
+      "",
+      "Usage:",
+      "",
+      "```bash",
+      "pnpm install",
+      "```",
+    ].join("\n");
+    const rendered = renderDigest({
+      owner: "acme", repo: "proj", commitSha: "sha",
+      plan: {
+        mode: "budget", budgetTokens: 4000,
+        files: [{ path: "README.md", size: content.length, why: ["readme"], maxChars: 70, required: true }],
+        omitted: [], omittedCount: 0, totalCandidates: 1,
+        treePaths: [], treeText: "", treeDepth: 1, warnings: [],
+      },
+      contents: new Map([["README.md", content]]),
+      totalFiles: 1,
+    });
+    expect(rendered.text).toContain("A concise introduction");
+    expect(rendered.text).not.toContain("Usage:");
+    expect(rendered.text).toContain("... truncated");
+  });
+
+  it("always prints budget used in budget mode", () => {
+    const rendered = renderDigest({
+      owner: "acme", repo: "proj", commitSha: "sha",
+      plan: {
+        mode: "budget", budgetTokens: 1000,
+        files: [{ path: "src/a.ts", size: 100, why: [], maxChars: 100, required: false }],
+        omitted: [], omittedCount: 0, totalCandidates: 1,
+        treePaths: [], treeText: "", treeDepth: 1, warnings: [],
+      },
+      contents: new Map([["src/a.ts", "export const a = 1;\n"]]),
+      totalFiles: 1,
+    });
+    expect(rendered.text).toContain("Budget used:");
+  });
+});
+
+describe("empty symbol outlines", () => {
+  it("detects an outline with no declaration lines", () => {
+    const empty = formatSymbolOutline([
+      { name: "thing", kind: "const", startLine: 1, endLine: 1, exported: true, signature: "{" },
+    ]);
+    expect(empty).toBe("// outline");
+    expect(isEmptyOutline(empty)).toBe(true);
+    expect(isEmptyOutline("// outline\nexport function real()")).toBe(false);
+  });
+
+  it("falls back to capped full text instead of an empty outline", () => {
+    const tree = [
+      { path: "src/reexports.ts", size: 20_000 },
+      { path: "src/main.ts", size: 400 },
+    ];
+    const symbolMap = new Map([
+      [
+        "src/reexports.ts",
+        [{ name: "thing", kind: "const", startLine: 1, endLine: 1, exported: true, signature: "{" }],
+      ],
+      [
+        "src/main.ts",
+        [{ name: "main", kind: "function", startLine: 1, endLine: 2, exported: true }],
+      ],
+    ]);
+    const plan = buildDigestPlan({
+      tree,
+      symbolMap,
+      importInDegree: new Map([
+        ["src/reexports.ts", 9],
+        ["src/main.ts", 1],
+      ]),
+      options: { mode: "budget", budgetTokens: 32_000, includeTree: false },
+    });
+    const file = plan.files.find((entry) => entry.path === "src/reexports.ts");
+    expect(file).toBeDefined();
+    expect(file?.outlineOnly).toBeFalsy();
+    expect(file?.maxChars).toBeGreaterThan(3200);
   });
 });

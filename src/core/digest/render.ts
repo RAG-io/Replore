@@ -45,14 +45,18 @@ function buildSourceOutline(content: string, maxChars: number): string {
   const lines = content.split(/\r?\n/);
   const declarations: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i]!.trim();
-    if (!raw) continue;
+    const raw = lines[i]!;
+    // Top-level declarations only: column 0, never indented locals or object keys.
+    if (!raw || /^\s/.test(raw)) continue;
     if (
       /^(export\s+)?(default\s+)?(async\s+)?(function|class|interface|type|const|let|var|enum|def|struct)\b/.test(raw) ||
       /^#\s*(type|class|interface)\b/.test(raw)
     ) {
       declarations.push(`${raw.slice(0, 100)} // L${i + 1}`);
     }
+  }
+  if (declarations.length === 0) {
+    return clipAtBoundary(content, maxChars);
   }
   const header = "// outline (from source)";
   const chosen: string[] = [header];
@@ -68,12 +72,49 @@ function buildSourceOutline(content: string, maxChars: number): string {
   return chosen.join("\n");
 }
 
+function isLeadInParagraph(paragraph: string): boolean {
+  const trimmed = paragraph.trim();
+  if (!trimmed) return false;
+  const firstLine = trimmed.split("\n")[0]!.trim().toLowerCase();
+  if (firstLine.startsWith("```")) return true;
+  if (!firstLine.endsWith(":")) return false;
+  return /^(usage|example|for example|e\.g\.|like this|try it|quick start|install|here'?s how|how to)/.test(
+    firstLine
+  );
+}
+
+/** Cuts README text before a paragraph that leads into a code block. */
+function clipReadmeAtBoundary(content: string, cap: number): string {
+  if (content.length <= cap) return content;
+  const paragraphs = content.split(/\n{2,}/);
+  let kept = "";
+  for (let index = 0; index < paragraphs.length; index++) {
+    const paragraph = paragraphs[index]!;
+    const addition = kept ? `\n\n${paragraph}` : paragraph;
+    if (kept.length + addition.length > cap) break;
+    const next = paragraphs[index + 1] ?? "";
+    // Stop before an introducing sentence whose next paragraph is a code block.
+    if (isLeadInParagraph(paragraph) && next.trimStart().startsWith("```")) break;
+    kept += addition;
+  }
+  if (!kept) {
+    const window = content.slice(0, cap);
+    const cut = Math.max(window.lastIndexOf("\n"), 0);
+    kept = content.slice(0, cut > 0 ? cut : cap);
+  }
+  return `${kept.replace(/\s+$/, "")}\n... truncated`;
+}
+
 function clipAtBoundary(content: string, cap: number): string {
   if (content.length <= cap) return content;
   const window = content.slice(0, cap);
   const fence = window.lastIndexOf("\n```");
   const cut = fence > cap * 0.4 ? fence + 1 : Math.max(window.lastIndexOf("\n\n"), 0);
   return `${content.slice(0, cut)}\n... truncated`;
+}
+
+function renderReadme(content: string, cap: number): string {
+  return cap >= content.length ? content : clipReadmeAtBoundary(content, cap);
 }
 
 export function renderDigest(input: RenderDigestInput): RenderedDigest {
@@ -116,6 +157,8 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
       if (file.outlineFromSource) {
         content = buildSourceOutline(content, file.maxChars ?? 3200);
       } else if (file.maxChars !== undefined && isReadmePath(file.path)) {
+        content = renderReadme(content, file.maxChars);
+      } else if (file.maxChars !== undefined && content.length > file.maxChars) {
         content = clipAtBoundary(content, file.maxChars);
       }
     }
@@ -183,6 +226,17 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
   if (headerLines.length >= 4) {
     headerLines[2] = includedHeader;
     headerLines[3] = tokenHeader;
+    if (plan.mode === "budget" && plan.budgetTokens) {
+      const usedPercent = Math.min(
+        100,
+        Math.round((estimatedTokens / Math.max(1, plan.budgetTokens)) * 100)
+      );
+      headerLines.splice(
+        4,
+        0,
+        `Budget used: ≈ ${usedPercent}% of ${plan.budgetTokens.toLocaleString()} tokens`
+      );
+    }
   }
   text = headerLines.join("\n");
 

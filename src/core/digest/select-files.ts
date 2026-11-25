@@ -124,6 +124,16 @@ export function formatSymbolOutline(
   return lines.join("\n");
 }
 
+/**
+ * An outline that only contains its header and truncation notes carries no
+ * declarations, so callers fall back to capped full text instead.
+ */
+export function isEmptyOutline(outline: string): boolean {
+  return outline
+    .split("\n")
+    .every((line) => !line.trim() || line.trim().startsWith("//"));
+}
+
 const MANIFEST_NAMES = new Set([
   "package.json",
   "cargo.toml",
@@ -146,9 +156,14 @@ const MANIFEST_NAMES = new Set([
   "docker-compose.yaml",
 ]);
 
-const MAX_README_CHARS = 4000;
+const MAX_README_CHARS = 8000;
 const MAX_MANIFEST_CHARS = 4000;
 const MAX_REQUIRED_MANIFESTS = 12;
+/** Files at or below this size are always included in full, never outlined. */
+const SMALL_FILE_TOKENS = 400;
+/** Per design/architecture document character cap (≈ 4,000 tokens). */
+const MAX_DESIGN_DOC_CHARS = 16_000;
+const MAX_DESIGN_DOCS = 3;
 const TREE_BUDGET_SHARE = 0.15;
 
 function normalisePrefix(prefix: string | undefined): string {
@@ -285,7 +300,16 @@ function whyTags(
   const importedBy = importInDegree.get(file.path) ?? 0;
   if (importedBy > 0) tags.push(`imported by ${importedBy}`);
   if (!file.path.includes("/")) tags.push("top-level");
-  if (file.size > 0 && file.size <= 4096) tags.push("small");
+  // Only tag as "small" for full-text files under ~1k tokens (4096 chars).
+  // Outline files are always small; don't tag them.
+  if (
+    !file.outlineOnly &&
+    !file.outlineFromSource &&
+    file.size > 0 &&
+    file.size <= 4096
+  ) {
+    tags.push("small");
+  }
   return tags.slice(0, 4);
 }
 
@@ -335,7 +359,37 @@ function isConfigFile(name: string): boolean {
   );
 }
 
+/** Design/architecture markdown, which is allowed even inside docs/ and wiki/. */
+export function isDesignDocPath(filePath: string): boolean {
+  const normalised = filePath.replace(/\\/g, "/").toLowerCase();
+  const base = normalised.split("/").pop() ?? "";
+  if (!base.endsWith(".md")) return false;
+  if (/^(architecture|design)/.test(base)) return true;
+  return /(^|\/)(docs|doc|wiki)\//.test(normalised);
+}
+
+/** Directories demoted out of the digest entirely unless explicitly requested. */
+const HIDDEN_DIGEST_DIRS = new Set([
+  "bench",
+  "benchmarks",
+  "tsc",
+  "resolution",
+  "integration",
+  "treeshake",
+]);
+
+function isHiddenDigestDir(
+  filePath: string,
+  prefix: string,
+  includeMatchers: Array<(p: string) => boolean>
+): boolean {
+  if (isDemotionExempt(prefix, includeMatchers, filePath)) return false;
+  const segments = filePath.replace(/\\/g, "/").toLowerCase().split("/");
+  return segments.some((segment) => HIDDEN_DIGEST_DIRS.has(segment));
+}
+
 function isHardExcluded(path: string, prefix: string, includeMatchers: Array<(p: string) => boolean>): boolean {
+  const designDoc = isDesignDocPath(path);
   const segments = path.toLowerCase().split("/");
   const name = segments[segments.length - 1] ?? "";
   const exempt = (seg: string) =>
@@ -371,12 +425,15 @@ function isHardExcluded(path: string, prefix: string, includeMatchers: Array<(p:
   if (segments.some((seg) => seg === "v1" || seg === "v2" || seg === "v3" || seg === "legacy" || seg === "old")) {
     if (!segments.some((seg) => exempt(seg))) return true;
   }
-  // wiki / docs
-  if (segments.some((seg) => seg === "wiki" || seg === "docs" || seg === "doc" || seg === "documentation")) {
+  // wiki / docs (design and architecture docs stay eligible)
+  if (
+    !designDoc &&
+    segments.some((seg) => seg === "wiki" || seg === "docs" || seg === "doc" || seg === "documentation")
+  ) {
     if (!segments.some((seg) => exempt(seg))) return true;
   }
   // any hard-excluded segment
-  if (segments.some((seg) => DIGEST_HARD_EXCLUDED_SEGMENTS.has(seg))) {
+  if (!designDoc && segments.some((seg) => DIGEST_HARD_EXCLUDED_SEGMENTS.has(seg))) {
     if (!segments.some((seg) => exempt(seg))) return true;
   }
   return false;
@@ -476,6 +533,10 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       omitted.push({ path: entry.path, reason: "generated file" });
       continue;
     }
+    if (isHiddenDigestDir(entry.path, prefix, includeMatchers)) {
+      omitted.push({ path: entry.path, reason: "demoted directory" });
+      continue;
+    }
     if (isHardExcluded(entry.path, prefix, includeMatchers)) {
       omitted.push({ path: entry.path, reason: "excluded by default" });
       continue;
@@ -517,8 +578,9 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     readmeKeep.add(entry.path);
   }
 
-  // Keep at most one non-README markdown file.
+  // Keep up to three design/architecture docs plus one other markdown file.
   let nonReadmeMarkdownKept = false;
+  let designDocsKept = 0;
 
   const keptCandidates: DigestEntry[] = [];
   for (const entry of candidates) {
@@ -528,11 +590,18 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     }
     const name = (entry.path.split("/").pop() ?? "").toLowerCase();
     if (!isReadmePath(entry.path) && name.endsWith(".md")) {
-      if (nonReadmeMarkdownKept) {
+      if (isDesignDocPath(entry.path)) {
+        if (designDocsKept >= MAX_DESIGN_DOCS) {
+          omitted.push({ path: entry.path, reason: "design doc limit" });
+          continue;
+        }
+        designDocsKept++;
+      } else if (nonReadmeMarkdownKept) {
         omitted.push({ path: entry.path, reason: "duplicate markdown" });
         continue;
+      } else {
+        nonReadmeMarkdownKept = true;
       }
-      nonReadmeMarkdownKept = true;
     }
     keptCandidates.push(entry);
   }
@@ -732,6 +801,7 @@ function isPrivateToolingManifest(path: string): boolean {
     const treeTokens = options.includeTree === false ? 0 : estimateTokens(treeText.length);
     const fileTokenBudget = Math.max(0, budget - treeTokens);
     const fileCharBudget = fileTokenBudget * 4;
+    const readmeCap = Math.max(600, Math.min(MAX_README_CHARS, Math.floor(fileCharBudget * 0.1)));
 
     let requiredChars = 0;
     const required = candidates
@@ -749,14 +819,24 @@ function isPrivateToolingManifest(path: string): boolean {
       let outlineText: string | undefined;
       let isOutline = false;
 
-      if (isOutlineCandidate && estimateTokens(knownChars) > 3000) {
-        outlineText = formatSymbolOutline(symbols!);
-        effectiveChars = outlineText.length;
-        isOutline = true;
+      if (
+        isOutlineCandidate &&
+        estimateTokens(knownChars) > 3000 &&
+        estimateTokens(knownChars) >= SMALL_FILE_TOKENS
+      ) {
+        const outline = formatSymbolOutline(symbols!);
+        if (!isEmptyOutline(outline)) {
+          outlineText = outline;
+          effectiveChars = outline.length;
+          isOutline = true;
+        } else {
+          // No declarations survived: keep capped full text instead.
+          effectiveChars = Math.min(knownChars, Math.max(256, Math.floor(fileCharBudget * 0.08)));
+        }
       }
 
       let cap = isReadme
-        ? Math.min(MAX_README_CHARS, knownChars)
+        ? Math.min(readmeCap, knownChars)
         : isManifest
           ? Math.min(MAX_MANIFEST_CHARS, knownChars)
           : effectiveChars;
@@ -764,7 +844,7 @@ function isPrivateToolingManifest(path: string): boolean {
       if (requiredChars + cap > fileCharBudget) {
         if (!isOutline && isOutlineCandidate) {
           const altOutline = formatSymbolOutline(symbols!);
-          if (requiredChars + altOutline.length <= fileCharBudget) {
+          if (!isEmptyOutline(altOutline) && requiredChars + altOutline.length <= fileCharBudget) {
             outlineText = altOutline;
             isOutline = true;
             cap = altOutline.length;
@@ -858,7 +938,8 @@ function isPrivateToolingManifest(path: string): boolean {
         ...item,
         centralTag:
           item.isCentral &&
-          ((importInDegree?.get(item.entry.path) ?? 0) >= 5 || rank < 10),
+          ((importInDegree?.get(item.entry.path) ?? 0) >= 5 ||
+            (rank < 10 && (importInDegree?.get(item.entry.path) ?? 0) >= 3)),
       }));
 
     const isExempt = (p: string) => isDemotionExempt(prefix, includeMatchers, p);
@@ -871,98 +952,158 @@ function isPrivateToolingManifest(path: string): boolean {
     const candidateQueue = [...primary, ...demoted];
 
     const SECTION_OVERHEAD_CHARS = 128;
+    const usedChars = () => getUsedChars(files) + files.length * SECTION_OVERHEAD_CHARS;
+    const fileCap = Math.max(256, Math.floor(fileCharBudget * 0.08));
+    const designDocsSelected = () =>
+      files.filter((file) => isDesignDocPath(file.path)).length;
+    const hasRoom = (chars: number) =>
+      usedChars() + chars + SECTION_OVERHEAD_CHARS <= fileCharBudget;
 
     for (const item of candidateQueue) {
+      if (selectedSet.has(item.entry.path)) continue;
       const symbols = input.symbolMap?.get(item.entry.path);
       const isOutlineCandidate = !!(symbols && symbols.length > 0);
-      let effectiveChars = item.entry.size;
+      const isDesignDoc = isDesignDocPath(item.entry.path);
+      const perFileCap = isDesignDoc ? Math.min(fileCap, MAX_DESIGN_DOC_CHARS) : fileCap;
+      const isSmall = item.tokens < SMALL_FILE_TOKENS;
 
-      if (oversizedCentralPaths.has(item.entry.path)) {
-        const outlineChars = Math.min(3200, Math.max(256, Math.floor(fileCharBudget * 0.08)));
-        files.push({
-          path: item.entry.path,
-          size: outlineChars,
-          why: ["outline", "central"],
-          maxChars: outlineChars,
-          required: false,
-          outlineOnly: true,
-          outlineFromSource: true,
-        });
-        selectedSet.add(item.entry.path);
-        continue;
-      }
-      let outlineText: string | undefined;
-      let isOutline = false;
-
-      const isCoreOrSchemas =
-        item.entry.path.endsWith("/core.ts") ||
-        item.entry.path.endsWith("/schemas.ts") ||
-        item.entry.path === "core.ts" ||
-        item.entry.path === "schemas.ts";
-
-      const fileCap = Math.max(256, Math.floor(fileCharBudget * 0.08));
-      const lowEvidence =
-        (importInDegree?.get(item.entry.path) ?? 0) < 3 && !entryPointSet.has(item.entry.path);
-      if (
-        isOutlineCandidate &&
-        (item.tokens > 3000 || isCoreOrSchemas || item.entry.size > fileCap || lowEvidence)
-      ) {
-        outlineText = formatSymbolOutline(symbols!);
-        effectiveChars = outlineText.length;
-        isOutline = true;
-      }
-      if (effectiveChars > fileCap) {
-        effectiveChars = fileCap;
-        if (outlineText) outlineText = outlineText.slice(0, fileCap);
-      }
-
-      const needsSourceOutline = !isOutlineCandidate && (lowEvidence || item.tokens > 3000);
-      if (needsSourceOutline) {
-        const outlineChars = Math.min(fileCap, Math.max(256, Math.floor(fileCharBudget * 0.08)));
-        files.push({
-          path: item.entry.path,
-          size: outlineChars,
-          why: lowEvidence ? ["outline"] : ["outline", "large"],
-          maxChars: outlineChars,
-          required: false,
-          outlineOnly: true,
-          outlineFromSource: true,
-        });
-        selectedSet.add(item.entry.path);
-        continue;
-      }
-
-      const usedChars = getUsedChars(files) + files.length * SECTION_OVERHEAD_CHARS;
-      if (usedChars + effectiveChars + SECTION_OVERHEAD_CHARS > fileCharBudget) {
-        if (!isOutline && isOutlineCandidate) {
-          const altOutline = formatSymbolOutline(symbols!);
-          if (usedChars + altOutline.length + SECTION_OVERHEAD_CHARS <= fileCharBudget) {
-            outlineText = altOutline;
-            effectiveChars = altOutline.length;
-            isOutline = true;
-          } else {
-            omitted.push({ path: item.entry.path, reason: "token budget" });
-            continue;
-          }
-        } else {
+      // Small files are always full text, never outlines.
+      if (isSmall) {
+        if (!hasRoom(item.entry.size)) {
           omitted.push({ path: item.entry.path, reason: "token budget" });
+          continue;
+        }
+        files.push({
+          path: item.entry.path,
+          size: item.entry.size,
+          why: item.centralTag ? ["central"] : [],
+          maxChars: item.entry.size,
+          required: false,
+        });
+        selectedSet.add(item.entry.path);
+        continue;
+      }
+
+      // Prefer full text up to the per-file cap before any outline substitution.
+      const fullChars = Math.min(item.entry.size, perFileCap);
+      if (hasRoom(fullChars)) {
+        files.push({
+          path: item.entry.path,
+          size: fullChars,
+          why: item.centralTag ? ["central"] : [],
+          maxChars: fullChars,
+          required: false,
+        });
+        selectedSet.add(item.entry.path);
+        continue;
+      }
+
+      const symbolOutline = isOutlineCandidate ? formatSymbolOutline(symbols!) : "";
+      if (isOutlineCandidate && !isEmptyOutline(symbolOutline)) {
+        const outlineChars = Math.min(symbolOutline.length, perFileCap);
+        if (hasRoom(outlineChars)) {
+          files.push({
+            path: item.entry.path,
+            size: outlineChars,
+            why: item.centralTag ? ["outline", "central"] : ["outline"],
+            maxChars: outlineChars,
+            required: false,
+            outlineOnly: true,
+            outlineText: symbolOutline.slice(0, outlineChars),
+          });
+          selectedSet.add(item.entry.path);
           continue;
         }
       }
 
-      const why: string[] = [];
-      if (isOutline) why.push("outline");
-      if (item.centralTag) why.push("central");
+      // No usable symbols (or no outline room): keep capped full text.
+      const cappedChars = Math.min(item.entry.size, perFileCap);
+      if (cappedChars >= 256 && hasRoom(cappedChars)) {
+        files.push({
+          path: item.entry.path,
+          size: cappedChars,
+          why: item.centralTag ? ["central"] : ["full"],
+          maxChars: cappedChars,
+          required: false,
+        });
+        selectedSet.add(item.entry.path);
+        continue;
+      }
+
+      omitted.push({ path: item.entry.path, reason: "token budget" });
+    }
+
+    // Design/architecture documents are added while budget remains.
+    for (const item of scored) {
+      if (designDocsSelected() >= MAX_DESIGN_DOCS) break;
+      if (selectedSet.has(item.entry.path) || !isDesignDocPath(item.entry.path)) continue;
+      const remaining =
+        fileCharBudget - usedChars() - SECTION_OVERHEAD_CHARS;
+      if (remaining < 400) break;
+      const cap = Math.min(MAX_DESIGN_DOC_CHARS, item.entry.size, remaining);
       files.push({
         path: item.entry.path,
-        size: effectiveChars,
-        why,
-        maxChars: effectiveChars,
+        size: cap,
+        why: ["design doc"],
+        maxChars: cap,
         required: false,
-        outlineOnly: isOutline,
-        outlineText,
       });
       selectedSet.add(item.entry.path);
+    }
+
+    // Fill any leftover budget with the next-best source files, never outlines
+    // for files that are small enough to read in full.
+    for (const item of scored) {
+      if (selectedSet.has(item.entry.path)) continue;
+      if (isDesignDocPath(item.entry.path) || isManifestPath(item.entry.path) || isReadmePath(item.entry.path)) {
+        continue;
+      }
+      const remaining = fileCharBudget - usedChars() - SECTION_OVERHEAD_CHARS;
+      if (remaining < 256) break;
+      const isSmall = item.tokens < SMALL_FILE_TOKENS;
+      const symbols = input.symbolMap?.get(item.entry.path);
+      if (isSmall) {
+        if (item.entry.size <= remaining) {
+          files.push({
+            path: item.entry.path,
+            size: item.entry.size,
+            why: ["fill"],
+            maxChars: item.entry.size,
+            required: false,
+          });
+          selectedSet.add(item.entry.path);
+        }
+        continue;
+      }
+      if (symbols && symbols.length > 0) {
+        const outline = formatSymbolOutline(symbols!);
+        if (!isEmptyOutline(outline)) {
+          if (outline.length <= remaining) {
+            files.push({
+              path: item.entry.path,
+              size: outline.length,
+              why: ["outline", "fill"],
+              maxChars: outline.length,
+              required: false,
+              outlineOnly: true,
+              outlineText: outline,
+            });
+            selectedSet.add(item.entry.path);
+          }
+          continue;
+        }
+      }
+      const cap = Math.min(item.entry.size, remaining, Math.max(3200, fileCap));
+      if (cap >= 256) {
+        files.push({
+          path: item.entry.path,
+          size: cap,
+          why: ["fill"],
+          maxChars: cap,
+          required: false,
+        });
+        selectedSet.add(item.entry.path);
+      }
     }
   }
 
