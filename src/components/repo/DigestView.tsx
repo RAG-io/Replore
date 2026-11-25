@@ -298,7 +298,9 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
             <ProvenanceBadge kind={DIGEST_SURFACE} compact />
           </div>
           <p className="mt-1 text-xs text-[var(--text-subtle)]">
-            Inspect the tree or build a plain-text digest that fits a token budget.
+            Pack the repository&apos;s most useful files into one text file you can paste into
+            ChatGPT, Claude, or another AI assistant. Pick a size that fits that assistant. No AI is
+            used to build it.
           </p>
         </div>
         <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-subtle)]">
@@ -402,12 +404,16 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                   mode === "budget" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
                 }`}
               >
-                Token budget
+                Context budget
               </button>
             </div>
 
             {mode === "budget" && (
               <div className="space-y-2">
+                <p className="text-[10px] leading-relaxed text-[var(--text-subtle)]">
+                  Pick the size that matches the assistant you will paste this into. Nothing here is
+                  sent to an AI.
+                </p>
                 <div className="flex flex-wrap gap-1.5">
                   {PRESETS.map((preset) => (
                     <button
@@ -441,6 +447,13 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                   className="field font-mono text-[11px]"
                 />
               </div>
+            )}
+
+            {mode === "full" && (
+              <p className="text-[10px] leading-relaxed text-[var(--text-subtle)]">
+                Includes every eligible file, up to the server&apos;s file and size limits. Still
+                built without AI.
+              </p>
             )}
 
             <button

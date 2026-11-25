@@ -6,8 +6,8 @@ import { Check } from "lucide-react";
 const LIMITS = [
   { name: "Public Repositories", limit: "3 per UTC day", note: "Opening a repo indexes structure and symbols; re-opening cached repos is free" },
   { name: "Chat Questions", limit: "15 per UTC day", note: "Codebase Q&A with citations checked against source lines read" },
-  { name: "AI Extras", limit: "6 per UTC day", note: "Deep architectural explanations and structured summaries" },
-  { name: "Digests", limit: "10 per UTC day", note: "ASCII tree and token-budget source digests" },
+  { name: "AI Extras", limit: "6 per UTC day", note: "Overview summaries and system-design generation on a cache miss" },
+  { name: "Digests", limit: "10 per UTC day", note: "One text file of the repository's key files, ready to paste into an AI assistant; built without AI" },
   { name: "Cache Writes", limit: "10 MB per UTC day", note: "Fast on-demand file and syntax highlight cache" },
 ];
 

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AppTopBar } from "@/components/app-shell/AppTopBar";
 import { clearRecents } from "@/lib/recents";
 import { clearAllSessions } from "@/lib/chat-store";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Key,
   Check,
@@ -34,6 +35,7 @@ export default function SettingsPage() {
   const [showGithub, setShowGithub] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [clearedSuccess, setClearedSuccess] = useState(false);
+  const [showClearDialog, setShowClearDialog] = useState(false);
 
   const [quota, setQuota] = useState<QuotaData | null>(null);
   const [loadingQuota, setLoadingQuota] = useState(false);
@@ -95,9 +97,10 @@ export default function SettingsPage() {
   };
 
   const handleClearLocalData = () => {
-    if (!window.confirm("Are you sure you want to clear recent repositories, chat history, and stored API keys?")) {
-      return;
-    }
+    setShowClearDialog(true);
+  };
+
+  const handleConfirmClear = () => {
     try {
       clearRecents();
       clearAllSessions();
@@ -109,6 +112,8 @@ export default function SettingsPage() {
       setTimeout(() => setClearedSuccess(false), 3000);
     } catch {
       // Storage blocked
+    } finally {
+      setShowClearDialog(false);
     }
   };
 
@@ -180,7 +185,7 @@ export default function SettingsPage() {
               {[
                 { label: "Repositories", used: quota?.repos.used ?? 0, limit: quota?.repos.limit ?? 3 },
                 { label: "Questions", used: quota?.questions.used ?? 0, limit: quota?.questions.limit ?? 15 },
-                { label: "AI Extras", used: quota?.aiExtras.used ?? 0, limit: quota?.aiExtras.limit ?? 6 },
+                { label: "AI extras", used: quota?.aiExtras.used ?? 0, limit: quota?.aiExtras.limit ?? 6 },
                 { label: "Digests", used: quota?.digests.used ?? 0, limit: quota?.digests.limit ?? 10 },
                 {
                   label: "Cache Writes",
@@ -210,6 +215,11 @@ export default function SettingsPage() {
                 </div>
               ))}
             </div>
+            <p className="border-t border-[var(--border-faint)] px-3.5 py-2.5 text-[10px] leading-relaxed text-[var(--text-subtle)]">
+              AI extras cover Overview summaries and system-design generation when a cached result
+              is missing. Dependency diagrams and digests rendered from the index are deterministic
+              and use none.
+            </p>
           </section>
 
           {/* Section 2: BYOK (Bring Your Own Key) */}
@@ -357,6 +367,17 @@ export default function SettingsPage() {
         </div>
       </div>
       </main>
+
+      <ConfirmDialog
+        open={showClearDialog}
+        onConfirm={handleConfirmClear}
+        onCancel={() => setShowClearDialog(false)}
+        title="Clear local browser data"
+        message="Are you sure you want to clear recent repositories, chat history, and stored API keys? This action cannot be undone."
+        confirmText="Clear data"
+        cancelText="Cancel"
+        destructive
+      />
     </div>
   );
 }

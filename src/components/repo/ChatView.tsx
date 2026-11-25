@@ -881,13 +881,26 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
             <div className="mt-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] text-[var(--text-subtle)]">
               Resets {resetLabel}
             </div>
-            <button
-              type="button"
-              onClick={() => setQuotaError(null)}
-              className="btn-cta mt-4 w-full py-2 text-xs"
-            >
-              Got it
-            </button>
+            {quotaError.code === "QUOTA_QUESTIONS_EXHAUSTED" && (
+              <Link
+                href={repoPath(owner, repo, "digest")}
+                className="btn-secondary-pill mt-4 w-full py-2 text-xs"
+              >
+                Generate a digest instead
+              </Link>
+            )}
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQuotaError(null)}
+                className="btn-cta flex-1 py-2 text-xs"
+              >
+                Got it
+              </button>
+              <Link href="/pricing" className="btn-secondary-pill py-2 text-xs">
+                View limits
+              </Link>
+            </div>
           </div>
         </div>
       )}

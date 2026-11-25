@@ -209,7 +209,7 @@ export function QuotaMeter({
             {[
               ["Repositories", quota?.repos],
               ["Chat questions", quota?.questions],
-              ["AI summaries", quota?.aiExtras],
+              ["AI extras", quota?.aiExtras],
               ["Digests", quota?.digests],
             ].map(([label, row]) => {
               const value = row as { used: number; limit: number } | undefined;

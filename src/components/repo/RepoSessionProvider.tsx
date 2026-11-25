@@ -1,8 +1,9 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from "react";
-import { addRecent, QUOTA_UPDATED_EVENT } from "@/lib/recents";
+import { addRecent, getRecents, QUOTA_UPDATED_EVENT } from "@/lib/recents";
 import { friendlyErrorMessage, formatResetTimeLocal } from "@/lib/error-messages";
+import { repoPath } from "@/lib/repo-params";
 import { Clock, X } from "lucide-react";
 import Link from "next/link";
 
@@ -84,6 +85,7 @@ export function RepoSessionProvider({
   const [error, setError] = useState<{ code: string; message: string; friendlyMessage: string; resetAt?: string } | undefined>();
   const [showQuotaModal, setShowQuotaModal] = useState(false);
   const [reposLimit, setReposLimit] = useState<number | undefined>();
+  const [recentRepo, setRecentRepo] = useState<{ owner: string; repo: string } | null>(null);
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearSlowTimer = useCallback(() => {
@@ -100,12 +102,20 @@ export function RepoSessionProvider({
     setStatus("failed");
     if (limit) setReposLimit(limit);
     if (code === "QUOTA_REPOS_EXHAUSTED") {
+      // Offer a repository the visitor already opened today: re-opening it is
+      // free, and its digest has its own separate daily allowance.
+      const previous = getRecents().find(
+        (item) =>
+          item.owner.toLowerCase() !== owner.toLowerCase() ||
+          item.repo.toLowerCase() !== repo.toLowerCase()
+      );
+      setRecentRepo(previous ? { owner: previous.owner, repo: previous.repo } : null);
       setShowQuotaModal(true);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent(QUOTA_UPDATED_EVENT));
       }
     }
-  }, [clearSlowTimer]);
+  }, [clearSlowTimer, owner, repo]);
 
   const openRepo = useCallback(async () => {
     setStatus("opening");
@@ -266,26 +276,36 @@ export function RepoSessionProvider({
               <strong>{reposLimit ?? "the available"} distinct repositories</strong> today. Replore runs entirely on free-tier infrastructure.
             </p>
 
+            <p className="text-sm text-[var(--text-muted)] leading-relaxed mb-4">
+              {recentRepo
+                ? "Repositories you already opened today stay free to revisit. You can still build a digest from one of them — digests use a separate allowance and do not need a new repository."
+                : "Repositories you already opened today stay free to revisit from your recents."}
+            </p>
+
             <div className="p-3 mb-5 rounded-[var(--radius-sm)] bg-[var(--bg-card)] border border-[var(--border)] flex items-center justify-between gap-3 text-xs">
               <span className="text-[var(--text-muted)]">Quota resets:</span>
               <span className="font-mono font-semibold text-[var(--text)] text-right">{formattedResetTime}</span>
             </div>
 
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setShowQuotaModal(false)}
+              <Link
+                href={recentRepo ? repoPath(recentRepo.owner, recentRepo.repo, "digest") : "/"}
                 className="flex-1 btn-cta"
               >
-                Got it
-              </button>
+                {recentRepo ? "Generate a digest" : "Explore Replore"}
+              </Link>
               <Link
                 href="/pricing"
                 className="btn-secondary-pill"
               >
-                View Limits
+                View limits
               </Link>
             </div>
+            {recentRepo && (
+              <p className="mt-3 text-center font-mono text-[10px] text-[var(--text-subtle)]">
+                Digest source: {recentRepo.owner}/{recentRepo.repo}
+              </p>
+            )}
           </div>
         </div>
       )}
