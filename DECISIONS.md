@@ -293,3 +293,9 @@ This document records all significant technical choices, validations, and deviat
 - Every cross-node edge in the deterministic skeleton is emitted as a verified, solid edge with its original file samples. Model output may only relabel those edges or add dashed edges between existing ids; tooling nodes are merged and classified by path rules before the model runs.
 - Flat repositories build a file-level skeleton from resolved imports when the module graph has fewer than six cross-node edges. System input always carries a real README excerpt cut at a paragraph or fence boundary, and generation retries once with a shorter input and smaller output cap if the first call fails.
 - Digest selection emits outlines rather than full text for low-evidence files, generates outlines from source when no symbol metadata exists, penalizes type-only modules, and restricts the central tag to high in-degree or top-ranked files. Collapsed tree directories list their highest in-degree files before the summary line.
+
+## Decision 23: Readable diagrams and budget-led digest selection
+
+- The system view counts verified connections from the edges it actually renders, shows the one-line role on each card (with a deterministic "N files, top: <file>" fallback), hides isolated components until requested, and routes edges around unrelated group boxes.
+- The dependency view defaults to the deterministic layered module layout; the force layout is an opt-in mode. Labels strip the shared path prefix down to the first informative directory, and locales, legacy versions and tooling stay hidden until requested.
+- Digest selection prefers full text up to the per-file cap for top-ranked files, treats files under roughly 400 tokens as full text, emits top-level-only outlines otherwise, excludes demoted tooling directories, and admits up to three design documents when budget remains. The README cap scales with the budget to 8,000 characters and cuts before a code-block lead-in.
