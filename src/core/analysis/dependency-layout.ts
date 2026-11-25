@@ -235,3 +235,163 @@ export function computeDependencyLayout(
 
   return { positions, radii, width, height };
 }
+
+export interface ModuleLayeredOptions {
+  padding?: number;
+  horizontalGap?: number;
+  verticalGap?: number;
+}
+
+export interface ModuleLayeredResult {
+  positions: Map<string, { x: number; y: number }>;
+  radii: Map<string, number>;
+  width: number;
+  height: number;
+  edges: Array<{ source: string; target: string; path: string }>;
+  ranks: string[][];
+  backEdgeCount: number;
+}
+
+/**
+ * Deterministic layered layout for the module dependency graph.
+ *
+ * Cycles are broken by removing DFS back edges from ranking; those edges are
+ * still drawn with a wider bow. Nodes are grouped into columns by longest
+ * path so the result is stable across runs and reads left to right.
+ */
+export function computeModuleLayeredLayout(
+  nodes: DependencyLayoutInputNode[],
+  edges: DependencyLayoutInputEdge[],
+  options: ModuleLayeredOptions = {}
+): ModuleLayeredResult {
+  const padding = options.padding ?? 36;
+  const horizontalGap = options.horizontalGap ?? 96;
+  const verticalGap = options.verticalGap ?? 34;
+
+  const sorted = [...nodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const radii = new Map<string, number>();
+  for (const node of sorted) {
+    radii.set(node.id, clamp(9 + Math.sqrt(Math.max(1, node.fileCount)) * 2.1, 10, 30));
+  }
+  if (sorted.length === 0) {
+    return {
+      positions: new Map(),
+      radii,
+      width: padding * 2,
+      height: padding * 2,
+      edges: [],
+      ranks: [],
+      backEdgeCount: 0,
+    };
+  }
+
+  const ids = sorted.map((node) => node.id);
+  const adjacency = new Map<string, string[]>();
+  for (const id of ids) adjacency.set(id, []);
+  for (const edge of edges) {
+    if (!adjacency.has(edge.source) || !adjacency.has(edge.target) || edge.source === edge.target) continue;
+    adjacency.get(edge.source)!.push(edge.target);
+  }
+  for (const targets of adjacency.values()) targets.sort();
+
+  const state = new Map<string, 0 | 1 | 2>();
+  const backEdges = new Set<string>();
+  const postOrder: string[] = [];
+  const key = (from: string, to: string) => `${from}\u0000${to}`;
+
+  function visit(id: string): void {
+    state.set(id, 1);
+    for (const target of adjacency.get(id) ?? []) {
+      const current = state.get(target) ?? 0;
+      if (current === 1) backEdges.add(key(id, target));
+      else if (current === 0) visit(target);
+    }
+    state.set(id, 2);
+    postOrder.push(id);
+  }
+
+  for (const id of ids) {
+    if ((state.get(id) ?? 0) === 0) visit(id);
+  }
+
+  const topological = [...postOrder].reverse();
+  const ranks = new Map<string, number>();
+  for (const id of ids) ranks.set(id, 0);
+  for (const id of topological) {
+    const rank = ranks.get(id) ?? 0;
+    for (const target of adjacency.get(id) ?? []) {
+      if (backEdges.has(key(id, target))) continue;
+      if ((ranks.get(target) ?? 0) < rank + 1) ranks.set(target, rank + 1);
+    }
+  }
+
+  const maxRank = Math.max(...ids.map((id) => ranks.get(id) ?? 0));
+  const rankLists: string[][] = Array.from({ length: maxRank + 1 }, () => []);
+  for (const id of ids) rankLists[ranks.get(id) ?? 0]!.push(id);
+  for (const rank of rankLists) {
+    rank.sort((a, b) => {
+      const left = radii.get(a)!;
+      const right = radii.get(b)!;
+      return right - left || (a < b ? -1 : a > b ? 1 : 0);
+    });
+  }
+
+  const rankHeights = rankLists.map((rank) =>
+    rank.reduce((total, id) => total + radii.get(id)! * 2, 0) +
+    Math.max(0, rank.length - 1) * verticalGap
+  );
+  const rankWidths = rankLists.map((rank) =>
+    rank.reduce((max, id) => Math.max(max, radii.get(id)! * 2), 0)
+  );
+  const maxHeight = Math.max(0, ...rankHeights);
+
+  const xCenters: number[] = [];
+  let cursorX = padding;
+  for (let rank = 0; rank < rankLists.length; rank++) {
+    xCenters.push(cursorX + rankWidths[rank]! / 2);
+    cursorX += rankWidths[rank]! + horizontalGap;
+  }
+
+  const positions = new Map<string, { x: number; y: number }>();
+  rankLists.forEach((rank, rankIndex) => {
+    let cursorY = padding + (maxHeight - rankHeights[rankIndex]!) / 2;
+    for (const id of rank) {
+      const radius = radii.get(id)!;
+      positions.set(id, { x: xCenters[rankIndex]!, y: cursorY + radius });
+      cursorY += radius * 2 + verticalGap;
+    }
+  });
+
+  const width = Math.ceil(cursorX - horizontalGap + padding);
+  const height = Math.ceil(maxHeight + padding * 2);
+
+  const routedEdges: Array<{ source: string; target: string; path: string }> = [];
+  for (const edge of edges) {
+    const from = positions.get(edge.source);
+    const to = positions.get(edge.target);
+    if (!from || !to || edge.source === edge.target) continue;
+    const fromRadius = radii.get(edge.source)!;
+    const toRadius = radii.get(edge.target)!;
+    const sx = from.x + fromRadius;
+    const sy = from.y;
+    const tx = to.x - toRadius;
+    const ty = to.y;
+    const span = Math.max(30, Math.abs(tx - sx));
+    const bow = backEdges.has(key(edge.source, edge.target)) ? -Math.min(150, 50 + span * 0.6) : 26;
+    routedEdges.push({
+      source: edge.source,
+      target: edge.target,
+      path: `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${(sx + bow).toFixed(1)} ${sy.toFixed(1)}, ${(tx - bow).toFixed(1)} ${ty.toFixed(1)}, ${tx.toFixed(1)} ${ty.toFixed(1)}`,
+    });
+  }
+
+  return {
+    positions,
+    radii,
+    width,
+    height,
+    edges: routedEdges,
+    ranks: rankLists,
+    backEdgeCount: backEdges.size,
+  };
+}

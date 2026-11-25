@@ -24,7 +24,10 @@ import {
   X,
 } from "lucide-react";
 
-import { computeDependencyLayout } from "@/core/analysis/dependency-layout";
+import {
+  computeDependencyLayout,
+  computeModuleLayeredLayout,
+} from "@/core/analysis/dependency-layout";
 import {
   computeLayeredLayout,
   buildLayeredSvg,
@@ -103,6 +106,7 @@ interface SystemComponent {
   kind: SystemComponentKind;
   paths: string[];
   tech?: string[];
+  fileCount?: number;
 }
 
 interface SystemEdge {
@@ -185,6 +189,58 @@ function languageColor(name: string | null): string {
 
 function truncate(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
+}
+
+/** Longest shared directory prefix across module ids, used to shorten labels. */
+function commonDirectoryPrefix(ids: string[]): string {
+  if (ids.length === 0) return "";
+  const split = ids.map((id) => id.split("/"));
+  const first = split[0]!;
+  const parts: string[] = [];
+  for (let index = 0; index < first.length - 1; index++) {
+    const segment = first[index]!;
+    if (split.every((partsOfId) => partsOfId.length > index + 1 && partsOfId[index] === segment)) {
+      parts.push(segment);
+    } else break;
+  }
+  // Keep at least one directory level in the label: stripping purely to bare
+  // file names loses useful context (v4/core rather than core).
+  while (parts.length > 0) {
+    const prefix = parts.join("/");
+    const everyRemainderIsLeaf = ids.every((id) => {
+      if (!id.startsWith(`${prefix}/`)) return true;
+      const rest = id.slice(prefix.length + 1);
+      return rest.length === 0 || !rest.includes("/");
+    });
+    if (!everyRemainderIsLeaf) break;
+    parts.pop();
+  }
+  return parts.join("/");
+}
+
+function shortModuleLabel(id: string, prefix: string): string {
+  if (prefix && id.startsWith(`${prefix}/`)) return id.slice(prefix.length + 1);
+  return id;
+}
+
+const SECONDARY_MODULE_PATTERN =
+  /(^|\/)(locales?|i18n|translations?|v1|v2|v3|legacy|old|bench|benchmarks?|perf|perftest|__tests__|tests?|spec|fixtures?|testdata|docs?|documentation|examples?|scripts|tsc|resolution|treeshake)(\/|$)/i;
+
+function isSecondaryModule(id: string): boolean {
+  return SECONDARY_MODULE_PATTERN.test(id);
+}
+
+function componentRoleLine(
+  role: string | undefined,
+  fileCount: number | undefined,
+  paths: string[] | undefined
+): string {
+  const trimmed = role?.trim();
+  if (trimmed) return truncate(trimmed, 80);
+  const top = paths?.[0];
+  const count = fileCount && fileCount > 0 ? fileCount : paths?.length ?? 1;
+  if (!top) return `${count} files`;
+  return `${count} files, top: ${top.split("/").pop() ?? top}`;
 }
 
 function formatCount(value: number): string {
@@ -351,6 +407,8 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
   const [error, setError] = useState<string | null>(null);
   const [minWeight, setMinWeight] = useState(1);
   const [hideIsolated, setHideIsolated] = useState(true);
+  const [showSecondary, setShowSecondary] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<"layered" | "force">("layered");
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -398,28 +456,75 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
     [edges]
   );
 
-  const layout = useMemo(
-    () => computeDependencyLayout(nodes, edges, { width: 960, height: 560 }),
-    [nodes, edges]
+  const baseNodes = useMemo(
+    () => (showSecondary ? nodes : nodes.filter((node) => !isSecondaryModule(node.id))),
+    [nodes, showSecondary]
   );
+  const baseNodeIds = useMemo(() => new Set(baseNodes.map((node) => node.id)), [baseNodes]);
 
-  const visibleEdges = useMemo(
-    () => edges.filter((edge) => edge.weight >= minWeight),
-    [edges, minWeight]
+  const baseEdges = useMemo(
+    () =>
+      edges.filter(
+        (edge) =>
+          edge.weight >= minWeight &&
+          baseNodeIds.has(edge.source) &&
+          baseNodeIds.has(edge.target)
+      ),
+    [edges, minWeight, baseNodeIds]
   );
 
   const connectedIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const edge of visibleEdges) {
+    for (const edge of baseEdges) {
       ids.add(edge.source);
       ids.add(edge.target);
     }
     return ids;
-  }, [visibleEdges]);
+  }, [baseEdges]);
 
   const visibleNodes = useMemo(
-    () => (hideIsolated ? nodes.filter((node) => connectedIds.has(node.id)) : nodes),
-    [nodes, hideIsolated, connectedIds]
+    () => (hideIsolated ? baseNodes.filter((node) => connectedIds.has(node.id)) : baseNodes),
+    [baseNodes, hideIsolated, connectedIds]
+  );
+  const visibleNodeIds = useMemo(() => new Set(visibleNodes.map((node) => node.id)), [visibleNodes]);
+
+  const visibleEdges = useMemo(
+    () =>
+      baseEdges.filter(
+        (edge) => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)
+      ),
+    [baseEdges, visibleNodeIds]
+  );
+
+  const layout = useMemo(() => {
+    if (layoutMode === "force") {
+      const result = computeDependencyLayout(visibleNodes, visibleEdges, {
+        width: 960,
+        height: 560,
+      });
+      return {
+        positions: result.positions,
+        radii: result.radii,
+        width: result.width,
+        height: result.height,
+        routedEdges: null as Map<string, string> | null,
+      };
+    }
+    const result = computeModuleLayeredLayout(visibleNodes, visibleEdges);
+    return {
+      positions: result.positions,
+      radii: result.radii,
+      width: result.width,
+      height: result.height,
+      routedEdges: new Map(
+        result.edges.map((edge) => [`${edge.source}->${edge.target}`, edge.path])
+      ),
+    };
+  }, [visibleNodes, visibleEdges, layoutMode]);
+
+  const labelPrefix = useMemo(
+    () => commonDirectoryPrefix(visibleNodes.map((node) => node.id)),
+    [visibleNodes]
   );
 
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
@@ -576,6 +681,35 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
             />
             <span>Hide isolated modules</span>
           </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={showSecondary}
+              onChange={(event) => setShowSecondary(event.target.checked)}
+              className="h-3.5 w-3.5 accent-[var(--primary)]"
+            />
+            <span>Show locales, legacy and tooling</span>
+          </label>
+          <div className="flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] p-1">
+            <button
+              type="button"
+              onClick={() => setLayoutMode("layered")}
+              className={`rounded-[4px] px-2 py-0.5 text-[10px] ${
+                layoutMode === "layered" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)]"
+              }`}
+            >
+              Layered
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode("force")}
+              className={`rounded-[4px] px-2 py-0.5 text-[10px] ${
+                layoutMode === "force" ? "bg-[var(--bg-active)] text-[var(--text)]" : "text-[var(--text-muted)]"
+              }`}
+            >
+              Force
+            </button>
+          </div>
           {activeId && (
             <button
               type="button"
@@ -594,7 +728,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
         {viewMode === "graph" ? (
           <div className="min-h-0 flex-1 overflow-auto bg-[var(--bg)]">
             <svg
-              viewBox={`0 0 960 560`}
+              viewBox={`0 0 ${layout.width} ${layout.height}`}
               className="h-[520px] w-full min-w-[720px] cursor-grab touch-none active:cursor-grabbing"
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
@@ -609,17 +743,18 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                 </pattern>
                 <marker
                   id="dep-arrow"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="3"
+                  markerWidth="8"
+                  markerHeight="8"
+                  markerUnits="userSpaceOnUse"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#87837a" />
+                  <path d="M 0 0 L 8 3 L 0 6 z" fill="#87837a" />
                 </marker>
               </defs>
-              <rect width="960" height="560" fill="url(#dep-grid)" />
+              <rect width={layout.width} height={layout.height} fill="url(#dep-grid)" />
 
               <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
                 {visibleEdges.map((edge, index) => {
@@ -632,10 +767,13 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                   const isActive =
                     !activeId || edge.source === activeId || edge.target === activeId;
                   const width = 1 + Math.log2(edge.weight + 1) * 0.85;
+                  const routed =
+                    layout.routedEdges?.get(`${edge.source}->${edge.target}`) ??
+                    curvePath(from, to, index);
                   return (
                     <path
                       key={`${edge.source}->${edge.target}`}
-                      d={curvePath(from, to, index)}
+                      d={routed}
                       fill="none"
                       stroke={isActive ? "var(--primary)" : "#33322d"}
                       strokeWidth={width}
@@ -651,7 +789,8 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                   const radius = layout.radii.get(node.id) ?? 10;
                   const color = languageColor(node.dominantLanguage);
                   const opacity = nodeOpacity(node.id);
-                  const showLabel = radius >= 13 || node.fileCount >= 12 || activeId === node.id;
+                  const showLabel = true;
+                  const label = shortModuleLabel(node.id, labelPrefix);
                   return (
                     <g
                       key={node.id}
@@ -686,7 +825,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                           <rect
                             x={radius + 4}
                             y={-10}
-                            width={truncate(node.id, 26).length * 6.2 + 6}
+                            width={label.length * 5.6 + 8}
                             height={17}
                             rx={3}
                             fill="var(--bg)"
@@ -700,7 +839,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                             fill="#aaa69b"
                             className="pointer-events-none select-none"
                           >
-                            {truncate(node.id, 26)}
+                            {label}
                           </text>
                         </>
                       )}
@@ -1032,6 +1171,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
   const [showTooling, setShowTooling] = useState(false);
+  const [showIsolated, setShowIsolated] = useState(false);
   const [viewMode, setViewMode] = useState<"diagram" | "list">("diagram");
   const [copied, setCopied] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -1117,25 +1257,60 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
 
   const diagram = payload?.diagram ?? null;
   const visibleDiagram = useMemo(() => {
-    if (!diagram || showTooling) return diagram;
-    const hiddenIds = new Set(
-      diagram.components.filter((component) => component.kind === "tooling").map((component) => component.id)
-    );
-    if (hiddenIds.size === 0) return diagram;
-    return {
-      ...diagram,
-      components: diagram.components.filter((component) => !hiddenIds.has(component.id)),
-      edges: diagram.edges.filter(
-        (edge) => !hiddenIds.has(edge.from) && !hiddenIds.has(edge.to)
-      ),
-      groups: diagram.groups
+    if (!diagram) return diagram;
+
+    let components = diagram.components;
+    let edges = diagram.edges;
+    let groups = diagram.groups;
+
+    if (!showTooling) {
+      const hiddenIds = new Set(
+        components.filter((component) => component.kind === "tooling").map((component) => component.id)
+      );
+      if (hiddenIds.size > 0) {
+        components = components.filter((component) => !hiddenIds.has(component.id));
+        edges = edges.filter((edge) => !hiddenIds.has(edge.from) && !hiddenIds.has(edge.to));
+        groups = groups
+          ?.map((group) => ({
+            ...group,
+            componentIds: group.componentIds.filter((id) => !hiddenIds.has(id)),
+          }))
+          .filter((group) => group.componentIds.length > 0);
+      }
+    }
+
+    if (!showIsolated) {
+      const connected = new Set<string>();
+      for (const edge of edges) {
+        connected.add(edge.from);
+        connected.add(edge.to);
+      }
+      const kept = new Set(
+        components.filter((component) => connected.has(component.id)).map((component) => component.id)
+      );
+      components = components.filter((component) => kept.has(component.id));
+      edges = edges.filter((edge) => kept.has(edge.from) && kept.has(edge.to));
+      groups = groups
         ?.map((group) => ({
           ...group,
-          componentIds: group.componentIds.filter((id) => !hiddenIds.has(id)),
+          componentIds: group.componentIds.filter((id) => kept.has(id)),
         }))
-        .filter((group) => group.componentIds.length > 0),
+        .filter((group) => group.componentIds.length > 0);
+    }
+
+    const verifiedEdges = edges.filter((edge) => edge.support === "verified").length;
+    return {
+      ...diagram,
+      components,
+      edges,
+      groups,
+      meta: {
+        ...diagram.meta,
+        verifiedEdges,
+        inferredEdges: edges.length - verifiedEdges,
+      },
     };
-  }, [diagram, showTooling]);
+  }, [diagram, showTooling, showIsolated]);
   const layout = useMemo(
     () => (visibleDiagram ? computeLayeredLayout(visibleDiagram) : null),
     [visibleDiagram]
@@ -1270,6 +1445,15 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
               />
               Show tooling
             </label>
+            <label className="mr-1 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+              <input
+                type="checkbox"
+                checked={showIsolated}
+                onChange={(event) => setShowIsolated(event.target.checked)}
+                className="h-3.5 w-3.5 accent-[var(--primary)]"
+              />
+              Show isolated
+            </label>
             <div className="mr-1 flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] p-1">
               <button
                 type="button"
@@ -1400,20 +1584,31 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                     />
                   );
                 })}
-                {hoveredEdge && layout.edges.map((edge) => {
-                  if (`${edge.from}->${edge.to}` !== hoveredEdge || !edge.label) return null;
+                {layout.edges.map((edge) => {
+                  if (!edge.label) return null;
+                  const alwaysShow = layout.edges.length <= 12;
+                  if (!alwaysShow && `${edge.from}->${edge.to}` !== hoveredEdge) return null;
                   return (
-                    <text
-                      key={`label-${edge.from}->${edge.to}`}
-                      x={edge.labelX}
-                      y={edge.labelY}
-                      fontSize={10}
-                      fill="#f3f0e8"
-                      textAnchor="middle"
-                      className="pointer-events-none"
-                    >
-                      {edge.label}
-                    </text>
+                    <g key={`label-${edge.from}->${edge.to}`} className="pointer-events-none">
+                      <rect
+                        x={edge.labelX - (edge.label.length * 3 + 5)}
+                        y={edge.labelY - 11}
+                        width={edge.label.length * 6 + 10}
+                        height={15}
+                        rx={3}
+                        fill="var(--bg)"
+                        fillOpacity={0.9}
+                      />
+                      <text
+                        x={edge.labelX}
+                        y={edge.labelY}
+                        fontSize={10}
+                        fill="#f3f0e8"
+                        textAnchor="middle"
+                      >
+                        {edge.label}
+                      </text>
+                    </g>
                   );
                 })}
 
@@ -1444,29 +1639,24 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                         stroke={isSelected ? "#e7e9ee" : fill}
                         strokeWidth={isSelected ? 2.4 : 1.5}
                       />
-                      <text x={node.x + 12} y={node.y + 26} fontSize={12} fontWeight={600} fill="#e7e9ee">
+                      <text x={node.x + 12} y={node.y + 24} fontSize={12} fontWeight={600} fill="#e7e9ee">
                         {truncate(node.name, 26)}
                       </text>
                       <text
                         x={node.x + 12}
-                        y={node.y + 45}
-                        fontSize={9}
+                        y={node.y + 41}
+                        fontSize={8}
                         letterSpacing={1}
                         fill={fill}
                       >
                         {node.kind.toUpperCase()}
                       </text>
-                      {component?.paths.slice(0, 2).map((path, index) => (
-                        <text
-                          key={path}
-                          x={node.x + 12}
-                          y={node.y + 62 + index * 12}
-                          fontSize={8}
-                          fill="#87837a"
-                        >
-                          {truncate(path, 30)}
-                        </text>
-                      ))}
+                      <text x={node.x + 12} y={node.y + 60} fontSize={9} fill="#aaa69b">
+                        {truncate(
+                          componentRoleLine(component?.role, component?.fileCount, component?.paths),
+                          38
+                        )}
+                      </text>
                     </g>
                   );
                 })}

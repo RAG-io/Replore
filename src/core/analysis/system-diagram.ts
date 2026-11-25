@@ -316,6 +316,8 @@ export interface EnrichedSystemEdge extends SystemEdge {
 export interface EnrichedSystemComponent extends SystemComponent {
   paths: string[];
   group?: string;
+  /** Number of source files behind this component, when known. */
+  fileCount?: number;
 }
 
 export interface DroppedItemDetails {
@@ -505,6 +507,7 @@ export function validateSystemDiagram(
       role: component.role.slice(0, 120),
       paths: validPaths.slice(0, 20),
       tech: component.tech?.slice(0, 8),
+      fileCount: validPaths.length,
     });
   }
 
@@ -520,6 +523,7 @@ export function validateSystemDiagram(
       role: "Development tooling, tests, benchmarks and documentation",
       kind: "tooling",
       paths: mergedPaths.slice(0, 20),
+      fileCount: toolingComps.reduce((total, component) => total + (component.fileCount ?? component.paths.length), 0),
     };
     for (const c of toolingComps) {
       idRemap.set(c.id, mergedId);
@@ -1101,6 +1105,7 @@ export function buildHybridSystemDiagram(
         group: enriched?.group?.slice(0, 60) || undefined,
         paths,
         tech: enriched?.tech?.slice(0, 8),
+        fileCount: component.fileCount,
       };
     });
 

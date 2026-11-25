@@ -57,6 +57,8 @@ export interface PositionedEdge {
   path: string;
   labelX: number;
   labelY: number;
+  /** Cubic control points, reused by callers that need to re-route labels. */
+  controls: [number, number, number, number];
 }
 
 export interface GroupBox {
@@ -182,37 +184,98 @@ function computeRanks(
   return { ranks, backEdges, topological };
 }
 
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function sampleCurve(
+  sx: number,
+  sy: number,
+  c1x: number,
+  c1y: number,
+  c2x: number,
+  c2y: number,
+  tx: number,
+  ty: number
+): Array<{ x: number; y: number }> {
+  const points: Array<{ x: number; y: number }> = [];
+  for (let step = 1; step < 12; step++) {
+    const t = step / 12;
+    const u = 1 - t;
+    points.push({
+      x: u * u * u * sx + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * tx,
+      y: u * u * u * sy + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ty,
+    });
+  }
+  return points;
+}
+
+function hitsBoxes(points: Array<{ x: number; y: number }>, boxes: Box[]): boolean {
+  return boxes.some((box) =>
+    points.some(
+      (point) =>
+        point.x >= box.x &&
+        point.x <= box.x + box.width &&
+        point.y >= box.y &&
+        point.y <= box.y + box.height
+    )
+  );
+}
+
 function edgePath(
   from: PositionedNode,
   to: PositionedNode,
   direction: "LR" | "TB",
-  isBackEdge: boolean
-): string {
-  if (direction === "LR") {
-    const sx = from.x + from.width;
-    const sy = from.y + from.height / 2;
-    const tx = to.x;
-    const ty = to.y + to.height / 2;
-    const span = Math.max(40, Math.abs(tx - sx));
-    const bow = isBackEdge ? -Math.min(140, 40 + span * 0.5) : Math.min(120, 32 + span * 0.35);
-    const c1x = sx + bow;
-    const c1y = sy;
-    const c2x = tx - bow;
-    const c2y = ty;
-    return `M ${round(sx)} ${round(sy)} C ${round(c1x)} ${round(c1y)}, ${round(c2x)} ${round(c2y)}, ${round(tx)} ${round(ty)}`;
+  isBackEdge: boolean,
+  obstacles: Box[]
+): { path: string; controls: [number, number, number, number] } {
+  const multipliers = [1, 1.35, 0.7, 1.7, 0.45, 2, -0.6];
+  let result: { path: string; controls: [number, number, number, number] } | null = null;
+  for (const multiplier of multipliers) {
+    let sx: number;
+    let sy: number;
+    let tx: number;
+    let ty: number;
+    let c1x: number;
+    let c1y: number;
+    let c2x: number;
+    let c2y: number;
+    if (direction === "LR") {
+      sx = from.x + from.width;
+      sy = from.y + from.height / 2;
+      tx = to.x;
+      ty = to.y + to.height / 2;
+      const span = Math.max(40, Math.abs(tx - sx));
+      const bow =
+        (isBackEdge ? -Math.min(140, 40 + span * 0.5) : Math.min(120, 32 + span * 0.35)) *
+        multiplier;
+      c1x = sx + bow;
+      c1y = sy;
+      c2x = tx - bow;
+      c2y = ty;
+    } else {
+      sx = from.x + from.width / 2;
+      sy = from.y + from.height;
+      tx = to.x + to.width / 2;
+      ty = to.y;
+      const span = Math.max(40, Math.abs(ty - sy));
+      const bow =
+        (isBackEdge ? -Math.min(140, 40 + span * 0.5) : Math.min(120, 32 + span * 0.35)) *
+        multiplier;
+      c1x = sx;
+      c1y = sy + bow;
+      c2x = tx;
+      c2y = ty - bow;
+    }
+    const path = `M ${round(sx)} ${round(sy)} C ${round(c1x)} ${round(c1y)}, ${round(c2x)} ${round(c2y)}, ${round(tx)} ${round(ty)}`;
+    result = { path, controls: [c1x, c1y, c2x, c2y] };
+    const points = sampleCurve(sx, sy, c1x, c1y, c2x, c2y, tx, ty);
+    if (!hitsBoxes(points, obstacles)) return result;
   }
-
-  const sx = from.x + from.width / 2;
-  const sy = from.y + from.height;
-  const tx = to.x + to.width / 2;
-  const ty = to.y;
-  const span = Math.max(40, Math.abs(ty - sy));
-  const bow = isBackEdge ? -Math.min(140, 40 + span * 0.5) : Math.min(120, 32 + span * 0.35);
-  const c1x = sx;
-  const c1y = sy + bow;
-  const c2x = tx;
-  const c2y = ty - bow;
-  return `M ${round(sx)} ${round(sy)} C ${round(c1x)} ${round(c1y)}, ${round(c2x)} ${round(c2y)}, ${round(tx)} ${round(ty)}`;
+  return result!;
 }
 
 function round(value: number): number {
@@ -321,30 +384,8 @@ export function computeLayeredLayout(
 
   const byId = new Map(positioned.map((node) => [node.id, node]));
 
-  const edges: PositionedEdge[] = [];
-  for (const edge of diagram.edges) {
-    const from = byId.get(edge.from);
-    const to = byId.get(edge.to);
-    if (!from || !to || edge.from === edge.to) continue;
-    edges.push({
-      from: edge.from,
-      to: edge.to,
-      support: edge.support,
-      label: edge.label,
-      kind: edge.kind,
-      path: edgePath(from, to, direction, backEdges.has(edgeKey(edge.from, edge.to))),
-      labelX: round((from.x + from.width + to.x) / 2),
-      labelY: round((from.y + to.y + from.height) / 2 - 6),
-    });
-  }
-  edges.sort(
-    (a, b) =>
-      compareText(a.from, b.from) ||
-      compareText(a.to, b.to) ||
-      compareText(a.support, b.support)
-  );
-
   const groups: GroupBox[] = [];
+  const groupMembership = new Map<string, Set<string>>();
   for (const group of diagram.groups ?? []) {
     const members = group.componentIds
       .map((id) => byId.get(id))
@@ -361,7 +402,51 @@ export function computeLayeredLayout(
       width: round(maxX - minX + 32),
       height: round(maxY - minY + 48),
     });
+    const memberIds = new Set(members.map((node) => node.id));
+    for (const id of memberIds) {
+      const set = groupMembership.get(id) ?? new Set<string>();
+      set.add(group.name);
+      groupMembership.set(id, set);
+    }
   }
+
+  const edges: PositionedEdge[] = [];
+  for (const edge of diagram.edges) {
+    const from = byId.get(edge.from);
+    const to = byId.get(edge.to);
+    if (!from || !to || edge.from === edge.to) continue;
+    const fromGroups = groupMembership.get(edge.from);
+    const toGroups = groupMembership.get(edge.to);
+    const obstacles = groups.filter(
+      (group) =>
+        !fromGroups?.has(group.name) &&
+        !toGroups?.has(group.name)
+    );
+    const routed = edgePath(
+      from,
+      to,
+      direction,
+      backEdges.has(edgeKey(edge.from, edge.to)),
+      obstacles
+    );
+    edges.push({
+      from: edge.from,
+      to: edge.to,
+      support: edge.support,
+      label: edge.label,
+      kind: edge.kind,
+      path: routed.path,
+      controls: routed.controls.map((value) => round(value)) as [number, number, number, number],
+      labelX: round((from.x + from.width + to.x) / 2),
+      labelY: round((from.y + to.y + from.height) / 2 - 6),
+    });
+  }
+  edges.sort(
+    (a, b) =>
+      compareText(a.from, b.from) ||
+      compareText(a.to, b.to) ||
+      compareText(a.support, b.support)
+  );
 
   const bounds = fitBounds(positioned, padding);
 
