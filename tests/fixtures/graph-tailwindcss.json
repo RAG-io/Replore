@@ -1,0 +1,168 @@
+{
+  "owner": "tailwindlabs",
+  "repo": "tailwindcss",
+  "depth": 1,
+  "mode": "workspace",
+  "nodes": [
+    {
+      "id": "tailwindcss",
+      "fileCount": 90
+    },
+    {
+      "id": "(other)",
+      "fileCount": 63
+    },
+    {
+      "id": "@tailwindcss/upgrade",
+      "fileCount": 52
+    },
+    {
+      "id": "@tailwindcss/node",
+      "fileCount": 14
+    },
+    {
+      "id": "@tailwindcss/cli",
+      "fileCount": 11
+    },
+    {
+      "id": "@tailwindcss/browser",
+      "fileCount": 7
+    },
+    {
+      "id": "v3-playground",
+      "fileCount": 6
+    },
+    {
+      "id": "@tailwindcss/postcss",
+      "fileCount": 5
+    },
+    {
+      "id": "@tailwindcss/oxide",
+      "fileCount": 4
+    },
+    {
+      "id": "nextjs-playground",
+      "fileCount": 4
+    },
+    {
+      "id": "@tailwindcss/standalone",
+      "fileCount": 3
+    },
+    {
+      "id": "@tailwindcss/turbopack",
+      "fileCount": 3
+    },
+    {
+      "id": "@tailwindcss/webpack",
+      "fileCount": 3
+    },
+    {
+      "id": "vite-playground",
+      "fileCount": 3
+    },
+    {
+      "id": "internal-integrations",
+      "fileCount": 2
+    },
+    {
+      "id": "@tailwindcss/vite",
+      "fileCount": 2
+    },
+    {
+      "id": "internal-example-plugin",
+      "fileCount": 1
+    }
+  ],
+  "edges": [
+    {
+      "source": "@tailwindcss/upgrade",
+      "target": "tailwindcss",
+      "weight": 107
+    },
+    {
+      "source": "@tailwindcss/node",
+      "target": "tailwindcss",
+      "weight": 8
+    },
+    {
+      "source": "@tailwindcss/upgrade",
+      "target": "@tailwindcss/node",
+      "weight": 7
+    },
+    {
+      "source": "@tailwindcss/postcss",
+      "target": "tailwindcss",
+      "weight": 5
+    },
+    {
+      "source": "@tailwindcss/postcss",
+      "target": "@tailwindcss/node",
+      "weight": 3
+    },
+    {
+      "source": "internal-integrations",
+      "target": "tailwindcss",
+      "weight": 2
+    },
+    {
+      "source": "@tailwindcss/cli",
+      "target": "tailwindcss",
+      "weight": 2
+    },
+    {
+      "source": "@tailwindcss/standalone",
+      "target": "tailwindcss",
+      "weight": 2
+    },
+    {
+      "source": "@tailwindcss/turbopack",
+      "target": "@tailwindcss/node",
+      "weight": 2
+    },
+    {
+      "source": "@tailwindcss/vite",
+      "target": "@tailwindcss/node",
+      "weight": 2
+    },
+    {
+      "source": "@tailwindcss/webpack",
+      "target": "@tailwindcss/node",
+      "weight": 2
+    },
+    {
+      "source": "@tailwindcss/browser",
+      "target": "tailwindcss",
+      "weight": 1
+    },
+    {
+      "source": "@tailwindcss/cli",
+      "target": "@tailwindcss/node",
+      "weight": 1
+    },
+    {
+      "source": "@tailwindcss/standalone",
+      "target": "@tailwindcss/cli",
+      "weight": 1
+    },
+    {
+      "source": "@tailwindcss/upgrade",
+      "target": "@tailwindcss/postcss",
+      "weight": 1
+    },
+    {
+      "source": "@tailwindcss/vite",
+      "target": "vite-playground",
+      "weight": 1
+    },
+    {
+      "source": "tailwindcss",
+      "target": "@tailwindcss/node",
+      "weight": 1
+    },
+    {
+      "source": "vite-playground",
+      "target": "@tailwindcss/vite",
+      "weight": 1
+    }
+  ]
+}

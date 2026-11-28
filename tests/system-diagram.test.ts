@@ -263,7 +263,7 @@ describe("buildSystemDiagramPromptInput", () => {
     expect(prompt.text).toContain("pkg20 -> pkg21 (21)");
     expect(prompt.text).not.toContain("pkg7 -> pkg8 (8)");
     expect(prompt.text).toContain(
-      "pkg29 | 30 files | top files: pkg29/src/file29.ts"
+      "pkg29 | 30 files | kind hint: library | members:"
     );
     expect(prompt.text).not.toContain("pkg29/src/file3.ts");
   });

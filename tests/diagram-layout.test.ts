@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { computeModuleLayeredLayout } from "../src/core/analysis/dependency-layout";
+import {
+  computeDependencyViewport,
+  computeModuleLayeredLayout,
+  layoutModuleLabels,
+  segmentIntersectsBox,
+  type RoutedModuleEdge,
+} from "../src/core/analysis/dependency-layout";
+import tailwindGraph from "./fixtures/graph-tailwindcss.json";
+import reactGraph from "./fixtures/graph-react.json";
 
 const nodes = [
   { id: "src/a.ts", fileCount: 10 },
@@ -14,11 +22,41 @@ const edges = [
   { source: "src/c.ts", target: "src/d.ts", weight: 1 },
 ];
 
+function expectNoEdgeCrossesNode(
+  routed: RoutedModuleEdge[],
+  positions: Map<string, { x: number; y: number }>,
+  radii: Map<string, number>
+) {
+  for (const edge of routed) {
+    for (let index = 0; index < edge.points.length - 1; index++) {
+      const from = edge.points[index]!;
+      const to = edge.points[index + 1]!;
+      for (const [id, position] of positions) {
+        if (id === edge.source || id === edge.target) continue;
+        const radius = radii.get(id) ?? 0;
+        const box = {
+          x: position.x - radius,
+          y: position.y - radius,
+          width: radius * 2,
+          height: radius * 2,
+        };
+        if (segmentIntersectsBox(from, to, box)) {
+          throw new Error(
+            `edge ${edge.source} -> ${edge.target} crosses node ${id} between ` +
+              `(${from.x},${from.y}) and (${to.x},${to.y})`
+          );
+        }
+      }
+    }
+  }
+}
+
 describe("computeModuleLayeredLayout", () => {
   it("is deterministic across runs", () => {
     const first = computeModuleLayeredLayout(nodes, edges);
     const second = computeModuleLayeredLayout(nodes, edges);
     expect([...first.positions.entries()]).toEqual([...second.positions.entries()]);
+    expect(first.edges.map((edge) => edge.path)).toEqual(second.edges.map((edge) => edge.path));
     expect(first.width).toBe(second.width);
     expect(first.height).toBe(second.height);
   });
@@ -27,17 +65,137 @@ describe("computeModuleLayeredLayout", () => {
     const result = computeModuleLayeredLayout(nodes, edges);
     expect(result.backEdgeCount).toBeGreaterThanOrEqual(1);
     expect(result.ranks.flat()).toEqual(expect.arrayContaining(nodes.map((node) => node.id)));
+    expect(result.ranks.flat()).toHaveLength(nodes.length);
     expect(result.edges).toHaveLength(edges.length);
   });
 
-  it("routes every edge with a cubic path and ordered columns", () => {
+  it("routes every edge as a straight-segment polyline between ordered columns", () => {
     const result = computeModuleLayeredLayout(nodes, edges);
-    for (const edge of result.edges) expect(edge.path).toMatch(/^M .+ C .+/);
+    for (const edge of result.edges) {
+      expect(edge.path).toMatch(/^M .+ L /);
+      expect(edge.path).not.toMatch(/ C /);
+      expect(edge.points.length).toBeGreaterThanOrEqual(2);
+    }
     const xs = result.ranks.map((rank) =>
       Math.min(...rank.map((id) => result.positions.get(id)!.x))
     );
     for (let index = 1; index < xs.length; index++) {
       expect(xs[index]!).toBeGreaterThan(xs[index - 1]!);
     }
+  });
+
+  it("never lets an edge segment cross a module it does not connect", () => {
+    const result = computeModuleLayeredLayout(nodes, edges);
+    expectNoEdgeCrossesNode(result.edges, result.positions, result.radii);
+  });
+
+  it("keeps the tailwindcss graph readable without edge/box crossings", () => {
+    const result = computeModuleLayeredLayout(tailwindGraph.nodes, tailwindGraph.edges);
+    expect(result.edges.length).toBe(tailwindGraph.edges.length);
+    expectNoEdgeCrossesNode(result.edges, result.positions, result.radii);
+  });
+
+  it("keeps the react graph readable without edge/box crossings", () => {
+    const result = computeModuleLayeredLayout(reactGraph.nodes, reactGraph.edges);
+    expect(result.edges.length).toBe(reactGraph.edges.length);
+    expectNoEdgeCrossesNode(result.edges, result.positions, result.radii);
+  });
+
+  it("is deterministic on the react fixture", () => {
+    const first = computeModuleLayeredLayout(reactGraph.nodes, reactGraph.edges);
+    const second = computeModuleLayeredLayout(reactGraph.nodes, reactGraph.edges);
+    expect([...first.positions.entries()]).toEqual([...second.positions.entries()]);
+    expect(first.edges.map((edge) => edge.path)).toEqual(second.edges.map((edge) => edge.path));
+  });
+});
+
+describe("label placement and viewport", () => {
+  const result = computeModuleLayeredLayout(reactGraph.nodes, reactGraph.edges);
+  const labels = layoutModuleLabels(
+    reactGraph.nodes.flatMap((node) => {
+      const position = result.positions.get(node.id);
+      if (!position) return [];
+      return [
+        {
+          id: node.id,
+          x: position.x,
+          y: position.y,
+          radius: result.radii.get(node.id) ?? 10,
+          label: node.id,
+        },
+      ];
+    })
+  );
+
+  it("does not overlap labels or other node circles", () => {
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        const a = labels[i]!;
+        const b = labels[j]!;
+        const overlaps =
+          a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+        expect(overlaps).toBe(false);
+      }
+      const node = reactGraph.nodes.find((entry) => entry.id === labels[i]!.id)!;
+      const position = result.positions.get(node.id)!;
+      const radius = result.radii.get(node.id) ?? 10;
+      for (const other of reactGraph.nodes) {
+        if (other.id === node.id) continue;
+        const otherPosition = result.positions.get(other.id)!;
+        const otherRadius = result.radii.get(other.id) ?? 10;
+        const label = labels[i]!;
+        const overlaps =
+          label.x < otherPosition.x + otherRadius &&
+          label.x + label.width > otherPosition.x - otherRadius &&
+          label.y < otherPosition.y + otherRadius &&
+          label.y + label.height > otherPosition.y - otherRadius;
+        expect(overlaps).toBe(false);
+      }
+      expect(position).toBeDefined();
+      expect(radius).toBeGreaterThan(0);
+    }
+  });
+
+  it("returns a viewBox that contains every circle and label", () => {
+    const bounds = computeDependencyViewport(
+      reactGraph.nodes.map((node) => ({
+        x: result.positions.get(node.id)!.x,
+        y: result.positions.get(node.id)!.y,
+        radius: result.radii.get(node.id) ?? 10,
+      })),
+      labels,
+      20
+    );
+    for (const node of reactGraph.nodes) {
+      const position = result.positions.get(node.id)!;
+      const radius = result.radii.get(node.id) ?? 10;
+      expect(position.x - radius).toBeGreaterThanOrEqual(bounds.minX);
+      expect(position.y - radius).toBeGreaterThanOrEqual(bounds.minY);
+      expect(position.x + radius).toBeLessThanOrEqual(bounds.minX + bounds.width);
+      expect(position.y + radius).toBeLessThanOrEqual(bounds.minY + bounds.height);
+    }
+    for (const label of labels) {
+      expect(label.x).toBeGreaterThanOrEqual(bounds.minX);
+      expect(label.y).toBeGreaterThanOrEqual(bounds.minY);
+      expect(label.x + label.width).toBeLessThanOrEqual(bounds.minX + bounds.width);
+      expect(label.y + label.height).toBeLessThanOrEqual(bounds.minY + bounds.height);
+    }
+  });
+});
+
+describe("segmentIntersectsBox", () => {
+  const box = { x: 0, y: 0, width: 10, height: 10 };
+
+  it("detects segments that pass through a box", () => {
+    expect(segmentIntersectsBox({ x: -5, y: 5 }, { x: 15, y: 5 }, box)).toBe(true);
+  });
+
+  it("ignores segments that stop at the boundary", () => {
+    expect(segmentIntersectsBox({ x: -5, y: 0 }, { x: 0, y: 0 }, box)).toBe(false);
+    expect(segmentIntersectsBox({ x: -5, y: -5 }, { x: 0, y: 0 }, box)).toBe(false);
+  });
+
+  it("detects an endpoint strictly inside a box", () => {
+    expect(segmentIntersectsBox({ x: 5, y: 5 }, { x: 20, y: 20 }, box)).toBe(true);
   });
 });

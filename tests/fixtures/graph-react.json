@@ -1,0 +1,843 @@
+{
+  "owner": "facebook",
+  "repo": "react",
+  "depth": 1,
+  "mode": "workspace",
+  "nodes": [
+    {
+      "id": "(other)",
+      "fileCount": 543
+    },
+    {
+      "id": "react-devtools-shared",
+      "fileCount": 245
+    },
+    {
+      "id": "react-dom-bindings",
+      "fileCount": 91
+    },
+    {
+      "id": "react-reconciler",
+      "fileCount": 90
+    },
+    {
+      "id": "react-server",
+      "fileCount": 81
+    },
+    {
+      "id": "react-dom",
+      "fileCount": 74
+    },
+    {
+      "id": "react-server-dom-webpack",
+      "fileCount": 57
+    },
+    {
+      "id": "react",
+      "fileCount": 52
+    },
+    {
+      "id": "react-devtools-shell",
+      "fileCount": 49
+    },
+    {
+      "id": "shared",
+      "fileCount": 49
+    },
+    {
+      "id": "react-server-dom-turbopack",
+      "fileCount": 46
+    },
+    {
+      "id": "react-devtools-extensions",
+      "fileCount": 45
+    },
+    {
+      "id": "react-server-dom-parcel",
+      "fileCount": 44
+    },
+    {
+      "id": "react-client",
+      "fileCount": 34
+    },
+    {
+      "id": "react-server-dom-esm",
+      "fileCount": 27
+    },
+    {
+      "id": "react-server-dom-unbundled",
+      "fileCount": 27
+    },
+    {
+      "id": "react-noop-renderer",
+      "fileCount": 26
+    },
+    {
+      "id": "eslint-plugin-react-hooks",
+      "fileCount": 23
+    },
+    {
+      "id": "scheduler",
+      "fileCount": 20
+    },
+    {
+      "id": "use-sync-external-store",
+      "fileCount": 19
+    },
+    {
+      "id": "react-art",
+      "fileCount": 11
+    },
+    {
+      "id": "react-flight-server-fb",
+      "fileCount": 11
+    },
+    {
+      "id": "react-markup",
+      "fileCount": 10
+    },
+    {
+      "id": "react-native-renderer",
+      "fileCount": 10
+    },
+    {
+      "id": "react-devtools-inline",
+      "fileCount": 8
+    },
+    {
+      "id": "react-devtools-core",
+      "fileCount": 7
+    },
+    {
+      "id": "react-refresh",
+      "fileCount": 6
+    },
+    {
+      "id": "react-test-renderer",
+      "fileCount": 6
+    },
+    {
+      "id": "react-devtools-facade",
+      "fileCount": 5
+    },
+    {
+      "id": "react-is",
+      "fileCount": 5
+    },
+    {
+      "id": "react-cache",
+      "fileCount": 4
+    },
+    {
+      "id": "react-debug-tools",
+      "fileCount": 4
+    },
+    {
+      "id": "react-devtools-cdt-mcp",
+      "fileCount": 4
+    },
+    {
+      "id": "react-devtools-fusebox",
+      "fileCount": 3
+    },
+    {
+      "id": "react-devtools",
+      "fileCount": 3
+    },
+    {
+      "id": "use-subscription",
+      "fileCount": 3
+    },
+    {
+      "id": "react-server-dom-fb",
+      "fileCount": 1
+    }
+  ],
+  "edges": [
+    {
+      "source": "react-devtools-shared",
+      "target": "react",
+      "weight": 145
+    },
+    {
+      "source": "react-reconciler",
+      "target": "shared",
+      "weight": 103
+    },
+    {
+      "source": "react-server",
+      "target": "shared",
+      "weight": 62
+    },
+    {
+      "source": "react",
+      "target": "shared",
+      "weight": 59
+    },
+    {
+      "source": "react-devtools-shared",
+      "target": "shared",
+      "weight": 50
+    },
+    {
+      "source": "react-dom",
+      "target": "shared",
+      "weight": 47
+    },
+    {
+      "source": "react-dom-bindings",
+      "target": "shared",
+      "weight": 46
+    },
+    {
+      "source": "react-dom-bindings",
+      "target": "react-reconciler",
+      "weight": 46
+    },
+    {
+      "source": "react-devtools-shell",
+      "target": "react",
+      "weight": 45
+    },
+    {
+      "source": "react-devtools-extensions",
+      "target": "react-devtools-shared",
+      "weight": 40
+    },
+    {
+      "source": "react-client",
+      "target": "shared",
+      "weight": 28
+    },
+    {
+      "source": "react-native-renderer",
+      "target": "react-reconciler",
+      "weight": 22
+    },
+    {
+      "source": "react-devtools-core",
+      "target": "react-devtools-shared",
+      "weight": 19
+    },
+    {
+      "source": "react-dom",
+      "target": "react-dom-bindings",
+      "weight": 19
+    },
+    {
+      "source": "(other)",
+      "target": "react",
+      "weight": 17
+    },
+    {
+      "source": "react-server",
+      "target": "react-dom-bindings",
+      "weight": 16
+    },
+    {
+      "source": "react-devtools-inline",
+      "target": "react-devtools-shared",
+      "weight": 15
+    },
+    {
+      "source": "react-dom",
+      "target": "react-reconciler",
+      "weight": 15
+    },
+    {
+      "source": "react-server-dom-webpack",
+      "target": "shared",
+      "weight": 15
+    },
+    {
+      "source": "react-devtools-shell",
+      "target": "react-dom",
+      "weight": 14
+    },
+    {
+      "source": "react-server-dom-turbopack",
+      "target": "shared",
+      "weight": 14
+    },
+    {
+      "source": "react-server-dom-turbopack",
+      "target": "react-client",
+      "weight": 14
+    },
+    {
+      "source": "react-server-dom-webpack",
+      "target": "react-client",
+      "weight": 14
+    },
+    {
+      "source": "react-client",
+      "target": "react-dom-bindings",
+      "weight": 13
+    },
+    {
+      "source": "react-noop-renderer",
+      "target": "react-reconciler",
+      "weight": 12
+    },
+    {
+      "source": "react-reconciler",
+      "target": "react",
+      "weight": 12
+    },
+    {
+      "source": "react-server-dom-parcel",
+      "target": "shared",
+      "weight": 12
+    },
+    {
+      "source": "react-test-renderer",
+      "target": "react-reconciler",
+      "weight": 12
+    },
+    {
+      "source": "react-devtools-shared",
+      "target": "react-dom-bindings",
+      "weight": 11
+    },
+    {
+      "source": "react-devtools-shell",
+      "target": "react-devtools-inline",
+      "weight": 11
+    },
+    {
+      "source": "react-test-renderer",
+      "target": "shared",
+      "weight": 11
+    },
+    {
+      "source": "react-art",
+      "target": "react-reconciler",
+      "weight": 10
+    },
+    {
+      "source": "react-devtools-shared",
+      "target": "react-debug-tools",
+      "weight": 10
+    },
+    {
+      "source": "react-server-dom-parcel",
+      "target": "react-server",
+      "weight": 10
+    },
+    {
+      "source": "react-server-dom-turbopack",
+      "target": "react-server",
+      "weight": 10
+    },
+    {
+      "source": "react-server-dom-webpack",
+      "target": "react-server",
+      "weight": 10
+    },
+    {
+      "source": "react-client",
+      "target": "react-server-dom-turbopack",
+      "weight": 9
+    },
+    {
+      "source": "react-client",
+      "target": "react-server-dom-webpack",
+      "weight": 9
+    },
+    {
+      "source": "react-native-renderer",
+      "target": "shared",
+      "weight": 9
+    },
+    {
+      "source": "react-server-dom-parcel",
+      "target": "react-client",
+      "weight": 9
+    },
+    {
+      "source": "react-noop-renderer",
+      "target": "shared",
+      "weight": 8
+    },
+    {
+      "source": "react-server-dom-unbundled",
+      "target": "react-client",
+      "weight": 8
+    },
+    {
+      "source": "react-server",
+      "target": "react-client",
+      "weight": 8
+    },
+    {
+      "source": "react-devtools-facade",
+      "target": "react-devtools-shared",
+      "weight": 7
+    },
+    {
+      "source": "react-devtools-fusebox",
+      "target": "react-devtools-shared",
+      "weight": 7
+    },
+    {
+      "source": "react-markup",
+      "target": "shared",
+      "weight": 7
+    },
+    {
+      "source": "react-server-dom-esm",
+      "target": "react-client",
+      "weight": 7
+    },
+    {
+      "source": "react-server-dom-unbundled",
+      "target": "shared",
+      "weight": 7
+    },
+    {
+      "source": "react-client",
+      "target": "react-flight-server-fb",
+      "weight": 6
+    },
+    {
+      "source": "react-client",
+      "target": "react-server-dom-parcel",
+      "weight": 6
+    },
+    {
+      "source": "react-devtools-shared",
+      "target": "react-reconciler",
+      "weight": 6
+    },
+    {
+      "source": "react-server",
+      "target": "react-reconciler",
+      "weight": 6
+    },
+    {
+      "source": "react-server",
+      "target": "react-flight-server-fb",
+      "weight": 6
+    },
+    {
+      "source": "(other)",
+      "target": "shared",
+      "weight": 6
+    },
+    {
+      "source": "react-debug-tools",
+      "target": "shared",
+      "weight": 5
+    },
+    {
+      "source": "react-server",
+      "target": "react",
+      "weight": 5
+    },
+    {
+      "source": "use-sync-external-store",
+      "target": "react",
+      "weight": 5
+    },
+    {
+      "source": "react-art",
+      "target": "react",
+      "weight": 4
+    },
+    {
+      "source": "react-art",
+      "target": "shared",
+      "weight": 4
+    },
+    {
+      "source": "react-client",
+      "target": "react-server-dom-esm",
+      "weight": 4
+    },
+    {
+      "source": "react-devtools-shell",
+      "target": "react-devtools-shared",
+      "weight": 4
+    },
+    {
+      "source": "react-flight-server-fb",
+      "target": "shared",
+      "weight": 4
+    },
+    {
+      "source": "react-flight-server-fb",
+      "target": "react-server",
+      "weight": 4
+    },
+    {
+      "source": "react-native-renderer",
+      "target": "react",
+      "weight": 4
+    },
+    {
+      "source": "react-reconciler",
+      "target": "scheduler",
+      "weight": 4
+    },
+    {
+      "source": "react-reconciler",
+      "target": "react-client",
+      "weight": 4
+    },
+    {
+      "source": "react-server-dom-esm",
+      "target": "shared",
+      "weight": 4
+    },
+    {
+      "source": "react-server-dom-esm",
+      "target": "react-server",
+      "weight": 4
+    },
+    {
+      "source": "react-server-dom-unbundled",
+      "target": "react-server",
+      "weight": 4
+    },
+    {
+      "source": "react",
+      "target": "react-reconciler",
+      "weight": 4
+    },
+    {
+      "source": "react-debug-tools",
+      "target": "react-reconciler",
+      "weight": 3
+    },
+    {
+      "source": "react-devtools-extensions",
+      "target": "react-dom",
+      "weight": 3
+    },
+    {
+      "source": "react-devtools-facade",
+      "target": "react-reconciler",
+      "weight": 3
+    },
+    {
+      "source": "react-dom",
+      "target": "react",
+      "weight": 3
+    },
+    {
+      "source": "react-flight-server-fb",
+      "target": "react-client",
+      "weight": 3
+    },
+    {
+      "source": "react-server",
+      "target": "react-server-dom-parcel",
+      "weight": 3
+    },
+    {
+      "source": "react-server",
+      "target": "react-server-dom-turbopack",
+      "weight": 3
+    },
+    {
+      "source": "react-server",
+      "target": "react-server-dom-webpack",
+      "weight": 3
+    },
+    {
+      "source": "shared",
+      "target": "react",
+      "weight": 3
+    },
+    {
+      "source": "use-sync-external-store",
+      "target": "shared",
+      "weight": 3
+    },
+    {
+      "source": "react-client",
+      "target": "react-server-dom-unbundled",
+      "weight": 2
+    },
+    {
+      "source": "react-devtools-core",
+      "target": "react-dom",
+      "weight": 2
+    },
+    {
+      "source": "react-devtools-core",
+      "target": "react-devtools-extensions",
+      "weight": 2
+    },
+    {
+      "source": "react-devtools-facade",
+      "target": "react-debug-tools",
+      "weight": 2
+    },
+    {
+      "source": "react-devtools-shared",
+      "target": "react-dom",
+      "weight": 2
+    },
+    {
+      "source": "react-devtools-shell",
+      "target": "shared",
+      "weight": 2
+    },
+    {
+      "source": "react-dom-bindings",
+      "target": "react-dom",
+      "weight": 2
+    },
+    {
+      "source": "react-dom-bindings",
+      "target": "react-server",
+      "weight": 2
+    },
+    {
+      "source": "react-dom",
+      "target": "react-server",
+      "weight": 2
+    },
+    {
+      "source": "react-is",
+      "target": "shared",
+      "weight": 2
+    },
+    {
+      "source": "react-markup",
+      "target": "react-server",
+      "weight": 2
+    },
+    {
+      "source": "react-markup",
+      "target": "react-dom-bindings",
+      "weight": 2
+    },
+    {
+      "source": "react-noop-renderer",
+      "target": "react-server",
+      "weight": 2
+    },
+    {
+      "source": "react-reconciler",
+      "target": "react-server",
+      "weight": 2
+    },
+    {
+      "source": "react-refresh",
+      "target": "react-reconciler",
+      "weight": 2
+    },
+    {
+      "source": "react-refresh",
+      "target": "shared",
+      "weight": 2
+    },
+    {
+      "source": "react-server-dom-fb",
+      "target": "react-server",
+      "weight": 2
+    },
+    {
+      "source": "react-server",
+      "target": "react-server-dom-esm",
+      "weight": 2
+    },
+    {
+      "source": "react-test-renderer",
+      "target": "react",
+      "weight": 2
+    },
+    {
+      "source": "shared",
+      "target": "react-reconciler",
+      "weight": 2
+    },
+    {
+      "source": "eslint-plugin-react-hooks",
+      "target": "shared",
+      "weight": 1
+    },
+    {
+      "source": "react-cache",
+      "target": "scheduler",
+      "weight": 1
+    },
+    {
+      "source": "react-cache",
+      "target": "shared",
+      "weight": 1
+    },
+    {
+      "source": "react-cache",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-client",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-client",
+      "target": "react-markup",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-cdt-mcp",
+      "target": "react-devtools-facade",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-core",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-core",
+      "target": "shared",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-extensions",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-fusebox",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-fusebox",
+      "target": "react-dom",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-fusebox",
+      "target": "react-devtools-extensions",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-inline",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-inline",
+      "target": "react-devtools-extensions",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-shell",
+      "target": "react-devtools-extensions",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools-shell",
+      "target": "(other)",
+      "weight": 1
+    },
+    {
+      "source": "react-devtools",
+      "target": "react-devtools-core",
+      "weight": 1
+    },
+    {
+      "source": "react-dom-bindings",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-dom-bindings",
+      "target": "scheduler",
+      "weight": 1
+    },
+    {
+      "source": "react-flight-server-fb",
+      "target": "react-dom-bindings",
+      "weight": 1
+    },
+    {
+      "source": "react-markup",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-noop-renderer",
+      "target": "react-client",
+      "weight": 1
+    },
+    {
+      "source": "react-noop-renderer",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "react-noop-renderer",
+      "target": "scheduler",
+      "weight": 1
+    },
+    {
+      "source": "react-reconciler",
+      "target": "react-art",
+      "weight": 1
+    },
+    {
+      "source": "react-reconciler",
+      "target": "react-native-renderer",
+      "weight": 1
+    },
+    {
+      "source": "react-reconciler",
+      "target": "react-noop-renderer",
+      "weight": 1
+    },
+    {
+      "source": "react-server-dom-fb",
+      "target": "shared",
+      "weight": 1
+    },
+    {
+      "source": "react-server",
+      "target": "react-markup",
+      "weight": 1
+    },
+    {
+      "source": "react-server",
+      "target": "react-server-dom-unbundled",
+      "weight": 1
+    },
+    {
+      "source": "react-test-renderer",
+      "target": "scheduler",
+      "weight": 1
+    },
+    {
+      "source": "react",
+      "target": "react-server",
+      "weight": 1
+    },
+    {
+      "source": "scheduler",
+      "target": "react",
+      "weight": 1
+    },
+    {
+      "source": "shared",
+      "target": "react-dom",
+      "weight": 1
+    },
+    {
+      "source": "use-subscription",
+      "target": "use-sync-external-store",
+      "weight": 1
+    },
+    {
+      "source": "(other)",
+      "target": "scheduler",
+      "weight": 1
+    }
+  ]
+}

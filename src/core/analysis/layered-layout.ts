@@ -33,7 +33,15 @@ export interface LayeredLayoutOptions {
   verticalGap?: number;
   padding?: number;
   direction?: "LR" | "TB";
+  /** Wrap tall dependency layers so a column never holds more than this many cards. */
+  maxPerRank?: number;
 }
+
+/** Minimum on-screen scale for the system design; text never renders smaller. */
+export const SYSTEM_MIN_SCALE = 0.85;
+/** Cards keep a two-line role without shrinking the name. */
+export const SYSTEM_NODE_WIDTH = 220;
+export const SYSTEM_NODE_HEIGHT = 100;
 
 export interface PositionedNode {
   id: string;
@@ -57,6 +65,8 @@ export interface PositionedEdge {
   path: string;
   labelX: number;
   labelY: number;
+  /** False when the label has no free space and would cover a card. */
+  labelVisible: boolean;
   /** Cubic control points, reused by callers that need to re-route labels. */
   controls: [number, number, number, number];
 }
@@ -282,6 +292,65 @@ function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function cubicAt(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const u = 1 - t;
+  return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
+}
+
+function boxesOverlap(a: Box, b: Box, gap: number): boolean {
+  return (
+    a.x < b.x + b.width + gap &&
+    a.x + a.width + gap > b.x &&
+    a.y < b.y + b.height + gap &&
+    a.y + a.height + gap > b.y
+  );
+}
+
+/**
+ * Moves edge labels off cards and other labels. Labels that cannot find room
+ * are marked hidden instead of drawing over a component card.
+ */
+function placeEdgeLabels(edges: PositionedEdge[], nodes: PositionedNode[]): void {
+  const nodeBoxes: Box[] = nodes.map((node) => ({
+    x: node.x - 4,
+    y: node.y - 4,
+    width: node.width + 8,
+    height: node.height + 8,
+  }));
+  const placed: Box[] = [];
+  const ordered = edges
+    .filter((edge) => edge.label)
+    .sort(
+      (a, b) =>
+        a.labelY - b.labelY ||
+        a.labelX - b.labelX ||
+        compareText(a.from, b.from) ||
+        compareText(a.to, b.to)
+    );
+
+  for (const edge of ordered) {
+    const label = edge.label!;
+    const width = Math.ceil(label.length * 6 + 10);
+    const height = 15;
+    let visible = false;
+    for (const offset of [0, -16, 16, -32, 32, -48, 48, -64, 64]) {
+      const candidate: Box = {
+        x: edge.labelX - width / 2,
+        y: edge.labelY - 11 + offset,
+        width,
+        height,
+      };
+      if (nodeBoxes.some((box) => boxesOverlap(candidate, box, 3))) continue;
+      if (placed.some((box) => boxesOverlap(candidate, box, 2))) continue;
+      edge.labelY = round(edge.labelY + offset);
+      placed.push(candidate);
+      visible = true;
+      break;
+    }
+    edge.labelVisible = visible;
+  }
+}
+
 /**
  * Fits the content bounds plus padding. Callers get a tight viewBox so the
  * whole design fills the available pane instead of a fixed 960x560 canvas.
@@ -309,12 +378,13 @@ export function computeLayeredLayout(
   diagram: EnrichedSystemDiagram,
   options: LayeredLayoutOptions = {}
 ): LayeredLayout {
-  const nodeWidth = options.nodeWidth ?? 200;
-  const nodeHeight = options.nodeHeight ?? 76;
+  const nodeWidth = options.nodeWidth ?? SYSTEM_NODE_WIDTH;
+  const nodeHeight = options.nodeHeight ?? SYSTEM_NODE_HEIGHT;
   const horizontalGap = options.horizontalGap ?? 96;
   const verticalGap = options.verticalGap ?? 26;
   const padding = options.padding ?? 40;
   const direction = options.direction ?? "LR";
+  const maxPerRank = Math.max(1, options.maxPerRank ?? 5);
 
   const components = [...diagram.components].sort(compareComponents);
   if (components.length === 0) {
@@ -332,15 +402,29 @@ export function computeLayeredLayout(
   const { ranks, backEdges } = computeRanks(components, diagram.edges);
   const maxRank = Math.max(...components.map((component) => ranks.get(component.id) ?? 0));
 
-  const ranksList: EnrichedSystemComponent[][] = Array.from(
+  const ranked: EnrichedSystemComponent[][] = Array.from(
     { length: maxRank + 1 },
     () => []
   );
   for (const component of components) {
-    ranksList[ranks.get(component.id) ?? 0]!.push(component);
+    ranked[ranks.get(component.id) ?? 0]!.push(component);
   }
-  for (const rank of ranksList) {
+  for (const rank of ranked) {
     rank.sort(compareComponents);
+  }
+
+  // Wrap tall layers into extra columns so no column shows more than
+  // `maxPerRank` cards. Splitting a layer only inserts ranks; dependencies
+  // still point forward, so cycle-breaking is unchanged.
+  const ranksList: EnrichedSystemComponent[][] = [];
+  for (const rank of ranked) {
+    if (rank.length === 0) {
+      ranksList.push([]);
+      continue;
+    }
+    for (let start = 0; start < rank.length; start += maxPerRank) {
+      ranksList.push(rank.slice(start, start + maxPerRank));
+    }
   }
 
   const positioned: PositionedNode[] = [];
@@ -429,6 +513,11 @@ export function computeLayeredLayout(
       backEdges.has(edgeKey(edge.from, edge.to)),
       obstacles
     );
+    const [c1x, c1y, c2x, c2y] = routed.controls;
+    const startX = direction === "LR" ? from.x + from.width : from.x + from.width / 2;
+    const startY = direction === "LR" ? from.y + from.height / 2 : from.y + from.height;
+    const endX = direction === "LR" ? to.x : to.x + to.width / 2;
+    const endY = direction === "LR" ? to.y + to.height / 2 : to.y;
     edges.push({
       from: edge.from,
       to: edge.to,
@@ -437,8 +526,9 @@ export function computeLayeredLayout(
       kind: edge.kind,
       path: routed.path,
       controls: routed.controls.map((value) => round(value)) as [number, number, number, number],
-      labelX: round((from.x + from.width + to.x) / 2),
-      labelY: round((from.y + to.y + from.height) / 2 - 6),
+      labelX: round(cubicAt(startX, c1x, c2x, endX, 0.5)),
+      labelY: round(cubicAt(startY, c1y, c2y, endY, 0.5)),
+      labelVisible: false,
     });
   }
   edges.sort(
@@ -447,6 +537,7 @@ export function computeLayeredLayout(
       compareText(a.to, b.to) ||
       compareText(a.support, b.support)
   );
+  placeEdgeLabels(edges, positioned);
 
   const bounds = fitBounds(positioned, padding);
 
@@ -468,6 +559,47 @@ function escapeXml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+/**
+ * Splits a role into at most `maxLines` lines of `maxChars` characters.
+ * The last line ends with an ellipsis when the role does not fit.
+ */
+export function wrapRoleLines(role: string, maxChars = 28, maxLines = 2): string[] {
+  const clean = role.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const limit = maxChars * maxLines;
+  const clipped = clean.length > limit ? `${clean.slice(0, limit - 1).trimEnd()}…` : clean;
+  const lines: string[] = [];
+  let current = "";
+  for (const word of clipped.split(" ")) {
+    if (!current) current = word;
+    else if (`${current} ${word}`.length <= maxChars) current += ` ${word}`;
+    else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+
+  const result: string[] = [];
+  for (const line of lines) {
+    if (line.length <= maxChars) {
+      result.push(line);
+      continue;
+    }
+    for (let index = 0; index < line.length; index += maxChars) {
+      result.push(line.slice(index, index + maxChars));
+    }
+  }
+  if (result.length > maxLines) {
+    const kept = result.slice(0, maxLines);
+    const last = kept[maxLines - 1]!;
+    kept[maxLines - 1] =
+      last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
+    return kept;
+  }
+  return result;
 }
 
 function truncate(value: string, limit: number): string {
@@ -502,7 +634,7 @@ export function buildLayeredSvg(
 
   const nodeById = new Map(layout.nodes.map((node) => [node.id, node]));
   for (const edge of layout.edges) {
-    if (!edge.label) continue;
+    if (!edge.label || !edge.labelVisible) continue;
     const from = nodeById.get(edge.from);
     const to = nodeById.get(edge.to);
     if (!from || !to) continue;
@@ -513,8 +645,15 @@ export function buildLayeredSvg(
 
   for (const node of layout.nodes) {
     const fill = kindFill(node.kind);
+    const roles = wrapRoleLines(node.role, 26, 2);
+    const roleLines = roles
+      .map(
+        (line, index) =>
+          `<text x="${node.x + 12}" y="${node.y + 58 + index * 16}" fill="#87837a" font-size="11">${escapeXml(line)}</text>`
+      )
+      .join("");
     parts.push(
-      `<g><rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="9" fill="#161613" stroke="${fill}" stroke-opacity="0.55" stroke-width="1.4"/><text x="${node.x + 12}" y="${node.y + 24}" fill="#f3f0e8" font-size="13" font-weight="600">${escapeXml(truncate(node.name, 24))}</text><text x="${node.x + 12}" y="${node.y + 41}" fill="#aaa69b" font-size="10">${escapeXml(truncate(node.kind.toUpperCase(), 14))}</text><text x="${node.x + 12}" y="${node.y + 58}" fill="#87837a" font-size="9">${escapeXml(truncate(node.role, 34))}</text></g>`
+      `<g><rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="9" fill="#161613" stroke="${fill}" stroke-opacity="0.55" stroke-width="1.4"/><text x="${node.x + 12}" y="${node.y + 24}" fill="#f3f0e8" font-size="12" font-weight="600">${escapeXml(truncate(node.name, 28))}</text><text x="${node.x + 12}" y="${node.y + 41}" fill="#aaa69b" font-size="8" letter-spacing="1">${escapeXml(truncate(node.kind.toUpperCase(), 14))}</text>${roleLines}</g>`
     );
   }
 

@@ -36,6 +36,7 @@ import {
   readSystemDiagramRaw,
 } from "../src/core/analysis/system-diagram-store";
 import type { SystemDiagramOutput } from "../src/core/analysis/system-diagram";
+import { SYSTEM_DESIGN_PROMPT_VERSION } from "../src/core/llm/prompts/system-design";
 
 const raw: SystemDiagramOutput = {
   title: "Project design",
@@ -49,7 +50,7 @@ const raw: SystemDiagramOutput = {
 
 const cachedRaw: SystemDiagramOutput = {
   ...raw,
-  version: 3,
+  version: SYSTEM_DESIGN_PROMPT_VERSION,
 };
 
 const index = {

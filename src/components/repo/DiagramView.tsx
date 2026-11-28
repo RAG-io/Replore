@@ -27,10 +27,16 @@ import {
 import {
   computeDependencyLayout,
   computeModuleLayeredLayout,
+  computeDependencyViewport,
+  layoutModuleLabels,
+  MODULE_LABEL_FONT_SIZE,
+  MODULE_LABEL_HEIGHT,
 } from "@/core/analysis/dependency-layout";
 import {
   computeLayeredLayout,
   buildLayeredSvg,
+  wrapRoleLines,
+  SYSTEM_MIN_SCALE,
   KIND_FILL,
 } from "@/core/analysis/layered-layout";
 import { repoPath } from "@/lib/repo-params";
@@ -230,6 +236,10 @@ function isSecondaryModule(id: string): boolean {
   return SECONDARY_MODULE_PATTERN.test(id);
 }
 
+/** Default graph size: enough context to read, small enough to stay legible. */
+const DECLUTTER_NODE_LIMIT = 20;
+const DECLUTTER_EDGE_LIMIT = 40;
+
 function componentRoleLine(
   role: string | undefined,
   fileCount: number | undefined,
@@ -408,6 +418,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
   const [minWeight, setMinWeight] = useState(1);
   const [hideIsolated, setHideIsolated] = useState(true);
   const [showSecondary, setShowSecondary] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const [layoutMode, setLayoutMode] = useState<"layered" | "force">("layered");
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
@@ -456,6 +467,11 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
     [edges]
   );
 
+  const peripheralCount = useMemo(
+    () => nodes.filter((node) => isSecondaryModule(node.id)).length,
+    [nodes]
+  );
+
   const baseNodes = useMemo(
     () => (showSecondary ? nodes : nodes.filter((node) => !isSecondaryModule(node.id))),
     [nodes, showSecondary]
@@ -473,27 +489,81 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
     [edges, minWeight, baseNodeIds]
   );
 
+  const declutterActive = !showAll && baseNodes.length > DECLUTTER_NODE_LIMIT;
+
+  /**
+   * The default view keeps the largest, most connected modules and the heaviest
+   * edges. Every kept module is guaranteed at least one edge, so the graph never
+   * shows a lone circle with no visible relationship to the rest.
+   */
+  const scoped = useMemo(() => {
+    if (!declutterActive) return { nodes: baseNodes, edges: baseEdges };
+
+    const degree = new Map<string, number>();
+    for (const node of baseNodes) degree.set(node.id, 0);
+    for (const edge of baseEdges) {
+      degree.set(edge.source, (degree.get(edge.source) ?? 0) + edge.weight);
+      degree.set(edge.target, (degree.get(edge.target) ?? 0) + edge.weight);
+    }
+
+    const chosenNodes = [...baseNodes]
+      .sort((a, b) => {
+        const scoreA = a.fileCount + (degree.get(a.id) ?? 0);
+        const scoreB = b.fileCount + (degree.get(b.id) ?? 0);
+        return scoreB - scoreA || a.id.localeCompare(b.id);
+      })
+      .slice(0, DECLUTTER_NODE_LIMIT);
+    const chosenIds = new Set(chosenNodes.map((node) => node.id));
+
+    const rankedEdges = baseEdges
+      .filter((edge) => chosenIds.has(edge.source) && chosenIds.has(edge.target))
+      .sort(
+        (a, b) =>
+          b.weight - a.weight ||
+          a.source.localeCompare(b.source) ||
+          a.target.localeCompare(b.target)
+      );
+    const chosenEdges = rankedEdges.slice(0, DECLUTTER_EDGE_LIMIT);
+    const covered = new Set<string>();
+    for (const edge of chosenEdges) {
+      covered.add(edge.source);
+      covered.add(edge.target);
+    }
+    for (const node of chosenNodes) {
+      if (covered.has(node.id)) continue;
+      const best = rankedEdges.find(
+        (edge) => edge.source === node.id || edge.target === node.id
+      );
+      if (!best) continue;
+      chosenEdges.push(best);
+      covered.add(best.source);
+      covered.add(best.target);
+    }
+
+    return { nodes: chosenNodes, edges: chosenEdges };
+  }, [baseNodes, baseEdges, declutterActive]);
+
   const connectedIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const edge of baseEdges) {
+    for (const edge of scoped.edges) {
       ids.add(edge.source);
       ids.add(edge.target);
     }
     return ids;
-  }, [baseEdges]);
+  }, [scoped.edges]);
 
   const visibleNodes = useMemo(
-    () => (hideIsolated ? baseNodes.filter((node) => connectedIds.has(node.id)) : baseNodes),
-    [baseNodes, hideIsolated, connectedIds]
+    () => (hideIsolated ? scoped.nodes.filter((node) => connectedIds.has(node.id)) : scoped.nodes),
+    [scoped.nodes, hideIsolated, connectedIds]
   );
   const visibleNodeIds = useMemo(() => new Set(visibleNodes.map((node) => node.id)), [visibleNodes]);
 
   const visibleEdges = useMemo(
     () =>
-      baseEdges.filter(
+      scoped.edges.filter(
         (edge) => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)
       ),
-    [baseEdges, visibleNodeIds]
+    [scoped.edges, visibleNodeIds]
   );
 
   const layout = useMemo(() => {
@@ -525,6 +595,41 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
   const labelPrefix = useMemo(
     () => commonDirectoryPrefix(visibleNodes.map((node) => node.id)),
     [visibleNodes]
+  );
+
+  const nodeLabels = useMemo(
+    () =>
+      layoutModuleLabels(
+        visibleNodes.flatMap((node) => {
+          const position = layout.positions.get(node.id);
+          if (!position) return [];
+          return [
+            {
+              id: node.id,
+              x: position.x,
+              y: position.y,
+              radius: layout.radii.get(node.id) ?? 10,
+              label: shortModuleLabel(node.id, labelPrefix),
+            },
+          ];
+        })
+      ),
+    [visibleNodes, layout.positions, layout.radii, labelPrefix]
+  );
+
+  const viewport = useMemo(
+    () =>
+      computeDependencyViewport(
+        visibleNodes.flatMap((node) => {
+          const position = layout.positions.get(node.id);
+          const radius = layout.radii.get(node.id);
+          if (!position || radius === undefined) return [];
+          return [{ x: position.x, y: position.y, radius }];
+        }),
+        nodeLabels,
+        20
+      ),
+    [visibleNodes, layout.positions, layout.radii, nodeLabels]
   );
 
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
@@ -609,6 +714,17 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
             </span>
             <span className="text-[var(--border)]">|</span>
             <span>{data.graph.depth > 0 ? `depth ${data.graph.depth}` : "workspace"}</span>
+            {declutterActive ? (
+              <>
+                <span className="text-[var(--border)]">|</span>
+                <span>
+                  showing{" "}
+                  <span className="text-[var(--text)]">{formatCount(scoped.nodes.length)}</span> modules
+                  {" · "}
+                  <span className="text-[var(--text)]">{formatCount(scoped.edges.length)}</span> edges
+                </span>
+              </>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -688,8 +804,21 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
               onChange={(event) => setShowSecondary(event.target.checked)}
               className="h-3.5 w-3.5 accent-[var(--primary)]"
             />
-            <span>Show locales, legacy and tooling</span>
+            <span>Show peripheral packages ({formatCount(peripheralCount)})</span>
           </label>
+          {baseNodes.length > DECLUTTER_NODE_LIMIT ? (
+            <button
+              type="button"
+              onClick={() => setShowAll((value) => !value)}
+              className={`rounded-[4px] border px-2 py-0.5 text-[10px] transition-colors ${
+                showAll
+                  ? "border-[var(--primary)]/35 bg-[var(--primary-soft)] text-[var(--primary-hover)]"
+                  : "border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text)]"
+              }`}
+            >
+              {showAll ? `Show top ${DECLUTTER_NODE_LIMIT}` : "Show all"}
+            </button>
+          ) : null}
           <div className="flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] p-1">
             <button
               type="button"
@@ -728,7 +857,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
         {viewMode === "graph" ? (
           <div className="min-h-0 flex-1 overflow-auto bg-[var(--bg)]">
             <svg
-              viewBox={`0 0 ${layout.width} ${layout.height}`}
+              viewBox={`${viewport.minX} ${viewport.minY} ${viewport.width} ${viewport.height}`}
               className="h-[520px] w-full min-w-[720px] cursor-grab touch-none active:cursor-grabbing"
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
@@ -754,19 +883,22 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                   <path d="M 0 0 L 8 3 L 0 6 z" fill="#87837a" />
                 </marker>
               </defs>
-              <rect width={layout.width} height={layout.height} fill="url(#dep-grid)" />
+              <rect
+                x={viewport.minX}
+                y={viewport.minY}
+                width={viewport.width}
+                height={viewport.height}
+                fill="url(#dep-grid)"
+              />
 
               <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
                 {visibleEdges.map((edge, index) => {
                   const from = layout.positions.get(edge.source);
                   const to = layout.positions.get(edge.target);
                   if (!from || !to) return null;
-                  if (hideIsolated && (!connectedIds.has(edge.source) || !connectedIds.has(edge.target))) {
-                    return null;
-                  }
-                  const isActive =
+                  const focused =
                     !activeId || edge.source === activeId || edge.target === activeId;
-                  const width = 1 + Math.log2(edge.weight + 1) * 0.85;
+                  const baseWidth = 1 + Math.log2(edge.weight + 1) * 0.85;
                   const routed =
                     layout.routedEdges?.get(`${edge.source}->${edge.target}`) ??
                     curvePath(from, to, index);
@@ -775,10 +907,10 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                       key={`${edge.source}->${edge.target}`}
                       d={routed}
                       fill="none"
-                      stroke={isActive ? "var(--primary)" : "#33322d"}
-                      strokeWidth={width}
-                      strokeOpacity={isActive ? 0.7 : 0.18}
-                      markerEnd="url(#dep-arrow)"
+                      stroke={activeId ? (focused ? "var(--primary)" : "#33322d") : "#4a4841"}
+                      strokeWidth={focused ? baseWidth : Math.max(0.5, baseWidth * 0.65)}
+                      strokeOpacity={activeId ? (focused ? 0.82 : 0.1) : 0.55}
+                      markerEnd={focused ? "url(#dep-arrow)" : undefined}
                     />
                   );
                 })}
@@ -789,8 +921,6 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                   const radius = layout.radii.get(node.id) ?? 10;
                   const color = languageColor(node.dominantLanguage);
                   const opacity = nodeOpacity(node.id);
-                  const showLabel = true;
-                  const label = shortModuleLabel(node.id, labelPrefix);
                   return (
                     <g
                       key={node.id}
@@ -820,32 +950,36 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                         stroke="var(--bg-card)"
                         strokeWidth={1}
                       />
-                      {showLabel && (
-                        <>
-                          <rect
-                            x={radius + 4}
-                            y={-10}
-                            width={label.length * 5.6 + 8}
-                            height={17}
-                            rx={3}
-                            fill="var(--bg)"
-                            fillOpacity={0.94}
-                            className="pointer-events-none"
-                          />
-                          <text
-                            x={radius + 8}
-                            y={2}
-                            fontSize={10}
-                            fill="#aaa69b"
-                            className="pointer-events-none select-none"
-                          >
-                            {label}
-                          </text>
-                        </>
-                      )}
                     </g>
                   );
                 })}
+
+                <g className="pointer-events-none">
+                  {nodeLabels.map((label) => (
+                    <g key={label.id} opacity={nodeOpacity(label.id)}>
+                      <rect
+                        x={label.x}
+                        y={label.y}
+                        width={label.width}
+                        height={MODULE_LABEL_HEIGHT}
+                        rx={3}
+                        fill="var(--bg-elevated)"
+                        fillOpacity={1}
+                        stroke="var(--border)"
+                        strokeWidth={0.6}
+                      />
+                      <text
+                        x={label.textX}
+                        y={label.textY}
+                        fontSize={MODULE_LABEL_FONT_SIZE}
+                        fill="var(--text-muted)"
+                        className="select-none"
+                      >
+                        {shortModuleLabel(label.id, labelPrefix)}
+                      </text>
+                    </g>
+                  ))}
+                </g>
               </g>
             </svg>
           </div>
@@ -1172,6 +1306,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
   const [showTooling, setShowTooling] = useState(false);
   const [showIsolated, setShowIsolated] = useState(false);
+  const [showEdgeLabels, setShowEdgeLabels] = useState(false);
   const [viewMode, setViewMode] = useState<"diagram" | "list">("diagram");
   const [copied, setCopied] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -1316,6 +1451,11 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
     [visibleDiagram]
   );
 
+  const fitScale = useMemo(() => {
+    if (!layout) return 1;
+    return Math.max(SYSTEM_MIN_SCALE, Math.min(1, 1160 / Math.max(1, layout.width)));
+  }, [layout]);
+
   const selected = useMemo(
     () => (visibleDiagram && selectedId ? visibleDiagram.components.find((item) => item.id === selectedId) ?? null : null),
     [visibleDiagram, selectedId]
@@ -1454,6 +1594,15 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
               />
               Show isolated
             </label>
+            <label className="mr-1 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+              <input
+                type="checkbox"
+                checked={showEdgeLabels}
+                onChange={(event) => setShowEdgeLabels(event.target.checked)}
+                className="h-3.5 w-3.5 accent-[var(--primary)]"
+              />
+              Edge labels
+            </label>
             <div className="mr-1 flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] p-1">
               <button
                 type="button"
@@ -1522,7 +1671,9 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
           <div className="min-h-0 flex-1 overflow-auto bg-[var(--bg)]">
             <svg
               viewBox={`0 0 ${layout.width} ${layout.height}`}
-              className="h-[520px] w-full min-w-[720px] cursor-grab touch-none active:cursor-grabbing"
+              width={Math.ceil(layout.width * fitScale)}
+              height={Math.ceil(layout.height * fitScale)}
+              className="cursor-grab touch-none active:cursor-grabbing"
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -1585,8 +1736,8 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                   );
                 })}
                 {layout.edges.map((edge) => {
-                  if (!edge.label) return null;
-                  const alwaysShow = layout.edges.length <= 12;
+                  if (!edge.label || !edge.labelVisible) return null;
+                  const alwaysShow = showEdgeLabels || layout.edges.length <= 12;
                   if (!alwaysShow && `${edge.from}->${edge.to}` !== hoveredEdge) return null;
                   return (
                     <g key={`label-${edge.from}->${edge.to}`} className="pointer-events-none">
@@ -1651,12 +1802,21 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                       >
                         {node.kind.toUpperCase()}
                       </text>
-                      <text x={node.x + 12} y={node.y + 60} fontSize={9} fill="#aaa69b">
-                        {truncate(
-                          componentRoleLine(component?.role, component?.fileCount, component?.paths),
-                          38
-                        )}
-                      </text>
+                      {wrapRoleLines(
+                        componentRoleLine(component?.role, component?.fileCount, component?.paths),
+                        28,
+                        2
+                      ).map((line, index) => (
+                        <text
+                          key={index}
+                          x={node.x + 12}
+                          y={node.y + 60 + index * 16}
+                          fontSize={10}
+                          fill="#aaa69b"
+                        >
+                          {line}
+                        </text>
+                      ))}
                     </g>
                   );
                 })}

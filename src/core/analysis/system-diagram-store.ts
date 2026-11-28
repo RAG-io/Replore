@@ -150,13 +150,15 @@ export interface GenerateSystemDiagramOptions {
   index: RepoIndex;
   apiKey?: string;
   signal?: AbortSignal;
+  /** Optional instrumentation for scripts that report LLM request counts. */
+  onLlmRequest?: () => void;
 }
 
 /** Calls the model once and persists a usable result. */
 export async function generateSystemDiagramUncached(
   options: GenerateSystemDiagramOptions
 ): Promise<EnrichedSystemDiagram | null> {
-  const { owner, repo, commitSha, index, apiKey, signal } = options;
+  const { owner, repo, commitSha, index, apiKey, signal, onLlmRequest } = options;
 
   const compactIndex = (): RepoIndex => {
     const metaFiles = { ...(index.metaFiles ?? {}) };
@@ -172,6 +174,7 @@ export async function generateSystemDiagramUncached(
   try {
     for (const attempt of [index, compactIndex()]) {
       try {
+        onLlmRequest?.();
         const response = await llmRouter.generateJson({
           model: env.GEMINI_MODEL,
           system: SYSTEM_DESIGN_PROMPT,

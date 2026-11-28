@@ -96,6 +96,8 @@ interface SystemRow {
   droppedEdges: number;
   mermaidLines: number;
   svgBytes: number;
+  maxRankSize: number;
+  hiddenLabels: number;
   reason?: string;
 }
 
@@ -503,6 +505,8 @@ async function main(): Promise<void> {
             droppedEdges: 0,
             mermaidLines: 0,
             svgBytes: 0,
+            maxRankSize: 0,
+            hiddenLabels: 0,
             reason: "generation returned no usable diagram",
           });
           console.log(`  system design: unavailable (${Date.now() - started} ms)`);
@@ -523,6 +527,8 @@ async function main(): Promise<void> {
             droppedEdges: diagram.meta.droppedEdges,
             mermaidLines: mermaid.split("\n").length,
             svgBytes: Buffer.byteLength(svg, "utf8"),
+            maxRankSize: Math.max(0, ...layout.ranks.map((rank) => rank.length)),
+            hiddenLabels: layout.edges.filter((edge) => edge.label && !edge.labelVisible).length,
           });
           console.log(
             `  system design: ${diagram.components.length} components · ${diagram.edges.length} edges · ${layout.ranks.length} ranks · ${Date.now() - started} ms`
@@ -574,6 +580,8 @@ async function main(): Promise<void> {
           droppedEdges: 0,
           mermaidLines: 0,
           svgBytes: 0,
+          maxRankSize: 0,
+          hiddenLabels: 0,
           reason: error instanceof Error ? error.message : String(error),
         });
         console.log(`  system design: failed (${Date.now() - started} ms)`);
@@ -626,6 +634,8 @@ async function main(): Promise<void> {
       padLeft("Drop", 5),
       padLeft("Mermaid", 8),
       padLeft("SVG", 8),
+      padLeft("ColMax", 6),
+      padLeft("NoLbl", 6),
     ].join(" ");
     console.log(systemHeader);
     console.log("-".repeat(systemHeader.length));
@@ -647,6 +657,8 @@ async function main(): Promise<void> {
           padLeft(String(row.droppedComponents + row.droppedEdges), 5),
           padLeft(String(row.mermaidLines), 8),
           padLeft(`${(row.svgBytes / 1024).toFixed(1)}K`, 8),
+          padLeft(String(row.maxRankSize), 6),
+          padLeft(String(row.hiddenLabels), 6),
         ].join(" ")
       );
     }
@@ -655,7 +667,13 @@ async function main(): Promise<void> {
   }
 
   const nonDeterministic = dependencyRows.filter((row) => !row.deterministic);
-  if (nonDeterministic.length > 0) process.exitCode = 1;
+  const oversizedColumns = systemRows.filter((row) => row.ok && row.maxRankSize > 5);
+  if (options.system && oversizedColumns.length > 0) {
+    console.log(
+      `\n${oversizedColumns.length} system diagram(s) have more than 5 cards in a column.`
+    );
+  }
+  if (nonDeterministic.length > 0 || oversizedColumns.length > 0) process.exitCode = 1;
 
   if (options.out) {
     const outPath = path.resolve(process.cwd(), options.out);

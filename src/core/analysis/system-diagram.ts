@@ -408,44 +408,63 @@ function edgeSupport(
 
 export const TOOLING_DIR_NAMES = new Set([
   "bench",
+  "benchmark",
   "benchmarks",
+  "benchmarking",
+  "perf",
+  "perftest",
   "docs",
   "docs-v3",
+  "doc",
+  "documentation",
   "examples",
   "example",
+  "demo",
+  "demos",
+  "playground",
+  "storybook",
+  "stories",
   "treeshake",
   "tsc",
   "integration",
   "resolution",
   "scripts",
+  "tools",
+  "hack",
   "test",
   "tests",
+  "testing",
+  "spec",
+  "specs",
   "__tests__",
   "__testfixtures__",
-  "fixtures",
   "testdata",
+  "fixtures",
   "evals",
+  "e2e",
+  "cypress",
+  "coverage",
+  ".github",
+  "website",
+  "www",
+  "site",
 ]);
 
 function isToolingComponent(c: EnrichedSystemComponent): boolean {
   if (c.kind === "external") return false;
-  const idLower = c.id.toLowerCase();
-  const nameLower = c.name.toLowerCase();
-  if (TOOLING_DIR_NAMES.has(idLower)) return true;
-  if (
-    nameLower.includes("benchmark") ||
-    nameLower.includes("bench") ||
-    nameLower.includes("test") ||
-    nameLower.includes("fixture") ||
-    nameLower === "docs"
-  ) {
-    return true;
-  }
+  const idTokens = c.id.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const nameTokens = c.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (idTokens.some((token) => TOOLING_DIR_NAMES.has(token))) return true;
+  if (nameTokens.some((token) => TOOLING_DIR_NAMES.has(token))) return true;
   if (
     c.paths.length > 0 &&
     c.paths.every((p) => {
-      const seg = p.replace(/\\/g, "/").replace(/^\.?\//, "").split("/")[0]?.toLowerCase();
-      return seg ? TOOLING_DIR_NAMES.has(seg) : false;
+      const segments = p
+        .replace(/\\/g, "/")
+        .replace(/^\.?\//, "")
+        .split("/")
+        .map((segment) => segment.toLowerCase());
+      return segments.some((segment) => TOOLING_DIR_NAMES.has(segment));
     })
   ) {
     return true;
@@ -735,21 +754,165 @@ function skeletonTopSymbols(index: RepoIndex, path: string, limit = 4): string[]
  */
 /** True when an id or its paths clearly belong to tooling, tests or docs. */
 export function isToolingNode(id: string, paths: string[]): boolean {
-  const lower = id.toLowerCase();
-  if (TOOLING_DIR_NAMES.has(lower)) return true;
-  if (
-    ["bench", "benchmark", "test", "tests", "fixture", "docs", "doc", "example", "treeshak", "perftest", "tsc"].some(
-      (word) => lower.includes(word)
-    )
-  ) {
-    return true;
-  }
+  const tokensOf = (value: string): string[] =>
+    value
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+  if (tokensOf(id).some((token) => TOOLING_DIR_NAMES.has(token))) return true;
   return paths.some((path) =>
-    path
-      .replace(/\\/g, "/")
-      .split("/")
-      .some((segment) => TOOLING_DIR_NAMES.has(segment.toLowerCase()))
+    tokensOf(path.replace(/\\/g, "/")).some((token) => TOOLING_DIR_NAMES.has(token))
   );
+}
+
+interface KindHintRule {
+  kind: (typeof COMPONENT_KINDS)[number];
+  tokens: string[];
+}
+
+const KIND_HINT_RULES: KindHintRule[] = [
+  {
+    kind: "ui",
+    tokens: [
+      "ui", "ux", "view", "views", "page", "pages", "screen", "screens",
+      "component", "components", "widget", "widgets", "frontend", "client",
+      "web", "app", "layout", "layouts", "style", "styles", "css",
+    ],
+  },
+  {
+    kind: "api",
+    tokens: [
+      "api", "apis", "route", "routes", "router", "routers", "controller",
+      "controllers", "handler", "handlers", "endpoint", "endpoints",
+      "middleware", "graphql", "rpc", "http", "server", "servers",
+    ],
+  },
+  {
+    kind: "data",
+    tokens: [
+      "data", "db", "database", "databases", "model", "models", "schema",
+      "schemas", "migration", "migrations", "storage", "store", "stores",
+      "repository", "repositories", "orm", "prisma", "sql", "persistence",
+    ],
+  },
+  {
+    kind: "infra",
+    tokens: [
+      "infra", "infrastructure", "deploy", "deployment", "docker",
+      "kubernetes", "k8s", "terraform", "config", "configs", "ci", "cd",
+      "workflow", "workflows", "build", "builds",
+    ],
+  },
+  {
+    kind: "cli",
+    tokens: ["cli", "cmd", "command", "commands", "bin", "console", "terminal"],
+  },
+  {
+    kind: "service",
+    tokens: [
+      "service", "services", "domain", "worker", "workers", "job", "jobs",
+      "queue", "queues", "processor", "processors", "engine", "runtime",
+      "scheduler", "business", "logic",
+    ],
+  },
+  {
+    kind: "library",
+    tokens: [
+      "lib", "libs", "library", "libraries", "util", "utils", "utility",
+      "utilities", "shared", "common", "helper", "helpers", "sdk", "package",
+      "packages", "module", "modules", "core",
+    ],
+  },
+];
+
+/** Deterministic kind suggestion used as a hint in the prompt. */
+export function inferKindHint(id: string, paths: string[]): string {
+  if (isToolingNode(id, paths)) return "tooling";
+  const tokens = new Set(
+    [id, ...paths]
+      .join("/")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+  );
+  for (const rule of KIND_HINT_RULES) {
+    if (rule.tokens.some((token) => tokens.has(token))) return rule.kind;
+  }
+  return "library";
+}
+
+const VARIANT_SEGMENT = /^(?:v|version[-_]?)\d+(?:[._-].*)?$/i;
+const VARIANT_LEAF_SUFFIX =
+  /(?:[-_.](?:v|version[-_]?)?\d+(?:[._-].*)?|[-_.](?:classic|mini|next|canary|legacy|compat|modern|esm|cjs|umd|beta|alpha|rc))$/i;
+
+/** Collapses version and edition path segments to a stable sibling key. */
+function variantKey(id: string): string {
+  const kept = id.split("/").filter((segment) => !VARIANT_SEGMENT.test(segment));
+  if (kept.length === 0) return id;
+  const leaf = kept[kept.length - 1]!;
+  const stripped = leaf.replace(VARIANT_LEAF_SUFFIX, "");
+  if (stripped && stripped !== leaf) kept[kept.length - 1] = stripped;
+  return kept.join("/") || id;
+}
+
+interface VariantMergeResult {
+  components: SystemDiagramSkeletonComponent[];
+  remap: Map<string, string>;
+}
+
+/**
+ * Merges sibling variants such as `v3/core` and `v4/core`, or `ui` and
+ * `ui-next`, into one component. Only groups with at least two siblings are
+ * renamed, so ordinary paths keep their original id.
+ */
+function mergeVariantSiblings(
+  components: SystemDiagramSkeletonComponent[]
+): VariantMergeResult {
+  const groups = new Map<string, SystemDiagramSkeletonComponent[]>();
+  for (const component of components) {
+    const key = variantKey(component.id);
+    const list = groups.get(key) ?? [];
+    list.push(component);
+    groups.set(key, list);
+  }
+
+  const merged: SystemDiagramSkeletonComponent[] = [];
+  const remap = new Map<string, string>();
+  for (const [key, group] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (group.length < 2) {
+      merged.push(group[0]!);
+      continue;
+    }
+    merged.push({
+      id: key,
+      paths: [...new Set(group.flatMap((component) => component.paths))].slice(0, 20),
+      topFiles: [...new Set(group.flatMap((component) => component.topFiles))].slice(0, 3),
+      topSymbols: [...new Set(group.flatMap((component) => component.topSymbols))].slice(0, 6),
+      fileCount: group.reduce((total, component) => total + component.fileCount, 0),
+    });
+    for (const component of group) remap.set(component.id, key);
+  }
+  return { components: merged, remap };
+}
+
+/** Merges duplicate from/to pairs (summed weight, first samples) after remapping. */
+function aggregateSkeletonEdges(edges: SystemDiagramSkeletonEdge[]): SystemDiagramSkeletonEdge[] {
+  const byPair = new Map<string, SystemDiagramSkeletonEdge>();
+  for (const edge of edges) {
+    if (edge.from === edge.to) continue;
+    const key = `${edge.from}->${edge.to}`;
+    const existing = byPair.get(key);
+    if (existing) {
+      existing.weight += edge.weight;
+      for (const sample of edge.samples) {
+        if (existing.samples.length >= 3) break;
+        existing.samples.push(sample);
+      }
+      continue;
+    }
+    byPair.set(key, { from: edge.from, to: edge.to, weight: edge.weight, samples: [...edge.samples] });
+  }
+  return [...byPair.values()];
 }
 
 function resolvedFileEdgesForSkeleton(index: RepoIndex): FileEdge[] {
@@ -852,7 +1015,7 @@ export function buildSystemDiagramSkeleton(index: RepoIndex): SystemDiagramSkele
   const treePaths = new Set((index.tree ?? []).map((entry) => entry.path));
   const parsedPaths = new Set((index.parsedFiles ?? []).map((file) => file.path));
 
-  let components: SystemDiagramSkeletonComponent[] = persisted.nodes
+  const candidates: SystemDiagramSkeletonComponent[] = persisted.nodes
     .filter((node) => node.id !== "(other)")
     .map((node) => {
       const workspaceDir = (index.workspacePackages ?? {})[node.id];
@@ -871,15 +1034,52 @@ export function buildSystemDiagramSkeleton(index: RepoIndex): SystemDiagramSkele
       };
     })
     .filter((component) => component.paths.length > 0)
-    .sort((a, b) => b.fileCount - a.fileCount || a.id.localeCompare(b.id))
-    .slice(0, SYSTEM_DIAGRAM_SKELETON_LIMITS.components);
+    .sort((a, b) => b.fileCount - a.fileCount || a.id.localeCompare(b.id));
+
+  // Collapse version/edition siblings before ranking so `v3/core` and `v4/core`
+  // are counted once instead of crowding out unrelated subsystems.
+  const variant = mergeVariantSiblings(candidates);
+  const variantEdges = aggregateSkeletonEdges(
+    graphEdges.map((edge) => ({
+      from: variant.remap.get(edge.from) ?? edge.from,
+      to: variant.remap.get(edge.to) ?? edge.to,
+      weight: edge.weight,
+      samples: edge.samples ?? [],
+    }))
+  );
+
+  // Rank by size plus weighted degree so hubs that hold few files but connect
+  // many modules survive the component cap.
+  const degree = new Map<string, number>();
+  for (const edge of variantEdges) {
+    degree.set(edge.from, (degree.get(edge.from) ?? 0) + edge.weight);
+    degree.set(edge.to, (degree.get(edge.to) ?? 0) + edge.weight);
+  }
 
   // Merge every tooling node into one deterministic component.
-  const tooling = components.filter((component) => isToolingNode(component.id, component.paths));
+  const tooling = variant.components.filter((component) =>
+    isToolingNode(component.id, component.paths)
+  );
+  const toolingIds = new Set(tooling.map((component) => component.id));
+  const budget =
+    SYSTEM_DIAGRAM_SKELETON_LIMITS.components - (tooling.length > 0 ? 1 : 0);
+  const components = variant.components
+    .filter((component) => !toolingIds.has(component.id))
+    .map((component) => ({
+      component,
+      score: component.fileCount + (degree.get(component.id) ?? 0),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.component.fileCount - a.component.fileCount ||
+        a.component.id.localeCompare(b.component.id)
+    )
+    .slice(0, Math.max(0, budget))
+    .map((entry) => entry.component);
+
   if (tooling.length > 0) {
     const toolingPaths = [...new Set(tooling.flatMap((component) => component.paths))].slice(0, 20);
-    const toolingIds = new Set(tooling.map((component) => component.id));
-    components = components.filter((component) => !toolingIds.has(component.id));
     components.push({
       id: "tooling",
       paths: toolingPaths,
@@ -890,19 +1090,16 @@ export function buildSystemDiagramSkeleton(index: RepoIndex): SystemDiagramSkele
   }
 
   const keptIds = new Set(components.map((component) => component.id));
-  const remap = new Map<string, string>();
+  const remap = new Map<string, string>(variant.remap);
   for (const component of tooling) remap.set(component.id, "tooling");
-  const edges: SystemDiagramSkeletonEdge[] = [];
-  const seen = new Set<string>();
-  for (const edge of graphEdges) {
-    const from = remap.get(edge.from) ?? edge.from;
-    const to = remap.get(edge.to) ?? edge.to;
-    if (!keptIds.has(from) || !keptIds.has(to) || from === to) continue;
-    const key = `${from}->${to}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    edges.push({ from, to, weight: edge.weight, samples: edge.samples ?? [] });
-  }
+  const edges = aggregateSkeletonEdges(
+    graphEdges.map((edge) => ({
+      from: remap.get(edge.from) ?? edge.from,
+      to: remap.get(edge.to) ?? edge.to,
+      weight: edge.weight,
+      samples: edge.samples ?? [],
+    }))
+  ).filter((edge) => keptIds.has(edge.from) && keptIds.has(edge.to) && edge.from !== edge.to);
   edges.sort((a, b) => b.weight - a.weight || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
 
   const entryPointsRaw = index.entryPoints as
@@ -970,7 +1167,9 @@ export function buildSystemDiagramPromptInput(index: RepoIndex): SystemDiagramPr
     .map((component) => {
       const files = component.topFiles.join(", ") || "none";
       const symbols = component.topSymbols.join(", ") || "none";
-      return `${component.id} | ${component.fileCount} files | top files: ${files} | top symbols: ${symbols}`;
+      const hint = inferKindHint(component.id, component.paths);
+      const members = component.paths.slice(0, 3).join(", ") || "none";
+      return `${component.id} | ${component.fileCount} files | kind hint: ${hint} | members: ${members} | top files: ${files} | top symbols: ${symbols}`;
     })
     .join("\n");
 
@@ -985,7 +1184,7 @@ Languages: ${languages || "unknown"}
 Top-level structure: ${structure || "unknown"}
 Entry points: ${skeleton.entryPoints.join(", ") || "unknown"}
 
-COMPONENTS (id | source files | top files | top exported symbols) — the only ids you may use:
+COMPONENTS (id | source files | kind hint | member paths | top files | top exported symbols) — the only ids you may use:
 ${componentLines || "none"}
 
 IMPORT-BACKED CONNECTIONS (from -> to (weight)) — verified by the index:
@@ -996,7 +1195,8 @@ ${readme || "none"}
 
 Reply with a single JSON object and nothing else. Use ONLY the component ids above.
 Rules:
-- Emit one entry per component id in "components", with keys id, name (<= 28 chars), role (<= 120 chars), kind, group (one of 3-5 layer names).
+- Emit one entry per component id in "components", with keys id, name (<= 28 chars), role (<= 120 chars, read as two short lines of <= 28 chars), kind, group (one of 3-5 layer names).
+- Use the provided "kind hint" as the starting point for "kind"; only change it when the member paths clearly contradict it.
 - kind must be one of: ui, api, service, data, infra, tooling, library, cli, external, other.
 - groups: give each component a group from a small set of 3-5 layer names (e.g. "Public API", "Core", "Support"). Use "Tooling and tests" for the tooling component.
 - edges: label each listed connection with a short verb phrase (<= 40 chars) in "label".
