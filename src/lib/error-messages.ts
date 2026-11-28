@@ -20,7 +20,6 @@ export const ERROR_CODES = [
   "GLOBAL_CPU_BUSY",
   "GITHUB_BUSY",
   "GITHUB_RATE_LIMITED",
-  "TRENDING_UNAVAILABLE",
   "LLM_UNAVAILABLE",
   "LLM_INVALID_OUTPUT",
   "INTERNAL",
@@ -77,7 +76,7 @@ export function friendlyErrorMessage(
 
   switch (code) {
     case "INVALID_INPUT":
-      return "That repository name or URL is not valid. Use owner/repo, for example facebook/react.";
+      return "That repository name or URL is not valid. Use owner/repo, for example colinhacks/zod.";
     case "REPO_NOT_FOUND":
       return "We could not find that public repository on GitHub. Check the spelling and try again.";
     case "REPO_PRIVATE_UNSUPPORTED":
@@ -100,8 +99,6 @@ export function friendlyErrorMessage(
       return `The shared GitHub request budget is used up. It refreshes ${formatResetTimeLocal(options.resetAt, options.now)}.`;
     case "GITHUB_RATE_LIMITED":
       return "GitHub is asking us to slow down. Try again shortly, or add a personal GitHub token in Settings.";
-    case "TRENDING_UNAVAILABLE":
-      return "Trending lists refresh once a day and are not ready yet.";
     case "LLM_UNAVAILABLE":
       return "The AI service is temporarily unavailable. Deterministic repository facts still work.";
     case "LLM_INVALID_OUTPUT":

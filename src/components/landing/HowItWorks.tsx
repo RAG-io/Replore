@@ -7,7 +7,7 @@ const STEPS = [
     number: "01",
     title: "Paste any public repository",
     description:
-      "Enter an owner/repo slug (e.g. facebook/react) or paste any GitHub URL directly into the hero input.",
+      "Enter an owner/repo slug (e.g. colinhacks/zod) or paste any GitHub URL directly into the hero input.",
     icon: Search,
   },
   {

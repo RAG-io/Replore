@@ -17,6 +17,23 @@ Replore is a free-tier-first web application designed to help developers—espec
 
 ---
 
+## Curated repositories
+
+The directory highlights small, well-known projects that index quickly:
+
+- `colinhacks/zod`
+- `psf/requests`
+- `tailwindlabs/tailwindcss`
+- `sindresorhus/ky`
+- `expressjs/express`
+- `pallets/flask`
+- `pmndrs/zustand`
+- `honojs/hono`
+
+A curated repository with a ready index at its current head commit opens without consuming a daily repository slot. Any other public repository can still be pasted into the input.
+
+---
+
 ## Tech Stack
 
 - **Framework:** Next.js (App Router), React 19

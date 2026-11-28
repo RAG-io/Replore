@@ -3,7 +3,6 @@ import { env } from "../config/env";
 import { db } from "../db/client";
 import { fileBlobCache, repoIndex, repoInsights } from "../db/schema";
 import { redis } from "../redis/client";
-import { refreshTrending } from "../trending/refresh";
 
 export interface DailyTaskResult { name: string; ok: boolean; durationMs: number; detail: string }
 export interface DailyJobResult { ok: boolean; tasks: DailyTaskResult[] }
@@ -34,10 +33,7 @@ export async function purgeCaches(): Promise<{ deletedBlobs: number; deletedInde
 
 export async function runDailyJob(): Promise<DailyJobResult> {
   const tasks: DailyTaskResult[] = [];
-  for (const task of [
-    { name: "refreshTrending", run: refreshTrending },
-    { name: "purgeCaches", run: purgeCaches },
-  ]) {
+  for (const task of [{ name: "purgeCaches", run: purgeCaches }]) {
     const started = Date.now();
     try {
       const detail = JSON.stringify(await task.run());

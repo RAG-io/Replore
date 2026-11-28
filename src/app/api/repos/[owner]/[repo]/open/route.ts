@@ -1,16 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getRepo, resolveCommitSha } from "@/core/github/repo";
-import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
+import { getRepo, resolveCommitSha, type RepoMetadata } from "@/core/github/repo";
+import { getOrBuildRepoIndex, getReadyIndexVersion } from "@/core/indexer/index-repo";
+import { INDEX_VERSION } from "@/core/indexer/version";
+import { isCuratedRepo } from "@/core/config/curated";
 import { resolveActor } from "@/core/quota/actor";
 import { reserveRepoQuota, refundRepo, getActorQuotaUsage } from "@/core/quota/quota";
 import { getGitHubByokToken } from "@/core/github/byok";
-import { GitHubBusyError, GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "@/core/github/budget";
+import {
+  GitHubBusyError,
+  GITHUB_OPERATION_ESTIMATES,
+  reserveGitHubOperation,
+  type GitHubBudgetReservation,
+} from "@/core/github/budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 type OpenStage = "resolving" | "fetching_tree" | "downloading" | "parsing" | "saving";
+
+interface OpenPreflight {
+  budget: GitHubBudgetReservation;
+  meta: RepoMetadata;
+  commitSha: string;
+}
 
 function openEvent(event: Record<string, unknown>): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(event) + "\n");
@@ -25,22 +38,48 @@ export async function POST(
   const token = getGitHubByokToken(req.headers);
   const repoSlug = `${owner}/${repo}`.toLowerCase();
 
+  // Curated repositories resolve their head commit first so a ready index can
+  // be detected before any repository quota is reserved.
+  const curated = isCuratedRepo(owner, repo);
+  let preflight: OpenPreflight | null = null;
+  let preflightError: unknown = null;
+
+  if (curated) {
+    try {
+      const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);
+      const meta = await getRepo(owner, repo, token);
+      const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
+      preflight = { budget, meta, commitSha };
+    } catch (error: unknown) {
+      preflightError = error;
+    }
+  }
+
+  const freeOpen =
+    preflight !== null &&
+    (await getReadyIndexVersion(owner, repo, preflight.commitSha)) === INDEX_VERSION;
+
   // 1. Quota reservation (idempotent for already opened repos)
-  let reservation;
-  try {
-    reservation = await reserveRepoQuota(actor.id, actor.ipHash, repoSlug);
-  } catch {
-    const response = NextResponse.json(
-      {
-        error: {
-          code: "QUOTA_BACKEND_DOWN",
-          message: "The usage service is waking up. Your quota was not charged; please try again.",
+  let reservation: { allowed: boolean; charged: boolean };
+  if (freeOpen) {
+    reservation = { allowed: true, charged: false };
+  } else {
+    try {
+      const result = await reserveRepoQuota(actor.id, actor.ipHash, repoSlug);
+      reservation = { allowed: result.allowed, charged: result.charged === true };
+    } catch {
+      const response = NextResponse.json(
+        {
+          error: {
+            code: "QUOTA_BACKEND_DOWN",
+            message: "The usage service is waking up. Your quota was not charged; please try again.",
+          },
         },
-      },
-      { status: 503 }
-    );
-    if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
-    return response;
+        { status: 503 }
+      );
+      if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
+      return response;
+    }
   }
 
   if (!reservation.allowed) {
@@ -74,9 +113,18 @@ export async function POST(
 
       try {
         send({ type: "status", stage: "resolving", detail: "Resolving repository..." });
-        const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);
-        const meta = await getRepo(owner, repo, token);
-        const commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
+        if (preflightError) throw preflightError;
+
+        let budget: GitHubBudgetReservation;
+        let meta: RepoMetadata;
+        let commitSha: string;
+        if (preflight) {
+          ({ budget, meta, commitSha } = preflight);
+        } else {
+          budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);
+          meta = await getRepo(owner, repo, token);
+          commitSha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
+        }
 
         const index = await getOrBuildRepoIndex(owner, repo, commitSha, token, (progressStage, detail) => {
           if (progressStage === "ready") return;

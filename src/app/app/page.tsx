@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseRepoInput } from "@/core/github/validate";
-import { TRENDING_LANGUAGES } from "@/core/trending/languages";
-import { friendlyErrorMessage } from "@/lib/error-messages";
+import { CURATED_REPOS, curatedSlug } from "@/core/config/curated";
 import { languageColor } from "@/lib/language-colors";
 import { repoPath } from "@/lib/repo-params";
 import {
@@ -16,73 +15,24 @@ import {
   QUOTA_UPDATED_EVENT,
 } from "@/lib/recents";
 import {
-  AlertTriangle,
   ArrowRight,
-  ChevronDown,
+  CheckCircle2,
   Clock,
   FolderGit2,
-  GitFork,
   RotateCw,
   Search,
-  Star,
   Trash2,
 } from "lucide-react";
 
-const EXAMPLE_REPOS = [
-  "colinhacks/zod",
-  "facebook/react",
-  "tailwindlabs/tailwindcss",
-  "vercel/next.js",
-];
+const EXAMPLE_REPOS = CURATED_REPOS.slice(0, 4).map((entry) => curatedSlug(entry));
 
-type TrendingPeriod = "week" | "month" | "popular";
-
-interface TrendingItem {
-  fullName: string;
-  description: string;
+interface CuratedItem {
+  owner: string;
+  repo: string;
+  blurb: string;
   language: string;
-  stars: number;
-  forks: number;
-  createdAt: string;
-  pushedAt: string | null;
-  url: string;
-}
-
-interface TrendingResponse {
-  items: TrendingItem[];
-  fetchedAt: string;
-  stale: boolean;
-}
-
-const PERIODS: { value: TrendingPeriod; label: string }[] = [
-  { value: "week", label: "New this week" },
-  { value: "month", label: "New this month" },
-  { value: "popular", label: "Popular now" },
-];
-
-const LANGUAGES = ["All", ...TRENDING_LANGUAGES];
-
-function formatCount(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return value.toLocaleString();
-}
-
-function formatSnapshotTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "unknown";
-  return date.toLocaleString([], {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function splitFullName(fullName: string): { owner: string; repo: string } {
-  const slash = fullName.indexOf("/");
-  if (slash < 0) return { owner: fullName, repo: "" };
-  return { owner: fullName.slice(0, slash), repo: fullName.slice(slash + 1) };
+  approxSizeLabel: string;
+  ready: boolean;
 }
 
 export default function DirectoryHubPage() {
@@ -92,17 +42,7 @@ export default function DirectoryHubPage() {
   const [inputError, setInputError] = useState("");
   const [recents, setRecents] = useState<RecentRepo[]>([]);
   const [repoLimit, setRepoLimit] = useState<number | null>(null);
-
-  const [period, setPeriod] = useState<TrendingPeriod>("week");
-  const [language, setLanguage] = useState("All");
-  const [languageQuery, setLanguageQuery] = useState("");
-  const [languageOpen, setLanguageOpen] = useState(false);
-  const languageBoxRef = useRef<HTMLDivElement>(null);
-
-  const [trending, setTrending] = useState<TrendingResponse | null>(null);
-  const [trendingLoading, setTrendingLoading] = useState(true);
-  const [trendingError, setTrendingError] = useState<string | null>(null);
-  const [trendingNonce, setTrendingNonce] = useState(0);
+  const [readySlugs, setReadySlugs] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let ignore = false;
@@ -157,56 +97,29 @@ export default function DirectoryHubPage() {
   }, [applyQuotaDetail]);
 
   useEffect(() => {
-    const controller = new AbortController();
     let ignore = false;
-
-    const load = async () => {
+    const loadReadiness = async () => {
       try {
-        const params = new URLSearchParams({ period, language });
-        const res = await fetch(`/api/trending?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        const data = await res.json().catch(() => null);
-        if (ignore) return;
-        if (!res.ok) {
-          const code = data?.error?.code || "TRENDING_UNAVAILABLE";
-          setTrending(null);
-          setTrendingError(friendlyErrorMessage(code));
-          return;
-        }
-        setTrending(data as TrendingResponse);
+        const res = await fetch("/api/curated", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { items?: CuratedItem[] };
+        if (ignore || !Array.isArray(data.items)) return;
+        setReadySlugs(
+          new Set(
+            data.items
+              .filter((item) => item.ready)
+              .map((item) => `${item.owner}/${item.repo}`)
+          )
+        );
       } catch {
-        if (ignore || controller.signal.aborted) return;
-        setTrending(null);
-        setTrendingError(friendlyErrorMessage("TRENDING_UNAVAILABLE"));
-      } finally {
-        if (!ignore) setTrendingLoading(false);
+        // Cards still work; the badge simply stays off.
       }
     };
-
-    void load();
+    void loadReadiness();
     return () => {
       ignore = true;
-      controller.abort();
     };
-  }, [period, language, trendingNonce]);
-
-  useEffect(() => {
-    if (!languageOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!languageBoxRef.current?.contains(event.target as Node)) {
-        setLanguageOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [languageOpen]);
-
-  const filteredLanguages = useMemo(() => {
-    const query = languageQuery.trim().toLowerCase();
-    if (!query) return LANGUAGES;
-    return LANGUAGES.filter((item) => item.toLowerCase().includes(query));
-  }, [languageQuery]);
+  }, []);
 
   const openRepo = (input: string) => {
     const raw = input.trim();
@@ -221,19 +134,15 @@ export default function DirectoryHubPage() {
       router.push(repoPath(parsed.owner, parsed.repo));
     } catch {
       setInputError(
-        "Use owner/repo or a github.com URL, for example facebook/react."
+        `Use owner/repo or a github.com URL, for example ${EXAMPLE_REPOS[0]}.`
       );
     }
   };
 
   const quotaHint =
     repoLimit !== null
-      ? `Opening a repository uses 1 of your ${repoLimit} daily repos.`
-      : "Opening a repository uses 1 of your daily repos.";
-
-  const snapshotLabel = trending?.fetchedAt
-    ? `Snapshot from ${formatSnapshotTime(trending.fetchedAt)} local time`
-    : null;
+      ? `Ready curated repositories open for free; other repositories use 1 of your ${repoLimit} daily repos.`
+      : "Ready curated repositories open for free; other repositories use 1 of your daily repos.";
 
   return (
     <div className="mx-auto max-w-[1240px] px-5 pb-20 pt-10 sm:px-8">
@@ -313,232 +222,72 @@ export default function DirectoryHubPage() {
         </div>
       </section>
 
-      {/* Trending */}
-      <section className="pt-10" aria-labelledby="trending-title">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      {/* Curated repositories */}
+      <section className="pt-10" aria-labelledby="curated-title">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 id="trending-title" className="text-lg font-semibold tracking-[-0.025em] text-[var(--text)]">
-              Trending repositories
+            <h2
+              id="curated-title"
+              className="text-lg font-semibold tracking-[-0.025em] text-[var(--text)]"
+            >
+              Curated repositories
             </h2>
             <p className="mt-1 max-w-[62ch] text-xs leading-relaxed text-[var(--text-muted)]">
-              Ranked by GitHub stars among recently created repositories (or the most-starred active ones) — not GitHub&apos;s own Trending page.
+              Small, well-known projects that index quickly. A Ready badge means
+              this repository already has a current index, so opening it uses no
+              repository quota.
             </p>
           </div>
+        </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div
-              className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-1"
-              role="group"
-              aria-label="Trending period"
-            >
-              {PERIODS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => {
-                    setTrendingLoading(true);
-                    setTrendingError(null);
-                    setPeriod(item.value);
-                  }}
-                  aria-pressed={period === item.value}
-                  className={`whitespace-nowrap rounded-[4px] px-2.5 py-1.5 text-[11px] transition-colors ${
-                    period === item.value
-                      ? "bg-[var(--bg-active)] font-medium text-[var(--text)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <div ref={languageBoxRef} className="relative w-full sm:w-[190px]">
-              <div className="flex items-center gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] px-2.5 py-1.5 transition-colors focus-within:border-[var(--border-strong)]">
-                <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={languageQuery}
-                  onChange={(event) => {
-                    setLanguageQuery(event.target.value);
-                    setLanguageOpen(true);
-                  }}
-                  onFocus={() => setLanguageOpen(true)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") setLanguageOpen(false);
-                    if (event.key === "Enter" && filteredLanguages[0]) {
-                      event.preventDefault();
-                      setLanguage(filteredLanguages[0]);
-                      setLanguageQuery("");
-                      setLanguageOpen(false);
-                    }
-                  }}
-                  placeholder={language === "All" ? "All languages" : language}
-                  aria-label="Filter trending by language"
-                  role="combobox"
-                  aria-expanded={languageOpen}
-                  aria-controls="trending-language-list"
-                  className="w-full bg-transparent text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)]"
-                />
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" />
-              </div>
-
-              {languageOpen ? (
-                <ul
-                  id="trending-language-list"
-                  role="listbox"
-                  className="absolute z-20 mt-1.5 max-h-64 w-full overflow-y-auto rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-2)]"
-                >
-                  {filteredLanguages.length === 0 ? (
-                    <li className="px-3 py-2 text-xs text-[var(--text-subtle)]">
-                      No matching language
-                    </li>
+        <div className="mt-4 grid grid-cols-1 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-2 lg:grid-cols-3">
+          {CURATED_REPOS.map((entry) => {
+            const slug = curatedSlug(entry);
+            const ready = readySlugs.has(slug);
+            return (
+              <Link
+                key={slug}
+                href={repoPath(entry.owner, entry.repo)}
+                className="group flex flex-col gap-3 bg-[var(--bg-card)] p-4 no-underline transition-colors hover:bg-[var(--bg-hover)]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="truncate font-mono text-xs text-[var(--text)]">
+                      <span className="text-[var(--text-subtle)]">{entry.owner}/</span>
+                      <span className="font-semibold">{entry.repo}</span>
+                    </span>
+                    <p className="mt-2 line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-[var(--text-muted)]">
+                      {entry.blurb}
+                    </p>
+                  </div>
+                  {ready ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[var(--success)]/30 bg-[var(--success)]/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.06em] text-[var(--success)]">
+                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      Ready
+                    </span>
                   ) : (
-                    filteredLanguages.map((item) => (
-                      <li key={item}>
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={language === item}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => {
-                            setTrendingLoading(true);
-                            setTrendingError(null);
-                            setLanguage(item);
-                            setLanguageQuery("");
-                            setLanguageOpen(false);
-                          }}
-                          className={`w-full rounded-[4px] px-2.5 py-1.5 text-left text-xs transition-colors ${
-                            language === item
-                              ? "bg-[var(--bg-active)] text-[var(--text)]"
-                              : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-                          }`}
-                        >
-                          {item === "All" ? "All languages" : item}
-                        </button>
-                      </li>
-                    ))
+                    <ArrowRight
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)] transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
                   )}
-                </ul>
-              ) : null}
-            </div>
-          </div>
+                </div>
+
+                <div className="mt-auto flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-subtle)]">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: languageColor(entry.language) }}
+                    />
+                    <span className="truncate">{entry.language}</span>
+                  </span>
+                  <span className="shrink-0">{entry.approxSizeLabel}</span>
+                </div>
+              </Link>
+            );
+          })}
         </div>
-
-        <div className="mt-3 flex min-h-4 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-[var(--text-subtle)]">
-          {trendingLoading ? <span>Loading snapshot…</span> : null}
-          {!trendingLoading && trending?.stale ? (
-            <span className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-1.5 py-0.5 text-[var(--warning)]">
-              <Clock className="h-3 w-3" aria-hidden="true" />
-              Stale snapshot
-            </span>
-          ) : null}
-          {!trendingLoading && snapshotLabel ? <span>{snapshotLabel}</span> : null}
-          <span>Updated once a day.</span>
-        </div>
-
-        {trendingLoading ? (
-          <div
-            className="mt-4 grid grid-cols-1 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-2 lg:grid-cols-3"
-            aria-hidden="true"
-          >
-            {Array.from({ length: 6 }).map((_, index) => (
-              <div key={index} className="space-y-3 bg-[var(--bg-card)] p-4">
-                <div className="skeleton h-3 w-1/2" />
-                <div className="skeleton h-2.5 w-full" />
-                <div className="skeleton h-2.5 w-4/5" />
-                <div className="skeleton h-2.5 w-2/5" />
-              </div>
-            ))}
-          </div>
-        ) : trendingError ? (
-          <div className="panel mt-4 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-semibold text-[var(--text)]">
-                  Trending is not available right now
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {trendingError} You can still open any repository above.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setTrendingLoading(true);
-                setTrendingError(null);
-                setTrendingNonce((value) => value + 1);
-              }}
-              className="btn-secondary-pill shrink-0 px-3 py-1.5 text-[11px]"
-            >
-              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Retry
-            </button>
-          </div>
-        ) : trending && trending.items.length > 0 ? (
-          <div className="mt-4 grid grid-cols-1 gap-px overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-2 lg:grid-cols-3">
-            {trending.items.map((item, index) => {
-              const { owner, repo } = splitFullName(item.fullName);
-              return (
-                <Link
-                  key={item.fullName}
-                  href={repoPath(owner, repo)}
-                  className="group flex flex-col gap-3 bg-[var(--bg-card)] p-4 no-underline transition-colors hover:bg-[var(--bg-hover)]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[10px] text-[var(--text-subtle)]">
-                          #{index + 1}
-                        </span>
-                        <span className="truncate font-mono text-xs text-[var(--text)]">
-                          <span className="text-[var(--text-subtle)]">{owner}/</span>
-                          <span className="font-semibold">{repo}</span>
-                        </span>
-                      </div>
-                      <p className="mt-2 line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-[var(--text-muted)]">
-                        {item.description}
-                      </p>
-                    </div>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-subtle)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                  </div>
-
-                  <div className="mt-auto flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-subtle)]">
-                    <span className="inline-flex min-w-0 items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: languageColor(item.language) }}
-                      />
-                      <span className="truncate">{item.language}</span>
-                    </span>
-                    <span className="inline-flex shrink-0 items-center gap-3">
-                      <span className="tnum inline-flex items-center gap-1">
-                        <Star className="h-3 w-3" aria-hidden="true" />
-                        {formatCount(item.stars)}
-                      </span>
-                      <span className="tnum inline-flex items-center gap-1">
-                        <GitFork className="h-3 w-3" aria-hidden="true" />
-                        {formatCount(item.forks)}
-                      </span>
-                    </span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="panel-quiet mt-4 p-5 text-xs text-[var(--text-muted)]">
-            No repositories matched this filter yet. Try another language or period.
-          </div>
-        )}
-
-        <p className="mt-4 max-w-[68ch] text-[11px] leading-relaxed text-[var(--text-subtle)]">
-          These lists come from GitHub&apos;s search API and are refreshed once a
-          day. Trending never uses your repository or question quotas. Opening a
-          card counts as one repository for the day.
-        </p>
       </section>
 
       {/* Recently viewed */}

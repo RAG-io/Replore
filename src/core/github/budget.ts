@@ -7,7 +7,6 @@ export const GITHUB_OPERATION_ESTIMATES = {
   fileView: 1,
   history: 3,
   analysis: 6,
-  dailyRefresh: 65,
 } as const;
 
 export class GitHubBusyError extends Error {

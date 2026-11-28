@@ -32,7 +32,7 @@ export function ProductPreviewCard() {
         {/* Window Chrome Header */}
         <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2.5">
           <span className="font-mono text-[10px] text-[var(--text-subtle)]">
-            replore.dev/facebook/react
+            replore.dev/colinhacks/zod
           </span>
 
           <div className="flex items-center gap-2">
@@ -51,14 +51,14 @@ export function ProductPreviewCard() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-mono text-[15px] font-semibold tracking-[-0.02em] text-[var(--text)]">
-                    facebook/react
+                    colinhacks/zod
                   </h3>
                   <span className="rounded-[3px] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-subtle)]">
                     main
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  The library for web and native user interfaces.
+                  TypeScript-first schema validation with static type inference.
                 </p>
               </div>
               <div className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.08em] text-[var(--text-subtle)]">
@@ -70,11 +70,11 @@ export function ProductPreviewCard() {
             {/* Stat Cards Grid (5 facts) */}
             <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[6px] border border-[var(--border)] bg-[var(--border-faint)] sm:grid-cols-5">
               {[
-                { label: "Stars", value: "228k", icon: Star },
-                { label: "Forks", value: "46k", icon: GitFork },
-                { label: "Files", value: "1,420", icon: FileCode2 },
-                { label: "Dirs", value: "184", icon: Folder },
-                { label: "Size", value: "34 MB", icon: Layers },
+                { label: "Stars", value: "38k", icon: Star },
+                { label: "Forks", value: "1.5k", icon: GitFork },
+                { label: "Files", value: "746", icon: FileCode2 },
+                { label: "Dirs", value: "86", icon: Folder },
+                { label: "Size", value: "15 MB", icon: Layers },
               ].map((stat) => (
                 <div key={stat.label} className="bg-[var(--bg-card)] px-2.5 py-2.5">
                   <div className="flex items-center gap-1 text-[8px] font-medium uppercase tracking-[0.08em] text-[var(--text-subtle)]">
@@ -92,22 +92,17 @@ export function ProductPreviewCard() {
             <div className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-card)] p-3">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-medium text-[var(--text)]">Languages</span>
-                <span className="font-mono text-[10px] text-[var(--text-subtle)]">88% TypeScript</span>
+                <span className="font-mono text-[10px] text-[var(--text-subtle)]">98% TypeScript</span>
               </div>
               {/* Stacked Bar */}
               <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
-                <div style={{ width: "88%" }} className="bg-[var(--primary)]" />
-                <div style={{ width: "10%" }} className="bg-[#f7df1e]" />
+                <div style={{ width: "98%" }} className="bg-[var(--primary)]" />
                 <div style={{ width: "2%" }} className="bg-[var(--text-subtle)]" />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] text-[var(--text-muted)]">
                 <span className="flex items-center gap-1.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-[var(--primary)]" />
-                  TypeScript 88%
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#f7df1e]" />
-                  JavaScript 10%
+                  TypeScript 98%
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-[var(--text-subtle)]" />
@@ -123,10 +118,10 @@ export function ProductPreviewCard() {
                 <span className="font-mono text-[10px] text-[var(--text-subtle)]">Top packages</span>
               </div>
               {[
-                { name: "packages/react", count: "42 files" },
-                { name: "packages/react-dom", count: "86 files" },
-                { name: "packages/react-reconciler", count: "58 files" },
-                { name: "packages/scheduler", count: "18 files" },
+                { name: "packages/zod", count: "133 files" },
+                { name: "packages/zod/src/v4/core", count: "41 files" },
+                { name: "packages/zod/src/v4/classic", count: "22 files" },
+                { name: "packages/benchmarks", count: "75 files" },
               ].map((row) => (
                 <div
                   key={row.name}
@@ -152,7 +147,7 @@ export function ProductPreviewCard() {
               {/* Question */}
               <div className="flex justify-end">
                 <div className="max-w-[90%] rounded-[12px] rounded-tr-[3px] border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-[11px] leading-relaxed text-[var(--text)]">
-                  How does React&apos;s scheduler schedule prioritized tasks?
+                  How does Zod validate a schema at runtime?
                 </div>
               </div>
 
@@ -170,13 +165,13 @@ export function ProductPreviewCard() {
                 </div>
 
                 <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                  The scheduler assigns priority lanes in{" "}
+                  A schema keeps its definition on the instance in{" "}
                   <span className="rounded-[3px] border border-[var(--primary)]/30 bg-[var(--primary-soft)] px-1 py-0.5 font-mono text-[10px] text-[var(--primary-hover)]">
-                    ReactFiberLane.js:24-58
+                    core/schemas.ts:120-168
                   </span>{" "}
-                  and yields to the host browser when the per-frame deadline expires{" "}
+                  and runs input through the shared parser{" "}
                   <span className="rounded-[3px] border border-[var(--primary)]/30 bg-[var(--primary-soft)] px-1 py-0.5 font-mono text-[10px] text-[var(--primary-hover)]">
-                    Scheduler.js:142-180
+                    core/parse.ts:44-90
                   </span>
                   .
                 </p>

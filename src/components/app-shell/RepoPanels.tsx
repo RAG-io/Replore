@@ -42,11 +42,11 @@ export interface QuotaData {
 }
 
 const POPULAR_REPOS = [
-  "facebook/react",
   "colinhacks/zod",
+  "psf/requests",
   "tailwindlabs/tailwindcss",
-  "vercel/next.js",
   "expressjs/express",
+  "pmndrs/zustand",
 ];
 
 function resetLabel(iso?: string): string {
@@ -551,7 +551,7 @@ export function RepoSwitchDialog({
                 setValue(event.target.value);
                 if (error) setError("");
               }}
-              placeholder="facebook/react"
+              placeholder="colinhacks/zod"
               className="field font-mono"
               autoComplete="off"
               spellCheck={false}

@@ -142,11 +142,15 @@ Generate a high-level executive overview for this repository conforming strictly
  * Returns null on LLM/schema failure when `fallbackOnError` is false.
  */
 export async function generateOverviewAiUncached(
-  options: Omit<GetOrGenerateOverviewAiOptions, "actorId"> & { fallbackOnError?: boolean }
+  options: Omit<GetOrGenerateOverviewAiOptions, "actorId"> & {
+    fallbackOnError?: boolean;
+    onLlmRequest?: () => void;
+  }
 ): Promise<OverviewAiResult | null> {
-  const { owner, repo, commitSha, index, apiKey, signal, fallbackOnError = true } = options;
+  const { owner, repo, commitSha, index, apiKey, signal, fallbackOnError = true, onLlmRequest } = options;
 
   try {
+    onLlmRequest?.();
     const response = await llmRouter.generateJson({
       model: env.GEMINI_MODEL,
       system: OVERVIEW_AI_SYSTEM_PROMPT,

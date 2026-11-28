@@ -72,14 +72,6 @@ export const envSchema = z.object({
   FALLBACK_MODEL: z.string().default("llama-3.3-70b-versatile"),
   LLM_TIMEOUT_MS: envNumber(30000),
 
-  // Daily repository-ranking snapshots (GitHub Search only)
-  TRENDING_SNAPSHOT_TTL_HOURS: envNumber(72, { int: true, positive: true }),
-  TRENDING_STALE_AFTER_HOURS: envNumber(36, { int: true, positive: true }),
-  TRENDING_MIN_STARS: envNumber(20, { int: true, nonnegative: true }),
-  TRENDING_DENYLIST: z.string().default(""),
-  TRENDING_SEARCH_DELAY_MS: envNumber(2500, { int: true, nonnegative: true }),
-  DAILY_JOB_TIME_BUDGET_SECONDS: envNumber(240, { int: true, positive: true }),
-
   // Visitor quotas
   REPOS_PER_DAY: envNumber(3),
   QUESTIONS_PER_DAY: envNumber(15),

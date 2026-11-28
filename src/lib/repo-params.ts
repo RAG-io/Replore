@@ -13,7 +13,6 @@ export const RESERVED_SEGMENTS = new Set([
   "favicon.ico",
   "robots.txt",
   "sitemap.xml",
-  "trending",
   "docs",
   "blog",
 ]);

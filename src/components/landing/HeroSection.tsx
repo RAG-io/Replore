@@ -3,20 +3,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { parseRepoInput } from "@/core/github/validate";
+import { CURATED_REPOS, curatedSlug } from "@/core/config/curated";
 import { repoPath } from "@/lib/repo-params";
 import { ArrowRight, Play, Search } from "lucide-react";
 
-const EXAMPLE_REPOS = [
-  "facebook/react",
-  "vercel/next.js",
-  "colinhacks/zod",
-] as const;
+const EXAMPLE_REPOS = CURATED_REPOS.slice(0, 3).map((entry) => curatedSlug(entry));
 
 const SAMPLE_STATS = [
-  { label: "Files", value: "1,420" },
-  { label: "Directories", value: "184" },
-  { label: "Languages", value: "4" },
-  { label: "Indexed", value: "38s" },
+  { label: "Files", value: "746" },
+  { label: "Directories", value: "86" },
+  { label: "Languages", value: "2" },
+  { label: "Indexed", value: "9s" },
 ] as const;
 
 export function HeroSection() {
@@ -27,7 +24,7 @@ export function HeroSection() {
   const handleExplore = (target?: string) => {
     const raw = (target ?? input).trim();
     if (!raw) {
-      setError("Enter a public GitHub repository, for example facebook/react.");
+      setError(`Enter a public GitHub repository, for example ${EXAMPLE_REPOS[0]}.`);
       return;
     }
 
@@ -36,7 +33,7 @@ export function HeroSection() {
       setError(null);
       router.push(repoPath(parsed.owner, parsed.repo));
     } catch {
-      setError("Use owner/repo or a github.com URL, for example facebook/react.");
+      setError(`Use owner/repo or a github.com URL, for example ${EXAMPLE_REPOS[0]}.`);
     }
   };
 
@@ -79,7 +76,7 @@ export function HeroSection() {
                   setInput(event.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="facebook/react or github.com/..."
+                placeholder={`${EXAMPLE_REPOS[0]} or github.com/...`}
                 className="min-w-0 flex-1 bg-transparent py-2 text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)]"
                 autoComplete="off"
                 spellCheck={false}
@@ -141,7 +138,7 @@ export function HeroSection() {
         <div className="product-card lg:justify-self-end">
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2.5">
             <span className="font-mono text-[10px] text-[var(--text-subtle)]">
-              replore / facebook / react
+              replore / colinhacks / zod
             </span>
             <span className="rounded-[3px] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-[var(--text-subtle)]">
               Sample data
@@ -151,7 +148,7 @@ export function HeroSection() {
           <div className="p-4">
             <div className="flex items-baseline justify-between gap-3">
               <span className="font-mono text-[12px] font-semibold text-[var(--text)]">
-                facebook<span className="text-[var(--text-subtle)]">/</span>react
+                colinhacks<span className="text-[var(--text-subtle)]">/</span>zod
               </span>
               <span className="font-mono text-[10px] text-[var(--text-subtle)]">main</span>
             </div>
@@ -169,23 +166,22 @@ export function HeroSection() {
 
             <div className="mt-3">
               <div className="flex items-center justify-between font-mono text-[9px] text-[var(--text-subtle)]">
-                <span>TypeScript 88%</span>
-                <span>Other 12%</span>
+                <span>TypeScript 98%</span>
+                <span>Other 2%</span>
               </div>
               <div className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-[var(--bg-active)]">
-                <span className="h-full w-[88%] bg-[var(--primary)]" />
-                <span className="h-full w-[8%] bg-[#f7df1e]" />
-                <span className="h-full w-[4%] bg-[var(--text-subtle)]" />
+                <span className="h-full w-[98%] bg-[var(--primary)]" />
+                <span className="h-full w-[2%] bg-[var(--text-subtle)]" />
               </div>
             </div>
 
             <div className="mt-3 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] p-3">
               <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                The scheduler assigns lanes in{" "}
+                A schema stores its definition in{" "}
                 <span className="rounded-[3px] bg-[var(--primary-soft)] px-1 py-0.5 font-mono text-[10px] text-[var(--primary-hover)]">
-                  ReactFiberLane.js:24-58
+                  core/schemas.ts:120-168
                 </span>{" "}
-                and yields when the frame deadline expires.
+                and validates input through the shared parse pipeline.
               </p>
               <div className="mt-2 flex items-center justify-between border-t border-[var(--border-faint)] pt-2 font-mono text-[9px] text-[var(--text-subtle)]">
                 <span>2 sources checked</span>

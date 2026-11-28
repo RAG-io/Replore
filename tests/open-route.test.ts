@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getRepo: vi.fn(),
   resolveCommitSha: vi.fn(),
   getOrBuildRepoIndex: vi.fn(),
+  getReadyIndexVersion: vi.fn(),
   resolveActor: vi.fn(),
   reserveRepoQuota: vi.fn(),
   refundRepo: vi.fn(),
@@ -19,7 +20,10 @@ vi.mock("../src/core/github/repo", () => ({
   getRepo: mocks.getRepo,
   resolveCommitSha: mocks.resolveCommitSha,
 }));
-vi.mock("../src/core/indexer/index-repo", () => ({ getOrBuildRepoIndex: mocks.getOrBuildRepoIndex }));
+vi.mock("../src/core/indexer/index-repo", () => ({
+  getOrBuildRepoIndex: mocks.getOrBuildRepoIndex,
+  getReadyIndexVersion: mocks.getReadyIndexVersion,
+}));
 vi.mock("../src/core/quota/actor", () => ({ resolveActor: mocks.resolveActor }));
 vi.mock("../src/core/quota/quota", () => ({
   reserveRepoQuota: mocks.reserveRepoQuota,
@@ -34,6 +38,7 @@ vi.mock("../src/core/github/budget", () => ({
 }));
 
 import { POST } from "../src/app/api/repos/[owner]/[repo]/open/route";
+import { INDEX_VERSION } from "../src/core/indexer/version";
 
 const quotaSnapshot = {
   repos: { used: 1, limit: 3, remaining: 2 },
@@ -71,8 +76,8 @@ function makeIndex(): RepoIndex {
   };
 }
 
-function request(): NextRequest {
-  return new NextRequest("http://localhost:3000/api/repos/acme/project/open", {
+function request(owner = "acme", repo = "project"): NextRequest {
+  return new NextRequest(`http://localhost:3000/api/repos/${owner}/${repo}/open`, {
     method: "POST",
   });
 }
@@ -120,6 +125,7 @@ beforeEach(() => {
     }
   );
   mocks.resolveActor.mockResolvedValue({ id: "actor-1", ipHash: "ip-hash" });
+  mocks.getReadyIndexVersion.mockResolvedValue(null);
   mocks.reserveRepoQuota.mockResolvedValue({ allowed: true, used: 1, limit: 3, charged: true });
   mocks.refundRepo.mockResolvedValue(undefined);
   mocks.getActorQuotaUsage.mockResolvedValue(quotaSnapshot);
@@ -171,5 +177,50 @@ describe("POST /open", () => {
       error: { code: "INDEX_FAILED" },
     });
     expect(mocks.refundRepo).toHaveBeenCalledWith("actor-1", "ip-hash", "acme/project");
+  });
+});
+
+describe("POST /open curated repositories", () => {
+  function curatedParams(owner: string, repo: string) {
+    return { params: Promise.resolve({ owner, repo }) };
+  }
+
+  it("does not reserve a repository slot when the current head commit is already indexed", async () => {
+    mocks.getReadyIndexVersion.mockResolvedValue(INDEX_VERSION);
+    const response = await POST(request("colinhacks", "zod"), curatedParams("colinhacks", "zod"));
+    const events = parseEvents(await response.text());
+
+    expect(events.find((event) => event.type === "ready")).toBeDefined();
+    expect(mocks.getReadyIndexVersion).toHaveBeenCalledWith(
+      "colinhacks",
+      "zod",
+      "abcdef123456"
+    );
+    expect(mocks.reserveRepoQuota).not.toHaveBeenCalled();
+    expect(mocks.getOrBuildRepoIndex).toHaveBeenCalledWith(
+      "colinhacks",
+      "zod",
+      "abcdef123456",
+      undefined,
+      expect.any(Function)
+    );
+  });
+
+  it("charges a cold curated repository normally", async () => {
+    mocks.getReadyIndexVersion.mockResolvedValue(null);
+    const response = await POST(request("colinhacks", "zod"), curatedParams("colinhacks", "zod"));
+    const events = parseEvents(await response.text());
+
+    expect(events.find((event) => event.type === "ready")).toBeDefined();
+    expect(mocks.reserveRepoQuota).toHaveBeenCalledWith("actor-1", "ip-hash", "colinhacks/zod");
+  });
+
+  it("charges a curated repository whose index was built by an older indexer version", async () => {
+    mocks.getReadyIndexVersion.mockResolvedValue(INDEX_VERSION - 1);
+    const response = await POST(request("colinhacks", "zod"), curatedParams("colinhacks", "zod"));
+    const events = parseEvents(await response.text());
+
+    expect(events.find((event) => event.type === "ready")).toBeDefined();
+    expect(mocks.reserveRepoQuota).toHaveBeenCalledWith("actor-1", "ip-hash", "colinhacks/zod");
   });
 });
