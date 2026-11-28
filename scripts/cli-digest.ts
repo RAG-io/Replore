@@ -269,6 +269,20 @@ async function main(): Promise<void> {
     }
   }
 
+  if (plan.omittedRanked && plan.omittedRanked.length > 0) {
+    console.log(hr("─", 40));
+    console.log("Best omitted candidates:");
+    for (const file of plan.omittedRanked) {
+      console.log(`  ${file.path}  — ${file.reason}`);
+    }
+  }
+  if (plan.budgetTokens && rendered.estimatedTokens < plan.budgetTokens * 0.8) {
+    console.log(
+      `Spare budget: ${plan.omittedRanked?.length ?? 0} eligible candidates remain; ` +
+        `${rendered.omittedCount.toLocaleString()} files were filtered out by default exclusions.`
+    );
+  }
+
   const outPath = options.out ?? `${owner}-${repo}-digest.txt`;
   fs.writeFileSync(outPath, rendered.text, "utf8");
   console.log(hr("─", 40));

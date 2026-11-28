@@ -32,6 +32,7 @@ import {
   MODULE_LABEL_FONT_SIZE,
   MODULE_LABEL_HEIGHT,
 } from "@/core/analysis/dependency-layout";
+import { isToolingPath } from "@/core/analysis/tooling-paths";
 import {
   computeLayeredLayout,
   buildLayeredSvg,
@@ -147,6 +148,7 @@ interface SystemDiagramPayload {
 interface SystemResponse {
   available?: boolean;
   cached?: boolean;
+  deterministic?: boolean;
   commitSha?: string;
   diagram?: SystemDiagramPayload;
   mermaid?: string;
@@ -197,6 +199,13 @@ function truncate(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 }
 
+/** Keeps a full label whenever it fits the rendered card width. */
+function fitCardLabel(value: string, cardWidth: number, scale: number, fontSize: number): string {
+  const available = Math.max(40, (cardWidth - 24) * scale);
+  const maxChars = Math.max(6, Math.floor(available / (fontSize * 0.56)));
+  return value.length <= maxChars ? value : truncate(value, maxChars);
+}
+
 /** Longest shared directory prefix across module ids, used to shorten labels. */
 function commonDirectoryPrefix(ids: string[]): string {
   if (ids.length === 0) return "";
@@ -209,31 +218,18 @@ function commonDirectoryPrefix(ids: string[]): string {
       parts.push(segment);
     } else break;
   }
-  // Keep at least one directory level in the label: stripping purely to bare
-  // file names loses useful context (v4/core rather than core).
-  while (parts.length > 0) {
-    const prefix = parts.join("/");
-    const everyRemainderIsLeaf = ids.every((id) => {
-      if (!id.startsWith(`${prefix}/`)) return true;
-      const rest = id.slice(prefix.length + 1);
-      return rest.length === 0 || !rest.includes("/");
-    });
-    if (!everyRemainderIsLeaf) break;
-    parts.pop();
-  }
   return parts.join("/");
 }
 
 function shortModuleLabel(id: string, prefix: string): string {
   if (prefix && id.startsWith(`${prefix}/`)) return id.slice(prefix.length + 1);
-  return id;
+  const segments = id.split("/").filter(Boolean);
+  return segments[segments.length - 1] ?? id;
 }
 
-const SECONDARY_MODULE_PATTERN =
-  /(^|\/)(locales?|i18n|translations?|v1|v2|v3|legacy|old|bench|benchmarks?|perf|perftest|__tests__|tests?|spec|fixtures?|testdata|docs?|documentation|examples?|scripts|tsc|resolution|treeshake)(\/|$)/i;
-
+/** Peripheral modules follow the shared support-path rules used by the system view. */
 function isSecondaryModule(id: string): boolean {
-  return SECONDARY_MODULE_PATTERN.test(id);
+  return isToolingPath(id);
 }
 
 /** Default graph size: enough context to read, small enough to stay legible. */
@@ -358,6 +354,7 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
   const searchParams = useSearchParams();
   const initialView = searchParams.get("view") === "system" ? "system" : "dependencies";
   const [tab, setTab] = useState<"dependencies" | "system">(initialView);
+  const [systemProvenance, setSystemProvenance] = useState<"ai-assisted" | "deterministic">("ai-assisted");
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6">
@@ -365,7 +362,10 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-lg font-semibold tracking-[-0.025em] text-[var(--text)]">Diagram</h1>
-            <ProvenanceBadge kind={DIAGRAM_SURFACES[tab]} compact />
+            <ProvenanceBadge
+              kind={tab === "system" ? systemProvenance : DIAGRAM_SURFACES.dependencies}
+              compact
+            />
           </div>
           <p className="mt-1 text-xs text-[var(--text-subtle)]">
             {tab === "dependencies"
@@ -401,7 +401,7 @@ export function DiagramView({ owner, repo }: { owner: string; repo: string }) {
       {tab === "dependencies" ? (
         <DependenciesPanel owner={owner} repo={repo} />
       ) : (
-        <SystemDesignPanel owner={owner} repo={repo} />
+        <SystemDesignPanel owner={owner} repo={repo} onProvenanceChange={setSystemProvenance} />
       )}
     </div>
   );
@@ -472,10 +472,26 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
     [nodes]
   );
 
-  const baseNodes = useMemo(
-    () => (showSecondary ? nodes : nodes.filter((node) => !isSecondaryModule(node.id))),
-    [nodes, showSecondary]
+  const topDegreeId = useMemo(() => {
+    const degree = new Map<string, number>();
+    for (const edge of edges) {
+      degree.set(edge.source, (degree.get(edge.source) ?? 0) + edge.weight);
+      degree.set(edge.target, (degree.get(edge.target) ?? 0) + edge.weight);
+    }
+    return [...degree.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+  }, [edges]);
+
+  const otherNode = nodes.find((node) => node.id === "(other)");
+  const otherKept = Boolean(
+    otherNode &&
+      (selectedId === "(other)" || query.trim() === "(other)" || topDegreeId === "(other)")
   );
+  const hideOther = Boolean(otherNode) && !otherKept;
+
+  const baseNodes = useMemo(() => {
+    const filtered = showSecondary ? nodes : nodes.filter((node) => !isSecondaryModule(node.id));
+    return hideOther ? filtered.filter((node) => node.id !== "(other)") : filtered;
+  }, [nodes, showSecondary, hideOther]);
   const baseNodeIds = useMemo(() => new Set(baseNodes.map((node) => node.id)), [baseNodes]);
 
   const baseEdges = useMemo(
@@ -566,6 +582,15 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
     [scoped.edges, visibleNodeIds]
   );
 
+  const labelPrefix = useMemo(
+    () => commonDirectoryPrefix(visibleNodes.map((node) => node.id)),
+    [visibleNodes]
+  );
+  const labelByNode = useMemo(
+    () => new Map(visibleNodes.map((node) => [node.id, shortModuleLabel(node.id, labelPrefix)])),
+    [visibleNodes, labelPrefix]
+  );
+
   const layout = useMemo(() => {
     if (layoutMode === "force") {
       const result = computeDependencyLayout(visibleNodes, visibleEdges, {
@@ -578,9 +603,14 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
         width: result.width,
         height: result.height,
         routedEdges: null as Map<string, string> | null,
+        labels: [] as Array<{ id: string; x: number; y: number; width: number; height: number; textX: number; textY: number }>,
       };
     }
-    const result = computeModuleLayeredLayout(visibleNodes, visibleEdges);
+    const labelInput = [...labelByNode.entries()].reduce<Record<string, string>>((acc, [id, label]) => {
+      acc[id] = label;
+      return acc;
+    }, {});
+    const result = computeModuleLayeredLayout(visibleNodes, visibleEdges, { labels: labelInput });
     return {
       positions: result.positions,
       radii: result.radii,
@@ -589,32 +619,30 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
       routedEdges: new Map(
         result.edges.map((edge) => [`${edge.source}->${edge.target}`, edge.path])
       ),
+      labels: result.labels,
     };
-  }, [visibleNodes, visibleEdges, layoutMode]);
-
-  const labelPrefix = useMemo(
-    () => commonDirectoryPrefix(visibleNodes.map((node) => node.id)),
-    [visibleNodes]
-  );
+  }, [visibleNodes, visibleEdges, layoutMode, labelByNode]);
 
   const nodeLabels = useMemo(
     () =>
-      layoutModuleLabels(
-        visibleNodes.flatMap((node) => {
-          const position = layout.positions.get(node.id);
-          if (!position) return [];
-          return [
-            {
-              id: node.id,
-              x: position.x,
-              y: position.y,
-              radius: layout.radii.get(node.id) ?? 10,
-              label: shortModuleLabel(node.id, labelPrefix),
-            },
-          ];
-        })
-      ),
-    [visibleNodes, layout.positions, layout.radii, labelPrefix]
+      layout.labels.length > 0
+        ? layout.labels
+        : layoutModuleLabels(
+            visibleNodes.flatMap((node) => {
+              const position = layout.positions.get(node.id);
+              if (!position) return [];
+              return [
+                {
+                  id: node.id,
+                  x: position.x,
+                  y: position.y,
+                  radius: layout.radii.get(node.id) ?? 10,
+                  label: labelByNode.get(node.id) ?? node.id,
+                },
+              ];
+            })
+          ),
+    [layout.labels, visibleNodes, layout.positions, layout.radii, labelByNode]
   );
 
   const viewport = useMemo(
@@ -627,7 +655,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
           return [{ x: position.x, y: position.y, radius }];
         }),
         nodeLabels,
-        20
+        16
       ),
     [visibleNodes, layout.positions, layout.radii, nodeLabels]
   );
@@ -714,17 +742,25 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
             </span>
             <span className="text-[var(--border)]">|</span>
             <span>{data.graph.depth > 0 ? `depth ${data.graph.depth}` : "workspace"}</span>
-            {declutterActive ? (
+            {(declutterActive || hideOther || hideIsolated || minWeight > 1 || (!showSecondary && peripheralCount > 0)) ? (
               <>
                 <span className="text-[var(--border)]">|</span>
                 <span>
-                  showing{" "}
-                  <span className="text-[var(--text)]">{formatCount(scoped.nodes.length)}</span> modules
-                  {" · "}
-                  <span className="text-[var(--text)]">{formatCount(scoped.edges.length)}</span> edges
+                  Showing <span className="text-[var(--text)]">{formatCount(visibleNodes.length)}</span> of{" "}
+                  {formatCount(nodes.length)} modules,{" "}
+                  <span className="text-[var(--text)]">{formatCount(visibleEdges.length)}</span> of{" "}
+                  {formatCount(edges.length)} edges
                 </span>
               </>
             ) : null}
+            {hideOther && (
+              <>
+                <span className="text-[var(--border)]">|</span>
+                <span>
+                  (other) hidden — not selected and not the top-degree module
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1297,8 +1333,16 @@ function EdgeList({
 // System design
 // ─────────────────────────────────────────────────────
 
-function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
-  const [status, setStatus] = useState<"loading" | "empty" | "ready" | "error">("loading");
+function SystemDesignPanel({
+  owner,
+  repo,
+  onProvenanceChange,
+}: {
+  owner: string;
+  repo: string;
+  onProvenanceChange?: (kind: "ai-assisted" | "deterministic") => void;
+}) {
+  const [status, setStatus] = useState<"loading" | "empty" | "ready" | "skeleton" | "error">("loading");
   const [payload, setPayload] = useState<SystemResponse | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -1310,6 +1354,9 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
   const [viewMode, setViewMode] = useState<"diagram" | "list">("diagram");
   const [copied, setCopied] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const systemScrollRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(1160);
+  const initialScrollRef = useRef<string | null>(null);
   const { view, onPointerDown, onPointerMove, onPointerUp, zoomIn, zoomOut, reset } = usePanZoom();
 
   const endpoint = `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/diagram/system`;
@@ -1328,6 +1375,12 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
           setStatus("empty");
           return;
         }
+        if (data.deterministic && data.diagram) {
+          setPayload(data);
+          setStatus("skeleton");
+          onProvenanceChange?.("deterministic");
+          return;
+        }
         if (!response.ok || !data.diagram) {
           const code = data.error?.code ?? "DIAGRAM_FAILED";
           setMessage(friendlyErrorMessage(code, {}));
@@ -1336,6 +1389,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
         }
         setPayload(data);
         setStatus("ready");
+        onProvenanceChange?.("ai-assisted");
       } catch {
         if (!ignore) {
           setMessage("The system design could not be loaded. Try again in a moment.");
@@ -1348,7 +1402,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
     return () => {
       ignore = true;
     };
-  }, [endpoint, reloadNonce]);
+  }, [endpoint, reloadNonce, onProvenanceChange]);
 
   const generate = useCallback(async () => {
     if (generating) return;
@@ -1369,7 +1423,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
             limit: data.error?.limit,
           })
         );
-        setStatus("empty");
+        setStatus(payload?.deterministic ? "skeleton" : "empty");
         return;
       }
       if (!data.available || !data.diagram) {
@@ -1377,18 +1431,19 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
           data.message ??
             "The system design could not be generated this time. Your AI allowance was not used."
         );
-        setStatus("empty");
+        setStatus(payload?.deterministic ? "skeleton" : "empty");
         return;
       }
       setPayload(data);
       setStatus("ready");
+      onProvenanceChange?.("ai-assisted");
     } catch {
       setMessage("The system design could not be generated. Please try again.");
-      setStatus("empty");
+      setStatus(payload?.deterministic ? "skeleton" : "empty");
     } finally {
       setGenerating(false);
     }
-  }, [endpoint, generating]);
+  }, [endpoint, generating, payload, onProvenanceChange]);
 
   const diagram = payload?.diagram ?? null;
   const visibleDiagram = useMemo(() => {
@@ -1451,10 +1506,42 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
     [visibleDiagram]
   );
 
+  useEffect(() => {
+    const element = systemScrollRef.current;
+    if (!element) return;
+    const update = (): void => setContainerWidth(Math.max(320, element.clientWidth));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [layout, viewMode]);
+
   const fitScale = useMemo(() => {
     if (!layout) return 1;
-    return Math.max(SYSTEM_MIN_SCALE, Math.min(1, 1160 / Math.max(1, layout.width)));
-  }, [layout]);
+    return Math.max(SYSTEM_MIN_SCALE, Math.min(1, (containerWidth - 24) / Math.max(1, layout.width)));
+  }, [layout, containerWidth]);
+
+  const needsScroll = Boolean(layout && layout.width * fitScale > containerWidth - 24);
+
+  useEffect(() => {
+    const element = systemScrollRef.current;
+    if (!element || !layout || !visibleDiagram || !needsScroll) return;
+    const key = `${visibleDiagram.title}|${layout.width}|${layout.nodes.length}`;
+    if (initialScrollRef.current === key) return;
+    initialScrollRef.current = key;
+
+    const inDegree = new Map<string, number>();
+    for (const edge of visibleDiagram.edges) {
+      inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1);
+    }
+    const sink = [...layout.nodes].sort(
+      (a, b) => (inDegree.get(b.id) ?? 0) - (inDegree.get(a.id) ?? 0) || a.rank - b.rank
+    )[0];
+    if (!sink) return;
+    const target = sink.x * fitScale - element.clientWidth / 2;
+    element.scrollLeft = Math.max(0, target);
+    element.scrollTop = Math.max(0, sink.y * fitScale - element.clientHeight / 2);
+  }, [layout, visibleDiagram, needsScroll, fitScale]);
 
   const selected = useMemo(
     () => (visibleDiagram && selectedId ? visibleDiagram.components.find((item) => item.id === selectedId) ?? null : null),
@@ -1566,6 +1653,24 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
 
   return (
     <>
+    {status === "skeleton" && (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-4 py-3">
+        <div className="flex items-center gap-2 text-xs text-[var(--text)]">
+          <span className="rounded-[3px] border border-[var(--border)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
+            Deterministic
+          </span>
+          <span>AI summary unavailable, showing file structure only</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void generate()}
+          disabled={generating}
+          className="btn-cta px-3 py-1.5 text-[11px] disabled:opacity-50"
+        >
+          {generating ? "Generating…" : "Retry · uses 1 AI summary"}
+        </button>
+      </div>
+    )}
     <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <section className="panel flex min-h-[520px] flex-col overflow-hidden">
         <div className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
@@ -1668,7 +1773,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
         </div>
 
         {viewMode === "diagram" ? (
-          <div className="min-h-0 flex-1 overflow-auto bg-[var(--bg)]">
+          <div ref={systemScrollRef} className="min-h-0 flex-1 overflow-auto bg-[var(--bg)]">
             <svg
               viewBox={`0 0 ${layout.width} ${layout.height}`}
               width={Math.ceil(layout.width * fitScale)}
@@ -1779,7 +1884,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                       onClick={() => setSelectedId((current) => (current === node.id ? null : node.id))}
                       className="cursor-pointer"
                     >
-                      <title>{`${node.name} (${node.kind})${component?.role ? ` — ${component.role}` : ""}`}</title>
+                      <title>{`${node.name} (${node.kind}) — ${node.id}${component?.paths?.length ? ` · ${component.paths.join(", ")}` : ""}${component?.role ? ` — ${component.role}` : ""}`}</title>
                       <rect
                         x={node.x}
                         y={node.y}
@@ -1791,7 +1896,7 @@ function SystemDesignPanel({ owner, repo }: { owner: string; repo: string }) {
                         strokeWidth={isSelected ? 2.4 : 1.5}
                       />
                       <text x={node.x + 12} y={node.y + 24} fontSize={12} fontWeight={600} fill="#e7e9ee">
-                        {truncate(node.name, 26)}
+                        {fitCardLabel(node.name, node.width, fitScale, 12)}
                       </text>
                       <text
                         x={node.x + 12}

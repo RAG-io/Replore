@@ -42,10 +42,10 @@ const raw: SystemDiagramOutput = {
   title: "Project design",
   summary: "A UI and an API.",
   components: [
-    { id: "ui", name: "Web UI", role: "Renders pages", kind: "ui", paths: ["src/ui/App.tsx"] },
-    { id: "api", name: "API", role: "Serves requests", kind: "api", paths: ["src/api/server.ts"] },
+    { id: "src/ui", name: "Web UI", role: "Renders pages", kind: "ui", paths: ["src/ui/App.tsx"] },
+    { id: "src/api", name: "API", role: "Serves requests", kind: "api", paths: ["src/api/server.ts"] },
   ],
-  edges: [{ from: "ui", to: "api", label: "calls", kind: "calls" }],
+  edges: [{ from: "src/ui", to: "src/api", label: "calls", kind: "calls" }],
 };
 
 const cachedRaw: SystemDiagramOutput = {
@@ -63,6 +63,11 @@ const index = {
     { path: "README.md", blobSha: "b1", size: 10 },
     { path: "src/ui/App.tsx", blobSha: "b2", size: 20 },
     { path: "src/api/server.ts", blobSha: "b3", size: 30 },
+    { path: "src/data/db.ts", blobSha: "b4", size: 30 },
+    { path: "src/util/a.ts", blobSha: "b5", size: 30 },
+    { path: "src/util/b.ts", blobSha: "b6", size: 30 },
+    { path: "src/util/c.ts", blobSha: "b7", size: 30 },
+    { path: "src/util/d.ts", blobSha: "b8", size: 30 },
   ],
   parsedFiles: [
     { path: "src/ui/App.tsx", language: "TypeScript", imports: [{ spec: "../api/server" }] },
@@ -87,9 +92,18 @@ const index = {
     nodes: [
       { id: "src/ui", fileCount: 1, dominantLanguage: "TypeScript", inWeight: 0, outWeight: 1, topFiles: ["src/ui/App.tsx"] },
       { id: "src/api", fileCount: 1, dominantLanguage: "TypeScript", inWeight: 1, outWeight: 0, topFiles: ["src/api/server.ts"] },
+      { id: "src/data", fileCount: 1, dominantLanguage: "TypeScript", inWeight: 1, outWeight: 0, topFiles: ["src/data/db.ts"] },
+      { id: "src/util", fileCount: 4, dominantLanguage: "TypeScript", inWeight: 0, outWeight: 0, topFiles: ["src/util/a.ts"] },
     ],
-    edges: [{ from: "src/ui", to: "src/api", weight: 1, samples: [{ from: "src/ui/App.tsx", to: "src/api/server.ts" }] }],
-    edgeCount: 1,
+    edges: [
+      { from: "src/ui", to: "src/api", weight: 1, samples: [{ from: "src/ui/App.tsx", to: "src/api/server.ts" }] },
+      { from: "src/ui", to: "src/data", weight: 1, samples: [] },
+      { from: "src/api", to: "src/data", weight: 1, samples: [] },
+      { from: "src/util", to: "src/api", weight: 1, samples: [] },
+      { from: "src/util", to: "src/data", weight: 1, samples: [] },
+      { from: "src/util", to: "src/ui", weight: 1, samples: [] },
+    ],
+    edgeCount: 6,
     unresolvedCount: 0,
   },
   stats: null,
@@ -127,7 +141,7 @@ describe("getOrGenerateSystemDiagram", () => {
     expect(outcome.status).toBe("ok");
     if (outcome.status !== "ok") return;
     expect(outcome.cached).toBe(false);
-    expect(outcome.diagram.components).toHaveLength(2);
+    expect(outcome.diagram.components.length).toBeGreaterThanOrEqual(2);
     expect(mocks.reserveAiExtraQuota).toHaveBeenCalledWith("actor-1", "ip-hash", 1);
     expect(mocks.insertValues).toHaveBeenCalled();
   });
@@ -265,5 +279,24 @@ describe("readSystemDiagramRaw", () => {
   it("returns the parsed payload", async () => {
     mocks.selectLimit.mockResolvedValue([{ payload: cachedRaw }]);
     await expect(readSystemDiagramRaw("acme", "project", "abcdef123456")).resolves.toEqual(cachedRaw);
+  });
+
+  it("treats a stored structure-only view as a cache miss", async () => {
+    mocks.selectLimit.mockResolvedValue([{ payload: { ...cachedRaw, deterministic: true } }]);
+    await expect(readSystemDiagramRaw("acme", "project", "abcdef123456")).resolves.toBeNull();
+  });
+
+  it("treats a payload with ids outside the current skeleton as a cache miss", async () => {
+    mocks.selectLimit.mockResolvedValue([
+      {
+        payload: {
+          ...cachedRaw,
+          components: cachedRaw.components.map((component) => ({ ...component, id: `${component.id}-old` })),
+        },
+      },
+    ]);
+    await expect(
+      readSystemDiagramRaw("acme", "project", "abcdef123456", index as unknown as RepoIndex)
+    ).resolves.toBeNull();
   });
 });

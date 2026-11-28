@@ -5,6 +5,7 @@ import {
   buildSystemDiagramSkeleton,
   buildHybridSystemDiagram,
   coerceEdge,
+  humanizeComponentName,
   SYSTEM_DIAGRAM_PROMPT_LIMITS,
   validateSystemDiagram,
   type EnrichedSystemDiagram,
@@ -17,6 +18,7 @@ import {
   computeLayeredLayout,
 } from "../src/core/analysis/layered-layout";
 import { computeDependencyLayout } from "../src/core/analysis/dependency-layout";
+import { isToolingPath } from "../src/core/analysis/tooling-paths";
 
 const treePaths = new Set([
   "README.md",
@@ -269,6 +271,44 @@ describe("buildSystemDiagramPromptInput", () => {
   });
 });
 
+describe("shared peripheral classification", () => {
+  it("treats playground and locale paths as support material in both views", () => {
+    expect(isToolingPath("vite-playground")).toBe(true);
+    expect(isToolingPath("packages/zod/src/v4/locales")).toBe(true);
+    expect(isToolingPath("packages/zod/src/v4/core")).toBe(false);
+  });
+});
+
+describe("humanizeComponentName", () => {
+  it("uses the last path segment and title-cases tokens", () => {
+    expect(humanizeComponentName("packages/zod/src/v4/classic")).toBe("Classic");
+    expect(humanizeComponentName("internal-integrations")).toBe("Internal Integrations");
+    expect(humanizeComponentName("tooling")).toBe("Tooling");
+  });
+
+  it("names skeleton components without model output", () => {
+    const skeleton = {
+      components: [
+        { id: "packages/zod/src/v4/classic", paths: ["packages/zod/src/v4/classic/index.ts"], topFiles: [], topSymbols: [], fileCount: 12 },
+      ],
+      edges: [],
+      entryPoints: [],
+      readmeChars: 0,
+    };
+    const diagram = buildHybridSystemDiagram({
+      model: null,
+      skeleton,
+      treePaths: new Set(["packages/zod/src/v4/classic/index.ts"]),
+      resolvedEdges: [],
+      lightMode: false,
+    });
+    for (const component of diagram.components) {
+      expect(component.name).not.toContain("/");
+      expect(component.name).not.toContain("…");
+    }
+  });
+});
+
 describe("computeLayeredLayout", () => {
   it("is deterministic", () => {
     const diagram = enrich();
@@ -356,6 +396,30 @@ describe("computeLayeredLayout", () => {
       expect(member.y).toBeGreaterThanOrEqual(group.y);
       expect(member.x + member.width).toBeLessThanOrEqual(group.x + group.width);
     }
+  });
+
+  it("places each repeated label only once and hides colliding labels", () => {
+    const diagram = validateSystemDiagram(
+      {
+        title: "Labels",
+        summary: "Labels",
+        components: [
+          { id: "a", name: "A", role: "", kind: "ui", paths: ["src/ui"] },
+          { id: "b", name: "B", role: "", kind: "api", paths: ["src/api"] },
+          { id: "c", name: "C", role: "", kind: "data", paths: ["src/data"] },
+        ],
+        edges: [
+          { from: "a", to: "b", kind: "calls", label: "reads" },
+          { from: "b", to: "c", kind: "calls", label: "reads" },
+          { from: "a", to: "c", kind: "calls", label: "reads" },
+        ],
+      },
+      { treePaths, resolvedEdges: [], lightMode: true }
+    );
+    const layout = computeLayeredLayout(diagram);
+    const visible = layout.edges.filter((edge) => edge.label && edge.labelVisible);
+    expect(visible).toHaveLength(1);
+    expect(visible[0]?.label).toBe("reads");
   });
 
   it("exports SVG with solid and dashed edges", () => {

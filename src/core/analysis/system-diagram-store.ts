@@ -70,10 +70,33 @@ export function enrichSystemDiagram(
   });
 }
 
+/**
+ * A stored result is reusable only when every named id still exists in the
+ * current component set. A changed skeleton otherwise silently drops names and
+ * renders raw paths, which looks like an AI answer but is not one.
+ */
+export function isCachedDiagramUsable(raw: SystemModelOutput, index: RepoIndex): boolean {
+  const ids = new Set(buildSystemDiagramSkeleton(index).components.map((component) => component.id));
+  if (ids.size === 0 || raw.components.length === 0) return false;
+  return raw.components.every((component) => ids.has(component.id));
+}
+
+/** Builds the import-backed structure view without any model output. */
+export function buildDeterministicSystemDiagram(index: RepoIndex): EnrichedSystemDiagram {
+  return buildHybridSystemDiagram({
+    model: null,
+    skeleton: buildSystemDiagramSkeleton(index),
+    treePaths: new Set(index.tree.map((entry) => entry.path)),
+    resolvedEdges: buildResolvedFileEdges(index),
+    lightMode: index.mode === "light",
+  });
+}
+
 export async function readSystemDiagramRaw(
   owner: string,
   repo: string,
-  commitSha: string
+  commitSha: string,
+  index?: RepoIndex
 ): Promise<SystemModelOutput | null> {
   try {
     const [row] = await db
@@ -91,12 +114,21 @@ export async function readSystemDiagramRaw(
 
     if (!row?.payload) return null;
     const rawPayload = row.payload as Record<string, unknown>;
-    // Cache miss if payload has no version or version does not match prompt version
-    if (typeof rawPayload !== "object" || rawPayload.version !== SYSTEM_DESIGN_PROMPT_VERSION) {
+    // A stored payload is only a cache when it matches the current schema and
+    // names components from the current skeleton. A stale id set would render
+    // raw paths instead of the stored names.
+    if (
+      typeof rawPayload !== "object" ||
+      rawPayload.version !== SYSTEM_DESIGN_PROMPT_VERSION ||
+      rawPayload.deterministic === true
+    ) {
       return null;
     }
     const parsed = ModelOutputSchema.safeParse(row.payload);
-    return parsed.success ? parsed.data : null;
+    if (!parsed.success || (index && !isCachedDiagramUsable(parsed.data, index))) {
+      return null;
+    }
+    return parsed.data;
   } catch {
     return null;
   }
@@ -109,7 +141,7 @@ export async function readSystemDiagram(
   commitSha: string,
   index: RepoIndex
 ): Promise<EnrichedSystemDiagram | null> {
-  const raw = await readSystemDiagramRaw(owner, repo, commitSha);
+  const raw = await readSystemDiagramRaw(owner, repo, commitSha, index);
   if (!raw) return null;
   const enriched = enrichSystemDiagram(index, raw);
   return enriched.components.length >= 2 ? enriched : null;
@@ -121,6 +153,7 @@ async function persistOutput(
   commitSha: string,
   output: SystemModelOutput
 ): Promise<void> {
+  if ((output as { deterministic?: boolean }).deterministic === true) return;
   try {
     const payloadWithVersion = {
       ...output,

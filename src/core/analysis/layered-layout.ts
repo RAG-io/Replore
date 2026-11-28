@@ -38,7 +38,7 @@ export interface LayeredLayoutOptions {
 }
 
 /** Minimum on-screen scale for the system design; text never renders smaller. */
-export const SYSTEM_MIN_SCALE = 0.85;
+export const SYSTEM_MIN_SCALE = 0.7;
 /** Cards keep a two-line role without shrinking the name. */
 export const SYSTEM_NODE_WIDTH = 220;
 export const SYSTEM_NODE_HEIGHT = 100;
@@ -307,8 +307,8 @@ function boxesOverlap(a: Box, b: Box, gap: number): boolean {
 }
 
 /**
- * Moves edge labels off cards and other labels. Labels that cannot find room
- * are marked hidden instead of drawing over a component card.
+ * Places one label per edge at its midpoint. A label is hidden when it would
+ * cover a card or another placed label; repeated texts are shown only once.
  */
 function placeEdgeLabels(edges: PositionedEdge[], nodes: PositionedNode[]): void {
   const nodeBoxes: Box[] = nodes.map((node) => ({
@@ -318,6 +318,7 @@ function placeEdgeLabels(edges: PositionedEdge[], nodes: PositionedNode[]): void
     height: node.height + 8,
   }));
   const placed: Box[] = [];
+  const usedLabels = new Set<string>();
   const ordered = edges
     .filter((edge) => edge.label)
     .sort(
@@ -330,24 +331,23 @@ function placeEdgeLabels(edges: PositionedEdge[], nodes: PositionedNode[]): void
 
   for (const edge of ordered) {
     const label = edge.label!;
+    const key = label.trim().toLowerCase();
     const width = Math.ceil(label.length * 6 + 10);
-    const height = 15;
-    let visible = false;
-    for (const offset of [0, -16, 16, -32, 32, -48, 48, -64, 64]) {
-      const candidate: Box = {
-        x: edge.labelX - width / 2,
-        y: edge.labelY - 11 + offset,
-        width,
-        height,
-      };
-      if (nodeBoxes.some((box) => boxesOverlap(candidate, box, 3))) continue;
-      if (placed.some((box) => boxesOverlap(candidate, box, 2))) continue;
-      edge.labelY = round(edge.labelY + offset);
+    const candidate: Box = {
+      x: edge.labelX - width / 2,
+      y: edge.labelY - 11,
+      width,
+      height: 15,
+    };
+    const clear =
+      !usedLabels.has(key) &&
+      !nodeBoxes.some((box) => boxesOverlap(candidate, box, 3)) &&
+      !placed.some((box) => boxesOverlap(candidate, box, 2));
+    edge.labelVisible = clear;
+    if (clear) {
+      usedLabels.add(key);
       placed.push(candidate);
-      visible = true;
-      break;
     }
-    edge.labelVisible = visible;
   }
 }
 
@@ -606,6 +606,11 @@ function truncate(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 }
 
+function fitCardText(value: string, cardWidth: number, fontSize: number): string {
+  const maxChars = Math.max(6, Math.floor((cardWidth - 24) / (fontSize * 0.56)));
+  return value.length <= maxChars ? value : truncate(value, maxChars);
+}
+
 /** Standalone SVG for download; the on-screen view uses the same layout data. */
 export function buildLayeredSvg(
   diagram: EnrichedSystemDiagram,
@@ -653,7 +658,7 @@ export function buildLayeredSvg(
       )
       .join("");
     parts.push(
-      `<g><rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="9" fill="#161613" stroke="${fill}" stroke-opacity="0.55" stroke-width="1.4"/><text x="${node.x + 12}" y="${node.y + 24}" fill="#f3f0e8" font-size="12" font-weight="600">${escapeXml(truncate(node.name, 28))}</text><text x="${node.x + 12}" y="${node.y + 41}" fill="#aaa69b" font-size="8" letter-spacing="1">${escapeXml(truncate(node.kind.toUpperCase(), 14))}</text>${roleLines}</g>`
+      `<g><rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="9" fill="#161613" stroke="${fill}" stroke-opacity="0.55" stroke-width="1.4"/><text x="${node.x + 12}" y="${node.y + 24}" fill="#f3f0e8" font-size="12" font-weight="600">${escapeXml(fitCardText(node.name, node.width, 12))}</text><text x="${node.x + 12}" y="${node.y + 41}" fill="#aaa69b" font-size="8" letter-spacing="1">${escapeXml(truncate(node.kind.toUpperCase(), 14))}</text>${roleLines}</g>`
     );
   }
 

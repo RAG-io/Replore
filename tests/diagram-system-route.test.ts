@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getReadyIndexVersion: vi.fn(),
   getOrBuildRepoIndex: vi.fn(),
   readSystemDiagramRaw: vi.fn(),
+  buildDeterministicSystemDiagram: vi.fn(),
   enrichSystemDiagram: vi.fn(),
   getOrGenerateSystemDiagram: vi.fn(),
 }));
@@ -25,6 +26,7 @@ vi.mock("../src/core/indexer/index-repo", () => ({
 }));
 vi.mock("../src/core/analysis/system-diagram-store", () => ({
   readSystemDiagramRaw: mocks.readSystemDiagramRaw,
+  buildDeterministicSystemDiagram: mocks.buildDeterministicSystemDiagram,
   enrichSystemDiagram: mocks.enrichSystemDiagram,
   getOrGenerateSystemDiagram: mocks.getOrGenerateSystemDiagram,
 }));
@@ -99,6 +101,7 @@ beforeEach(() => {
     workspacePackages: {},
   });
   mocks.readSystemDiagramRaw.mockResolvedValue(null);
+  mocks.buildDeterministicSystemDiagram.mockReturnValue(diagram);
   mocks.enrichSystemDiagram.mockReturnValue(diagram);
   mocks.getOrGenerateSystemDiagram.mockResolvedValue({
     status: "ok",
@@ -108,11 +111,19 @@ beforeEach(() => {
 });
 
 describe("GET /diagram/system", () => {
-  it("returns 404 when no design has been generated", async () => {
+  it("returns an unpersisted structure view when no design has been generated", async () => {
     const response = await GET(getRequest(), params);
-    expect(response.status).toBe(404);
-    const body = (await response.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("DIAGRAM_NOT_GENERATED");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      available: boolean;
+      cached: boolean;
+      deterministic: boolean;
+      message: string;
+    };
+    expect(body.available).toBe(false);
+    expect(body.cached).toBe(false);
+    expect(body.deterministic).toBe(true);
+    expect(body.message).toBe("AI summary unavailable, showing file structure only");
   });
 
   it("returns the cached design with Mermaid text", async () => {

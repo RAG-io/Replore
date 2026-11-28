@@ -10,6 +10,7 @@ import {
   INDEX_VERSION,
 } from "@/core/indexer/index-repo";
 import {
+  buildDeterministicSystemDiagram,
   enrichSystemDiagram,
   getOrGenerateSystemDiagram,
   readSystemDiagramRaw,
@@ -90,16 +91,21 @@ export async function GET(
   const commitSha = resolved.commitSha!;
 
   try {
-    const raw = await readSystemDiagramRaw(owner, repo, commitSha);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const raw = await readSystemDiagramRaw(owner, repo, commitSha, index);
     if (!raw) {
-      return jsonError(
-        "DIAGRAM_NOT_GENERATED",
-        "This repository does not have a system design yet. Generate one to see it.",
-        404
-      );
+      const diagram = buildDeterministicSystemDiagram(index);
+      return NextResponse.json({
+        available: false,
+        cached: false,
+        deterministic: true,
+        commitSha,
+        diagram,
+        mermaid: buildSystemDiagramMermaid(diagram),
+        message: "AI summary unavailable, showing file structure only",
+      });
     }
 
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
     const diagram = enrichSystemDiagram(index, raw);
 
     return NextResponse.json(

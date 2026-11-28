@@ -506,7 +506,7 @@ describe("tree ordering with synthetic Next.js-like tree", () => {
 });
 
 describe("budget mode file exclusion and demotion", () => {
-  it("excludes boilerplate files except README in budget mode", () => {
+  it("excludes boilerplate but keeps design docs and the root license", () => {
     const tree = [
       { path: "README.md", size: 100 },
       { path: "CODE_OF_CONDUCT.md", size: 100 },
@@ -533,11 +533,11 @@ describe("budget mode file exclusion and demotion", () => {
     expect(paths).toContain("src/main.ts");
     expect(paths).not.toContain("CODE_OF_CONDUCT.md");
     expect(paths).not.toContain("CONTRIBUTING.md");
-    expect(paths).not.toContain("AGENTS.md");
+    expect(paths).toContain("AGENTS.md");
     expect(paths).not.toContain("CLAUDE.md");
     expect(paths).not.toContain("SECURITY.md");
     expect(paths).not.toContain("CHANGELOG.md");
-    expect(paths).not.toContain("LICENSE");
+    expect(paths).toContain("LICENSE");
     expect(paths).not.toContain("FUNDING.yml");
     expect(paths).not.toContain("MIGRATION.md");
     expect(paths).not.toContain(".editorconfig");
@@ -975,6 +975,51 @@ describe("empty symbol outlines", () => {
     expect(file).toBeUndefined();
     expect(plan.omitted.some((entry) => entry.path === "src/reexports.ts")).toBe(true);
     expect(plan.files.some((entry) => entry.path === "src/main.ts")).toBe(true);
+  });
+});
+
+describe("full mode defaults and tree fidelity", () => {
+  it("applies boilerplate exclusions and keeps design docs and the root license", () => {
+    const tree = [
+      { path: "README.md", size: 800 },
+      { path: "LICENSE", size: 200 },
+      { path: "packages/a/LICENSE", size: 200 },
+      { path: ".claude/settings.json", size: 100 },
+      { path: ".gitignore", size: 100 },
+      { path: "docs/ARCHITECTURE.md", size: 500 },
+      { path: "AGENTS.md", size: 500 },
+      { path: "src/index.ts", size: 2048 },
+    ];
+    const plan = buildDigestPlan({
+      tree,
+      metaFiles: { "README.md": "# Example\n\n".repeat(80) },
+      options: { mode: "full" },
+    });
+    const paths = plan.files.map((file) => file.path);
+    expect(paths).toContain("README.md");
+    expect(paths).toContain("LICENSE");
+    expect(paths).toContain("docs/ARCHITECTURE.md");
+    expect(paths).toContain("AGENTS.md");
+    expect(paths).toContain("src/index.ts");
+    expect(paths).not.toContain("packages/a/LICENSE");
+    expect(paths).not.toContain(".claude/settings.json");
+    expect(paths).not.toContain(".gitignore");
+
+    for (const file of plan.files) {
+      if (file.outlineOnly) continue;
+      expect(plan.treeText).toContain(file.path.split("/").pop());
+    }
+    expect(plan.treeText).toContain("2.0 KB");
+  });
+
+  it("omits placeholder READMEs under 100 tokens", () => {
+    const plan = buildDigestPlan({
+      tree: [{ path: "README.md", size: 50 }, { path: "src/main.ts", size: 100 }],
+      metaFiles: { "README.md": "# hi" },
+      options: { mode: "full" },
+    });
+    expect(plan.files.map((file) => file.path)).not.toContain("README.md");
+    expect(plan.omitted.some((entry) => entry.path === "README.md" && entry.reason === "placeholder readme")).toBe(true);
   });
 });
 

@@ -406,49 +406,8 @@ function edgeSupport(
   };
 }
 
-export const TOOLING_DIR_NAMES = new Set([
-  "bench",
-  "benchmark",
-  "benchmarks",
-  "benchmarking",
-  "perf",
-  "perftest",
-  "docs",
-  "docs-v3",
-  "doc",
-  "documentation",
-  "examples",
-  "example",
-  "demo",
-  "demos",
-  "playground",
-  "storybook",
-  "stories",
-  "treeshake",
-  "tsc",
-  "integration",
-  "resolution",
-  "scripts",
-  "tools",
-  "hack",
-  "test",
-  "tests",
-  "testing",
-  "spec",
-  "specs",
-  "__tests__",
-  "__testfixtures__",
-  "testdata",
-  "fixtures",
-  "evals",
-  "e2e",
-  "cypress",
-  "coverage",
-  ".github",
-  "website",
-  "www",
-  "site",
-]);
+import { TOOLING_DIR_NAMES, isToolingPath } from "./tooling-paths";
+export { TOOLING_DIR_NAMES };
 
 function isToolingComponent(c: EnrichedSystemComponent): boolean {
   if (c.kind === "external") return false;
@@ -754,15 +713,7 @@ function skeletonTopSymbols(index: RepoIndex, path: string, limit = 4): string[]
  */
 /** True when an id or its paths clearly belong to tooling, tests or docs. */
 export function isToolingNode(id: string, paths: string[]): boolean {
-  const tokensOf = (value: string): string[] =>
-    value
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter(Boolean);
-  if (tokensOf(id).some((token) => TOOLING_DIR_NAMES.has(token))) return true;
-  return paths.some((path) =>
-    tokensOf(path.replace(/\\/g, "/")).some((token) => TOOLING_DIR_NAMES.has(token))
-  );
+  return isToolingPath(id, paths);
 }
 
 interface KindHintRule {
@@ -1268,6 +1219,29 @@ export interface HybridSystemDiagram {
   };
 }
 
+/**
+ * Deterministic display name for a path-based skeleton id. The last meaningful
+ * path segment is used so deep package paths produce short, readable cards.
+ */
+export function humanizeComponentName(id: string): string {
+  const segments = id.split("/").filter((segment) => segment && !segment.startsWith("@"));
+  const last = segments[segments.length - 1] ?? id;
+  const words = last
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return id;
+  if (!id.includes("/") && /^[a-z0-9._-]+$/.test(id) && words.length === 1) {
+    const single = words[0]!;
+    return single.charAt(0).toUpperCase() + single.slice(1);
+  }
+  return words
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 export interface BuildHybridSystemDiagramOptions {
   model: SystemDiagramOutput | null;
   skeleton: SystemDiagramSkeleton;
@@ -1297,7 +1271,7 @@ export function buildHybridSystemDiagram(
       const paths = component.paths.filter((path) => pathExistsInTree(path, treePaths));
       return {
         id: component.id,
-        name: enriched?.name?.slice(0, 80) ?? component.id,
+        name: enriched?.name?.slice(0, 80) || humanizeComponentName(component.id),
         role: enriched?.role?.slice(0, 120) ?? "",
         kind: isToolingNode(component.id, component.paths)
           ? "tooling"

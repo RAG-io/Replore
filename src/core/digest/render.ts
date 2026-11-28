@@ -284,6 +284,13 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
   }
   text = headerLines.join("\n");
 
+  if (plan.mode === "full" && estimatedTokens > 150_000) {
+    const warning = `≈${estimatedTokens.toLocaleString()} tokens exceeds most context windows`;
+    headerLines.splice(plan.budgetTokens ? 5 : 4, 0, warning);
+    warnings.push(warning);
+    text = headerLines.join("\n");
+  }
+
   return {
     text,
     files,

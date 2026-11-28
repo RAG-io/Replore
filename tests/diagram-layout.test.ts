@@ -51,6 +51,35 @@ function expectNoEdgeCrossesNode(
   }
 }
 
+function expectNoEdgeCrossesLabel(
+  routed: RoutedModuleEdge[],
+  labels: Array<{ id: string; x: number; y: number; width: number; height: number }>
+) {
+  for (const edge of routed) {
+    for (let index = 0; index < edge.points.length - 1; index++) {
+      const from = edge.points[index]!;
+      const to = edge.points[index + 1]!;
+      for (const label of labels) {
+        if (label.id === edge.source || label.id === edge.target) continue;
+        if (
+          segmentIntersectsBox(from, to, {
+            x: label.x,
+            y: label.y,
+            width: label.width,
+            height: label.height,
+          })
+        ) {
+          throw new Error(`edge ${edge.source} -> ${edge.target} crosses label pill ${label.id}`);
+        }
+      }
+    }
+  }
+}
+
+function graphLabels(graph: typeof reactGraph): Record<string, string> {
+  return Object.fromEntries(graph.nodes.map((node) => [node.id, node.id.split("/").pop() ?? node.id]));
+}
+
 describe("computeModuleLayeredLayout", () => {
   it("is deterministic across runs", () => {
     const first = computeModuleLayeredLayout(nodes, edges);
@@ -101,7 +130,25 @@ describe("computeModuleLayeredLayout", () => {
     expectNoEdgeCrossesNode(result.edges, result.positions, result.radii);
   });
 
-  it("is deterministic on the react fixture", () => {
+  it("routes around label pills on the tailwindcss fixture", () => {
+    const result = computeModuleLayeredLayout(tailwindGraph.nodes, tailwindGraph.edges, {
+      labels: graphLabels(tailwindGraph),
+    });
+    expect(result.labels.length).toBeLessThanOrEqual(tailwindGraph.nodes.length);
+    expectNoEdgeCrossesLabel(result.edges, result.labels);
+    expectNoEdgeCrossesNode(result.edges, result.positions, result.radii);
+  });
+
+  it("routes around label pills on the react fixture", () => {
+    const result = computeModuleLayeredLayout(reactGraph.nodes, reactGraph.edges, {
+      labels: graphLabels(reactGraph),
+    });
+    expect(result.labels.length).toBeLessThanOrEqual(reactGraph.nodes.length);
+    expectNoEdgeCrossesLabel(result.edges, result.labels);
+    expectNoEdgeCrossesNode(result.edges, result.positions, result.radii);
+  });
+
+  it("keeps the react graph deterministic without edge/box crossings", () => {
     const first = computeModuleLayeredLayout(reactGraph.nodes, reactGraph.edges);
     const second = computeModuleLayeredLayout(reactGraph.nodes, reactGraph.edges);
     expect([...first.positions.entries()]).toEqual([...second.positions.entries()]);

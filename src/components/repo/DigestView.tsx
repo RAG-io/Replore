@@ -666,6 +666,23 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                 </div>
               )}
 
+              {result.meta.mode === "full" && result.meta.estimatedTokens > 150_000 && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-2 text-[11px] text-[var(--warning)]">
+                  <span>≈{result.meta.estimatedTokens.toLocaleString()} tokens exceeds most context windows</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("budget");
+                      setBudgetTokens(64000);
+                      setCustomBudget("");
+                    }}
+                    className="rounded-[4px] border border-[var(--warning)]/40 px-2 py-1 font-mono text-[10px] text-[var(--text)]"
+                  >
+                    Use 64k budget
+                  </button>
+                </div>
+              )}
+
               {(result.meta.treeNotice || result.meta.warnings.length > 0) && (
                 <div className="mt-3 space-y-1 rounded-[6px] border border-[var(--warning)]/25 bg-[var(--warning)]/5 px-3 py-2 text-[11px] text-[var(--warning)]">
                   {result.meta.treeNotice && <p>{result.meta.treeNotice}</p>}

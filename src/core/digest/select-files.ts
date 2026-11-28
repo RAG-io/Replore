@@ -53,6 +53,8 @@ export interface DigestPlan {
   budgetTokens?: number;
   files: DigestFile[];
   omitted: DigestOmittedFile[];
+  /** Highest-scoring files that were left out, for explaining spare budget. */
+  omittedRanked?: DigestOmittedFile[];
   omittedCount: number;
   totalCandidates: number;
   treePaths: string[];
@@ -166,7 +168,7 @@ const SMALL_FILE_TOKENS = 400;
 /** Per design/architecture document character cap (≈ 4,000 tokens). */
 const MAX_DESIGN_DOC_CHARS = 16_000;
 const MAX_DESIGN_DOCS = 3;
-const TREE_BUDGET_SHARE = 0.15;
+const TREE_BUDGET_SHARE = 0.08;
 
 function normalisePrefix(prefix: string | undefined): string {
   if (!prefix) return "";
@@ -461,7 +463,7 @@ export function isDesignDocPath(filePath: string): boolean {
   const normalised = filePath.replace(/\\/g, "/").toLowerCase();
   const base = normalised.split("/").pop() ?? "";
   if (!base.endsWith(".md")) return false;
-  if (/^(architecture|design)/.test(base)) return true;
+  if (/^(architecture|design|agents)/.test(base)) return true;
   return /(^|\/)(docs|doc|wiki)\//.test(normalised);
 }
 
@@ -608,6 +610,12 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
   const earlyCentralNames = centralModuleNames(allPaths, importInDegree, earlyRoot);
   const oversizedCentralPaths = new Set<string>();
 
+  const licensePaths = allPaths.filter((path) => /^license(\.[^.]+)?$/i.test(path.split("/").pop() ?? ""));
+  const keptLicense = [...licensePaths].sort(
+    (a, b) => depthOf(a) - depthOf(b) || a.localeCompare(b)
+  )[0];
+  const duplicateLicenses = new Set(licensePaths.filter((path) => path !== keptLicense));
+
   for (const entry of tree) {
     if (!underPrefix(entry.path, prefix)) continue;
     if (shouldIgnorePath(entry.path)) {
@@ -638,9 +646,24 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       omitted.push({ path: entry.path, reason: "excluded by default" });
       continue;
     }
-    if (options.mode === "budget" && isBoilerplatePath(entry.path)) {
+    if (
+      isBoilerplatePath(entry.path) &&
+      !isDesignDocPath(entry.path) &&
+      entry.path !== keptLicense
+    ) {
+      if (duplicateLicenses.has(entry.path)) {
+        omitted.push({ path: entry.path, reason: "duplicate license" });
+        continue;
+      }
       if (includeMatchers.length === 0 || !matchesAny(entry.path, includeMatchers)) {
         omitted.push({ path: entry.path, reason: "boilerplate" });
+        continue;
+      }
+    }
+    if (isReadmePath(entry.path)) {
+      const text = metaFiles[entry.path];
+      if (text !== undefined && estimateTokens(text.length) < 100) {
+        omitted.push({ path: entry.path, reason: "placeholder readme" });
         continue;
       }
     }
@@ -745,6 +768,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 
   const files: DigestFile[] = [];
   const selectedSet = new Set<string>();
+  let leftoverRanked: DigestOmittedFile[] = [];
   const warnings: string[] = [];
 
   const localeSegments = new Set(["locales", "locale", "i18n", "translations"]);
@@ -836,6 +860,11 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     }
   }
 
+  const manifestSummaries = packageManifestSummaries(
+    candidates.filter((entry) => isManifestPath(entry.path)).map((entry) => entry.path),
+    metaFiles
+  );
+
   if (options.mode === "full") {
     const maxFiles = DIGEST_LIMITS.maxDigestFiles;
     const maxBytes = DIGEST_LIMITS.maxDigestBytes;
@@ -862,7 +891,21 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         omitted.push({ path, reason: "size limit" });
         continue;
       }
-      files.push({ path, size: entry.size, why: [], required: requiredPaths.has(path) });
+      const summary = manifestSummaries.get(path);
+      if (summary && (metaFiles[path]?.length ?? 0) > 1200) {
+        files.push({
+          path,
+          size: summary.length,
+          why: ["manifest", "summary"],
+          maxChars: summary.length,
+          required: requiredPaths.has(path),
+          outlineOnly: true,
+          outlineText: `// package summary\n${summary}`,
+          summary,
+        });
+      } else {
+        files.push({ path, size: entry.size, why: [], required: requiredPaths.has(path) });
+      }
       selectedSet.add(path);
       bytes += entry.size;
     }
@@ -877,10 +920,6 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     const readmeCap = Math.max(600, Math.min(MAX_README_CHARS, Math.floor(fileCharBudget * 0.1)));
 
     let requiredChars = 0;
-    const manifestSummaries = packageManifestSummaries(
-      candidates.filter((entry) => isManifestPath(entry.path)).map((entry) => entry.path),
-      metaFiles
-    );
     const required = candidates
       .filter((entry) => requiredPaths.has(entry.path))
       .sort((a, b) => requiredRank(a.path) - requiredRank(b.path) || a.path.localeCompare(b.path));
@@ -1149,6 +1188,23 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         }
       }
 
+      if (!isOutlineCandidate && item.entry.size > perFileCap) {
+        const source = metaFiles[item.entry.path];
+        if (source && source.length > perFileCap && hasRoom(Math.min(perFileCap, 3600))) {
+          const cap = Math.min(perFileCap, 3600);
+          files.push({
+            path: item.entry.path,
+            size: cap,
+            why: item.centralTag ? ["outline", "central"] : ["outline"],
+            maxChars: cap,
+            required: false,
+            outlineFromSource: true,
+          });
+          selectedSet.add(item.entry.path);
+          continue;
+        }
+      }
+
       // No usable symbols (or no outline room): keep only files that fit whole.
       if (item.entry.size >= 256 && item.entry.size <= perFileCap && hasRoom(item.entry.size)) {
         files.push({
@@ -1238,6 +1294,44 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         selectedSet.add(item.entry.path);
       }
     }
+
+    leftoverRanked = scored
+      .filter((item) => !selectedSet.has(item.entry.path))
+      .slice(0, 10)
+      .map((item) => ({
+        path: item.entry.path,
+        reason: `ranked out (score ${item.score.toFixed(2)}, ${item.tokens.toLocaleString()} tokens)`,
+      }));
+  }
+
+  // Final tree: real sizes and every selected file, even inside summarized dirs.
+  if (options.includeTree !== false) {
+    const keepPaths = new Set(files.map((file) => file.path));
+    const treeEntries = treeSourcePaths.map((path) => ({
+      path,
+      size: byPath.get(path)?.size ?? metaFiles[path]?.length ?? 0,
+    }));
+    const renderTree = (depth: number, maxLines: number): string =>
+      renderAsciiTree(treeEntries, {
+        depth,
+        showSizes: options.mode === "full",
+        applyDefaultIgnores: true,
+        maxLines,
+        importanceSort: true,
+        priorityDirs: entryPointSet,
+        keepPaths,
+        ...treeRankOptions,
+      });
+    if (options.mode === "budget" && options.budgetTokens) {
+      const treeTokenCap = Math.max(32, Math.floor(options.budgetTokens * TREE_BUDGET_SHARE));
+      for (const depth of [4, 3, 2, 1]) {
+        treeText = renderTree(depth, Math.max(16, Math.floor(treeTokenCap / 6)));
+        treeDepth = depth;
+        if (estimateTokens(treeText.length) <= treeTokenCap) break;
+      }
+    } else {
+      treeText = renderTree(4, 2000);
+    }
   }
 
   for (const file of files) {
@@ -1259,6 +1353,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     budgetTokens: options.budgetTokens,
     files,
     omitted: omittedSorted.slice(0, omittedLimit),
+    omittedRanked: leftoverRanked,
     omittedCount: omittedSorted.length,
     totalCandidates: candidates.length,
     treePaths: treeSourcePaths,

@@ -244,6 +244,8 @@ export interface ModuleLayeredOptions {
   horizontalGap?: number;
   verticalGap?: number;
   virtualGap?: number;
+  /** Labels placed beside each node; edges route around these pills. */
+  labels?: Record<string, string>;
 }
 
 export interface RoutedModuleEdge {
@@ -260,6 +262,7 @@ export interface ModuleLayeredResult {
   width: number;
   height: number;
   edges: RoutedModuleEdge[];
+  labels: ModuleLabelBox[];
   ranks: string[][];
   backEdgeCount: number;
 }
@@ -317,6 +320,7 @@ export function computeModuleLayeredLayout(
       width: padding * 2,
       height: padding * 2,
       edges: [],
+      labels: [],
       ranks: [],
       backEdgeCount: 0,
     };
@@ -605,6 +609,27 @@ export function computeModuleLayeredLayout(
     });
   }
 
+  const moduleLabels: ModuleLabelBox[] = options.labels
+    ? layoutModuleLabels(
+        sorted.flatMap((node) => {
+          const label = options.labels?.[node.id];
+          const position = positions.get(node.id);
+          if (!label || !position) return [];
+          return [{ id: node.id, x: position.x, y: position.y, radius: radii.get(node.id) ?? 10, label }];
+        }),
+        {
+          avoidSegments: routedEdges.flatMap((edge) =>
+            edge.points.slice(0, -1).map((from, index) => ({
+              from,
+              to: edge.points[index + 1]!,
+              source: edge.source,
+              target: edge.target,
+            }))
+          ),
+        }
+      )
+    : [];
+
   const realRanks = layerItems.map((layer) =>
     layer.filter((item) => item.real).map((item) => item.id)
   );
@@ -615,6 +640,7 @@ export function computeModuleLayeredLayout(
     width,
     height,
     edges: routedEdges,
+    labels: moduleLabels,
     ranks: realRanks,
     backEdgeCount: backEdges.size,
   };
@@ -676,7 +702,16 @@ function boxesOverlap(
  */
 export function layoutModuleLabels(
   nodes: ModuleLabelInput[],
-  options: { gap?: number; nodeMargin?: number } = {}
+  options: {
+    gap?: number;
+    nodeMargin?: number;
+    avoidSegments?: Array<{
+      from: { x: number; y: number };
+      to: { x: number; y: number };
+      source: string;
+      target: string;
+    }>;
+  } = {}
 ): ModuleLabelBox[] {
   const gap = options.gap ?? 3;
   const nodeMargin = options.nodeMargin ?? 2;
@@ -694,47 +729,48 @@ export function layoutModuleLabels(
 
   for (const node of sorted) {
     const width = estimateModuleLabelWidth(node.label);
-    const baseX = node.x + node.radius + 4;
     const baseY = node.y - MODULE_LABEL_HEIGHT / 2;
     const step = MODULE_LABEL_HEIGHT + gap;
     const offsets = [0];
-    for (let index = 1; index <= 12; index++) {
+    for (let index = 1; index <= 10; index++) {
       offsets.push(index * step, -index * step);
     }
+    const sides = [node.x + node.radius + 4, node.x - node.radius - width - 4];
 
-    let chosen = baseY;
-    for (const offset of offsets) {
-      const candidate = {
-        id: node.id,
-        x: baseX,
-        y: baseY + offset,
-        width,
-        height: MODULE_LABEL_HEIGHT,
-        textX: baseX + 6,
-        textY: baseY + offset + MODULE_LABEL_HEIGHT / 2 + 4,
-      };
-      const collidesWithLabel = placed.some((box) => boxesOverlap(candidate, box, gap));
-      const collidesWithNode = nodeBoxes.some(
-        (box) =>
-          box.id !== node.id &&
-          boxesOverlap(candidate, box, nodeMargin)
-      );
-      if (!collidesWithLabel && !collidesWithNode) {
-        chosen = candidate.y;
-        break;
+    let chosen: ModuleLabelBox | null = null;
+    for (const sideX of sides) {
+      for (const offset of offsets) {
+        const candidate: ModuleLabelBox = {
+          id: node.id,
+          x: sideX,
+          y: baseY + offset,
+          width,
+          height: MODULE_LABEL_HEIGHT,
+          textX: sideX + 6,
+          textY: baseY + offset + MODULE_LABEL_HEIGHT / 2 + 4,
+        };
+        const collidesWithLabel = placed.some((box) => boxesOverlap(candidate, box, gap));
+        const collidesWithNode = nodeBoxes.some(
+          (box) =>
+            box.id !== node.id &&
+            boxesOverlap(candidate, box, nodeMargin)
+        );
+        const collidesWithEdge = (options.avoidSegments ?? []).some(
+          (segment) =>
+            segment.source !== node.id &&
+            segment.target !== node.id &&
+            segmentIntersectsBox(segment.from, segment.to, candidate)
+        );
+        if (!collidesWithLabel && !collidesWithNode && !collidesWithEdge) {
+          chosen = candidate;
+          break;
+        }
       }
-      chosen = candidate.y;
+      if (chosen) break;
     }
 
-    placed.push({
-      id: node.id,
-      x: baseX,
-      y: chosen,
-      width,
-      height: MODULE_LABEL_HEIGHT,
-      textX: baseX + 6,
-      textY: chosen + MODULE_LABEL_HEIGHT / 2 + 4,
-    });
+    // A label with no free position is omitted rather than drawn over an edge.
+    if (chosen) placed.push(chosen);
   }
 
   return placed.sort((a, b) => a.id.localeCompare(b.id));

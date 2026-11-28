@@ -28,6 +28,8 @@ export interface AsciiTreeOptions {
   /** Directory names to summarize with a caller-supplied hidden count. */
   /** Directory paths to summarize with a caller-supplied hidden count. */
   summaryDirs?: Map<string, number>;
+  /** Files that must stay visible even inside normally summarized directories. */
+  keepPaths?: Set<string>;
   /** Top files by in-degree to show before a collapsed directory's summary. */
   collapsedTopFiles?: Map<string, Array<{ path: string; degree: number }>>;
 }
@@ -302,6 +304,16 @@ export function renderAsciiTree(
   const applyDefaults = options.applyDefaultIgnores !== false;
   const mainRoot = normaliseRoot(options.mainSourceRoot);
   const mainRootSegments = mainRoot ? mainRoot.split("/").length : 0;
+  const keepPaths = options.keepPaths ?? new Set<string>();
+  const keptDirs = new Set<string>();
+  for (const path of keepPaths) {
+    const parts = path.split("/");
+    for (let index = 1; index < parts.length; index++) {
+      keptDirs.add(parts.slice(0, index).join("/"));
+    }
+  }
+  const hasKeptDescendant = (path: string): boolean =>
+    keptDirs.has(path) || [...keepPaths].some((kept) => kept.startsWith(`${path}/`));
 
   const root = createDir("", "");
   const sizeByPath = new Map<string, number>();
@@ -321,7 +333,8 @@ export function renderAsciiTree(
     const path = normalisePath(rawPath);
     if (!path) continue;
     sizeByPath.set(path, size);
-    if (isIgnored(path, false, matchers)) continue;
+    const kept = keepPaths.has(path);
+    if (!kept && isIgnored(path, false, matchers)) continue;
 
     const segments = path.split("/");
     let cursor = root;
@@ -333,16 +346,18 @@ export function renderAsciiTree(
 
       if (!isLast) {
         const callerSummary = options.summaryDirs?.has(currentPath) === true;
-        if ((applyDefaults && isDefaultIgnoredDir(currentPath)) || callerSummary) {
+        if (!keptDirs.has(currentPath) && !hasKeptDescendant(currentPath) &&
+            ((applyDefaults && isDefaultIgnoredDir(currentPath)) || callerSummary)) {
           // One summary line for the hidden directory, then stop walking this
           // path so none of its files attach to the last visible ancestor.
           if (isSummaryDir(name) || callerSummary) addSummary(cursor, name);
           break;
         }
-        if (isIgnored(currentPath, true, matchers)) break;
+        if (!kept && !keptDirs.has(currentPath) && isIgnored(currentPath, true, matchers)) break;
       } else if (
-        (applyDefaults && isDefaultIgnoredFile(currentPath)) ||
-        isIgnored(currentPath, false, matchers)
+        !kept &&
+        ((applyDefaults && isDefaultIgnoredFile(currentPath)) ||
+          isIgnored(currentPath, false, matchers))
       ) {
         break;
       }
@@ -366,7 +381,15 @@ export function renderAsciiTree(
   const renderChildren = (parent: TreeNode, prefix: string, level: number): void => {
     const allChildren = sortNodes([...parent.children.values()], options);
     const children = options.dirsOnly ? allChildren.filter((child) => child.type === "dir") : allChildren;
-    const shown = children.slice(0, collapseThreshold);
+    const required = children.filter(
+      (child) => keepPaths.has(child.path) || (child.type === "dir" && hasKeptDescendant(child.path))
+    );
+    const limit = Math.max(collapseThreshold, required.length);
+    const shown = [...children.slice(0, limit)];
+    for (const child of required) {
+      if (!shown.includes(child)) shown.push(child);
+    }
+    shown.sort((a, b) => children.indexOf(a) - children.indexOf(b));
 
     for (let index = 0; index < shown.length; index++) {
       const child = shown[index]!;
@@ -388,8 +411,13 @@ export function renderAsciiTree(
         const underMainRoot = mainRoot && (child.path === mainRoot || child.path.startsWith(`${mainRoot}/`));
         const mainRootLevel = mainRootSegments + 1;
         const childLevel = child.path.split("/").length;
-        const mustExpand = underMainRoot && childLevel <= mainRootLevel + 1;
-        const effectiveDepth = mustExpand ? Math.max(depth, mainRootSegments + 2) : depth;
+        const mustExpand =
+          (underMainRoot && childLevel <= mainRootLevel + 1) || hasKeptDescendant(child.path);
+        const effectiveDepth = hasKeptDescendant(child.path)
+          ? 100
+          : mustExpand
+            ? Math.max(depth, mainRootSegments + 2)
+            : depth;
         const subtreeLines = options.dirsOnly ? countDirs(child) : countEntries(child) - 1;
         const remaining = maxLines - lines.length - 1;
 

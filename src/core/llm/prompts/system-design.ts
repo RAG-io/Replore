@@ -4,7 +4,7 @@ import { GLOBAL_UNTRUSTED_RULE } from "./global";
  * Replore — System Design System Prompt.
  * Schema-only system architecture decomposition (<= 14 components).
  */
-export const SYSTEM_DESIGN_PROMPT_VERSION = 4;
+export const SYSTEM_DESIGN_PROMPT_VERSION = 5;
 
 export const SYSTEM_DESIGN_PROMPT = `${GLOBAL_UNTRUSTED_RULE}
 

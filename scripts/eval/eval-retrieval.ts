@@ -93,7 +93,9 @@ async function main() {
     if (indexCache.has(repoName)) return indexCache.get(repoName)!;
     const [owner, repo] = repoName.split("/");
     console.log(`[indexing] Loading index for ${repoName}...`);
-    const index = await getOrBuildRepoIndex(owner!, repo!, "HEAD");
+    const { getDefaultBranchSha } = await import("../../src/core/github/repo");
+    const { sha } = await getDefaultBranchSha(owner!, repo!);
+    const index = await getOrBuildRepoIndex(owner!, repo!, sha);
     indexCache.set(repoName, index);
     return index;
   }

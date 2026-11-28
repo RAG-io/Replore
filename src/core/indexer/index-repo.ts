@@ -23,11 +23,13 @@ import { collectWorkspacePackages, type WorkspacePackageInput } from "./workspac
 import { cpuDeltaMs, cpuMonthKey, type CpuUsageSnapshot } from "./cpu-accounting";
 import { db } from "../db/client";
 import { repoIndex } from "../db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import { GLOBAL_BREAKERS, INDEXING_LIMITS } from "../config/limits";
 import { redis } from "../redis/client";
 import { detectStack } from "../analysis/stack-detect";
 import { detectEntryPoints, buildStartReadingList } from "../analysis/entry-points";
+
+const SHA_PATTERN = /^[a-f0-9]{7,40}$/i;
 import { buildHowToRun } from "../analysis/how-to-run";
 import {
   buildResolverContext,
@@ -191,7 +193,14 @@ export async function getLatestReadyIndexRef(
     const [row] = await db
       .select({ commitSha: repoIndex.commitSha, indexVersion: repoIndex.indexVersion })
       .from(repoIndex)
-      .where(and(eq(repoIndex.owner, owner), eq(repoIndex.repo, repo), eq(repoIndex.status, "ready")))
+      .where(
+        and(
+          eq(repoIndex.owner, owner),
+          eq(repoIndex.repo, repo),
+          eq(repoIndex.status, "ready"),
+          sql`${repoIndex.commitSha} ~ '^[a-f0-9]{7,40}$'`
+        )
+      )
       .orderBy(desc(repoIndex.createdAt))
       .limit(1);
     return row ?? null;
@@ -232,6 +241,9 @@ export async function getOrBuildRepoIndex(
   token?: string,
   onProgress?: (stage: string, detail?: string) => void
 ): Promise<RepoIndex> {
+  if (!SHA_PATTERN.test(commitSha)) {
+    throw new Error(`A resolved commit SHA is required, got ${JSON.stringify(commitSha)}`);
+  }
   const cacheKey = `${owner}/${repo}@${commitSha}`;
   if (indexCache.has(cacheKey)) return indexCache.get(cacheKey)!;
 
