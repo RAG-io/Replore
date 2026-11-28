@@ -37,6 +37,8 @@ export interface DigestFile {
   required: boolean;
   outlineOnly?: boolean;
   outlineText?: string;
+  /** Short metadata summary substituted for a large manifest. */
+  summary?: string;
   /** Outline generated from source lines when no symbol metadata exists. */
   outlineFromSource?: boolean;
 }
@@ -294,6 +296,8 @@ function whyTags(
   const tags: string[] = [];
   if (isReadmePath(file.path)) tags.push("readme");
   if (isManifestPath(file.path)) tags.push("manifest");
+  if (isPackageRootManifest(file.path)) tags.push("package manifest");
+  if (file.summary) tags.push("summary");
   if (!isReadmePath(file.path) && !isManifestPath(file.path) && entryPointSet?.has(file.path)) {
     tags.push("entry point");
   }
@@ -311,6 +315,99 @@ function whyTags(
     tags.push("small");
   }
   return tags.slice(0, 4);
+}
+
+const TOOLING_SEGMENTS = new Set([
+  "bench",
+  "benchmarks",
+  "docs",
+  "docs-v3",
+  "integration",
+  "test",
+  "tests",
+  "__tests__",
+  "fixtures",
+  "evals",
+  "test-support",
+]);
+
+function isTsconfig(path: string): boolean {
+  const base = (path.split("/").pop() ?? "").toLowerCase();
+  return (base.startsWith("tsconfig") && base.endsWith(".json")) || base === "jsconfig.json";
+}
+
+function isPrivateToolingManifest(path: string): boolean {
+  const parts = path.toLowerCase().split("/");
+  return parts.some((part) => TOOLING_SEGMENTS.has(part));
+}
+
+/** True for a manifest that roots a workspace package (has a sibling source dir). */
+function isPackageRootManifest(path: string): boolean {
+  if (!isManifestPath(path)) return false;
+  return !isPrivateToolingManifest(path);
+}
+
+/** Manifest paths that root a workspace package, grouped by their directory. */
+function packageManifestSummaries(
+  manifestPaths: string[],
+  metaFiles: Record<string, string>
+): Map<string, string> {
+  const summaries = new Map<string, string>();
+  for (const path of manifestPaths) {
+    const raw = metaFiles[path];
+    if (!raw) continue;
+    const name = (path.split("/").pop() ?? "").toLowerCase();
+    let summary = "";
+    try {
+      if (name === "package.json") {
+        const parsed = JSON.parse(raw) as {
+          name?: string;
+          version?: string;
+          description?: string;
+          private?: boolean;
+          main?: string;
+          exports?: unknown;
+        };
+        const bits = [
+          parsed.name ? `name ${parsed.name}` : "",
+          parsed.version ? `version ${parsed.version}` : "",
+          parsed.description ? parsed.description : "",
+          parsed.private ? "private package" : "",
+          parsed.main ? `entry ${parsed.main}` : "",
+        ].filter(Boolean);
+        summary = bits.join(", ");
+      } else if (name === "cargo.toml") {
+        const packageName = raw.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1];
+        const version = raw.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
+        const description = raw.match(/^\s*description\s*=\s*"([^"]+)"/m)?.[1];
+        summary = [packageName ? `name ${packageName}` : "", version ? `version ${version}` : "", description ?? ""]
+          .filter(Boolean)
+          .join(", ");
+      } else if (name === "pyproject.toml") {
+        const packageName = raw.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1];
+        const version = raw.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
+        summary = [packageName ? `name ${packageName}` : "", version ? `version ${version}` : ""]
+          .filter(Boolean)
+          .join(", ");
+      } else if (name === "go.mod") {
+        const moduleName = raw.match(/^module\s+(\S+)/m)?.[1];
+        const goVersion = raw.match(/^go\s+(\S+)/m)?.[1];
+        summary = [moduleName ? `module ${moduleName}` : "", goVersion ? `go ${goVersion}` : ""]
+          .filter(Boolean)
+          .join(", ");
+      }
+    } catch {
+      summary = "";
+    }
+    if (!summary) continue;
+    summaries.set(path, truncateSummary(summary, 200));
+  }
+  return summaries;
+}
+
+function truncateSummary(value: string, limit: number): string {
+  const clean = value.replace(/\s+/g, " ").trim();
+  return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
 }
 
 function requiredRank(path: string): number {
@@ -615,30 +712,6 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     .filter((entry) => isReadmePath(entry.path))
     .sort((a, b) => depthOf(a.path) - depthOf(b.path) || a.path.localeCompare(b.path))[0]?.path;
 
-const TOOLING_SEGMENTS = new Set([
-  "bench",
-  "benchmarks",
-  "docs",
-  "docs-v3",
-  "integration",
-  "test",
-  "tests",
-  "__tests__",
-  "fixtures",
-  "evals",
-  "test-support",
-]);
-
-function isTsconfig(path: string): boolean {
-  const base = (path.split("/").pop() ?? "").toLowerCase();
-  return (base.startsWith("tsconfig") && base.endsWith(".json")) || base === "jsconfig.json";
-}
-
-function isPrivateToolingManifest(path: string): boolean {
-  const parts = path.toLowerCase().split("/");
-  return parts.some((part) => TOOLING_SEGMENTS.has(part));
-}
-
   const manifestPaths = candidates
     .filter((entry) => {
       if (!isManifestPath(entry.path)) return false;
@@ -804,6 +877,10 @@ function isPrivateToolingManifest(path: string): boolean {
     const readmeCap = Math.max(600, Math.min(MAX_README_CHARS, Math.floor(fileCharBudget * 0.1)));
 
     let requiredChars = 0;
+    const manifestSummaries = packageManifestSummaries(
+      candidates.filter((entry) => isManifestPath(entry.path)).map((entry) => entry.path),
+      metaFiles
+    );
     const required = candidates
       .filter((entry) => requiredPaths.has(entry.path))
       .sort((a, b) => requiredRank(a.path) - requiredRank(b.path) || a.path.localeCompare(b.path));
@@ -818,6 +895,17 @@ function isPrivateToolingManifest(path: string): boolean {
       let effectiveChars = knownChars;
       let outlineText: string | undefined;
       let isOutline = false;
+      let summary: string | undefined;
+
+      if (isManifest) {
+        const candidate = manifestSummaries.get(entry.path);
+        if (candidate && knownChars > 1200) {
+          summary = candidate;
+          outlineText = `// package summary\n${candidate}`;
+          effectiveChars = outlineText.length;
+          isOutline = true;
+        }
+      }
 
       if (
         isOutlineCandidate &&
@@ -838,7 +926,9 @@ function isPrivateToolingManifest(path: string): boolean {
       let cap = isReadme
         ? Math.min(readmeCap, knownChars)
         : isManifest
-          ? Math.min(MAX_MANIFEST_CHARS, knownChars)
+          ? isOutline
+            ? effectiveChars
+            : Math.min(MAX_MANIFEST_CHARS, knownChars)
           : effectiveChars;
 
       if (requiredChars + cap > fileCharBudget) {
@@ -875,6 +965,7 @@ function isPrivateToolingManifest(path: string): boolean {
         required: true,
         outlineOnly: isOutline,
         outlineText,
+        summary,
       });
       selectedSet.add(entry.path);
       requiredChars += cap;
@@ -894,6 +985,35 @@ function isPrivateToolingManifest(path: string): boolean {
       depth: Math.max(1, ...remaining.map((entry) => depthOf(entry.path))),
       estimatedTokens: Math.max(1, ...remaining.map((entry) => estimateTokens(entry.size))),
     };
+
+    // Package root directories carry the modules that define a repo's shape, so
+    // they rank as a block: every member of the strongest package is scored
+    // before any member of a weaker package. Package strength is the sum of its
+    // members' base scores, so a package of many well-connected modules wins.
+    const packageOf = (path: string): string => {
+      const segments = path.split("/");
+      return segments.length > 1 ? segments[0]! : "";
+    };
+    const packageStrength = new Map<string, number>();
+    for (const entry of remaining) {
+      const pkg = packageOf(entry.path);
+      if (!pkg) continue;
+      const rawTokens = estimateTokens(entry.size);
+      const symbols = input.symbolMap?.get(entry.path);
+      const isOutlineCand = !!(symbols && symbols.length > 0);
+      const base = scoreFile(
+        {
+          importInDegree: importInDegree?.get(entry.path) ?? 0,
+          isEntryPoint: entryPointSet.has(entry.path),
+          isTopLevelDoc: topLevelDoc(entry.path),
+          symbolCount: symbolCounts?.get(entry.path) ?? 0,
+          depth: depthOf(entry.path),
+          estimatedTokens: isOutlineCand ? Math.min(rawTokens, 800) : rawTokens,
+        },
+        maxima
+      );
+      packageStrength.set(pkg, (packageStrength.get(pkg) ?? 0) + base);
+    }
 
     const scored = remaining
       .map((entry) => {
@@ -931,9 +1051,22 @@ function isPrivateToolingManifest(path: string): boolean {
           centralNames.has(baseStem);
         if (isCentral) score += 6;
         if (typeOnlyRatio >= 0.8) score -= 3;
-        return { entry, tokens: rawTokens, score, isCentral, density: scoreDensity(score, effectiveTokens) };
+        return {
+          entry,
+          tokens: rawTokens,
+          score,
+          isCentral,
+          density: scoreDensity(score, effectiveTokens),
+          pkg: packageOf(entry.path),
+        };
       })
-      .sort((a, b) => b.density - a.density || a.entry.path.localeCompare(b.entry.path))
+      .sort(
+        (a, b) =>
+          (b.pkg ? packageStrength.get(b.pkg) ?? 0 : 0) -
+            (a.pkg ? packageStrength.get(a.pkg) ?? 0 : 0) ||
+          b.density - a.density ||
+          a.entry.path.localeCompare(b.entry.path)
+      )
       .map((item, rank) => ({
         ...item,
         centralTag:
@@ -984,14 +1117,14 @@ function isPrivateToolingManifest(path: string): boolean {
         continue;
       }
 
-      // Prefer full text up to the per-file cap before any outline substitution.
-      const fullChars = Math.min(item.entry.size, perFileCap);
-      if (hasRoom(fullChars)) {
+      // Prefer full text for files that fit the per-file cap. A larger file is
+      // never added as a fragment; it must be outlined or omitted.
+      if (item.entry.size <= perFileCap && hasRoom(item.entry.size)) {
         files.push({
           path: item.entry.path,
-          size: fullChars,
+          size: item.entry.size,
           why: item.centralTag ? ["central"] : [],
-          maxChars: fullChars,
+          maxChars: item.entry.size,
           required: false,
         });
         selectedSet.add(item.entry.path);
@@ -1016,14 +1149,13 @@ function isPrivateToolingManifest(path: string): boolean {
         }
       }
 
-      // No usable symbols (or no outline room): keep capped full text.
-      const cappedChars = Math.min(item.entry.size, perFileCap);
-      if (cappedChars >= 256 && hasRoom(cappedChars)) {
+      // No usable symbols (or no outline room): keep only files that fit whole.
+      if (item.entry.size >= 256 && item.entry.size <= perFileCap && hasRoom(item.entry.size)) {
         files.push({
           path: item.entry.path,
-          size: cappedChars,
+          size: item.entry.size,
           why: item.centralTag ? ["central"] : ["full"],
-          maxChars: cappedChars,
+          maxChars: item.entry.size,
           required: false,
         });
         selectedSet.add(item.entry.path);
@@ -1041,6 +1173,7 @@ function isPrivateToolingManifest(path: string): boolean {
         fileCharBudget - usedChars() - SECTION_OVERHEAD_CHARS;
       if (remaining < 400) break;
       const cap = Math.min(MAX_DESIGN_DOC_CHARS, item.entry.size, remaining);
+      if (cap < item.entry.size || cap < 400) continue;
       files.push({
         path: item.entry.path,
         size: cap,
@@ -1094,7 +1227,7 @@ function isPrivateToolingManifest(path: string): boolean {
         }
       }
       const cap = Math.min(item.entry.size, remaining, Math.max(3200, fileCap));
-      if (cap >= 256) {
+      if (cap >= 256 && cap >= item.entry.size) {
         files.push({
           path: item.entry.path,
           size: cap,

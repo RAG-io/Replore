@@ -91,8 +91,23 @@ interface BudgetRow {
   manifestsIncluded: number;
   manifestsExpected: number;
   entryPointsIncluded: number;
+  midFileTruncations: number;
+  manifestSummaries: number;
   overBudget: boolean;
   elapsedMs: number;
+}
+
+/** Counts non-README sections whose body was cut with a truncation marker. */
+function countMidFileTruncations(text: string): number {
+  const chunks = text.split("=".repeat(48));
+  let count = 0;
+  for (let index = 0; index < chunks.length - 1; index++) {
+    const header = chunks[index] ?? "";
+    if (!header.startsWith("\nFILE: ")) continue;
+    if (/\bREADME(\.|$)/i.test(header)) continue;
+    if ((chunks[index + 1] ?? "").includes("\n... truncated")) count++;
+  }
+  return count;
 }
 
 function pad(value: string, width: number): string {
@@ -161,6 +176,10 @@ async function main(): Promise<void> {
     }
 
     const contents = new Map<string, string>();
+    for (const path of plannedPaths) {
+      const meta = index.metaFiles?.[path];
+      if (meta !== undefined) contents.set(path, meta);
+    }
     if (plannedPaths.size > 0) {
       await streamRepoTarball(
         owner,
@@ -214,6 +233,8 @@ async function main(): Promise<void> {
         manifestsIncluded: expectedManifests.filter((manifest) => included.has(manifest)).length,
         manifestsExpected: expectedManifests.length,
         entryPointsIncluded: [...entryPointPaths].filter((entry) => included.has(entry)).length,
+        midFileTruncations: countMidFileTruncations(rendered.text),
+        manifestSummaries: plan.files.filter((file) => file.summary).length,
         overBudget: rendered.text.length > budget * 4 || rendered.estimatedTokens > budget,
         elapsedMs,
       };
@@ -233,6 +254,8 @@ async function main(): Promise<void> {
     pad("README", 7),
     pad("Manifests", 10),
     pad("Entry", 6),
+    pad("Summ", 5),
+    pad("Cut", 4),
     pad("Size", 9),
     pad("Status", 8),
   ].join(" ");
@@ -252,6 +275,8 @@ async function main(): Promise<void> {
         pad(row.readmeIncluded ? "yes" : "no", 7),
         pad(`${row.manifestsIncluded}/${row.manifestsExpected}`, 10),
         pad(String(row.entryPointsIncluded), 6),
+        pad(String(row.manifestSummaries), 5),
+        pad(String(row.midFileTruncations), 4),
         pad(formatBytes(row.chars), 9),
         pad(row.overBudget ? "OVER" : "ok", 8),
       ].join(" ")
@@ -262,10 +287,11 @@ async function main(): Promise<void> {
   const averageUsed =
     rows.length > 0 ? rows.reduce((sum, row) => sum + row.usedPercent, 0) / rows.length : 0;
 
+  const midFileCuts = rows.filter((row) => row.midFileTruncations > 0);
   console.log(
     `\n${rows.length} runs · average budget use ${averageUsed.toFixed(1)}% · ${
       overBudget.length === 0 ? "no budget overruns" : `${overBudget.length} over budget`
-    }`
+    } · ${midFileCuts.length === 0 ? "no mid-file cuts" : `${midFileCuts.length} with mid-file cuts`}`
   );
 
   if (options.out) {
@@ -274,7 +300,7 @@ async function main(): Promise<void> {
     console.log(`Wrote ${outPath}`);
   }
 
-  if (overBudget.length > 0) process.exitCode = 1;
+  if (overBudget.length > 0 || midFileCuts.length > 0) process.exitCode = 1;
 }
 
 main().catch((error: unknown) => {

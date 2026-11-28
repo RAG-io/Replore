@@ -31,6 +31,44 @@ export interface RenderedDigest {
 
 const RULE = "=".repeat(48);
 
+const LICENSE_MARKERS =
+  /copyright|spdx-license-identifier|licensed under|license information|@license|all rights reserved/i;
+
+/**
+ * Strips a leading license block so the digest spends tokens on code rather
+ * than repeated boilerplate. Only a contiguous comment at the very top of a
+ * file is removed; license text elsewhere is preserved.
+ */
+export function stripLicenseHeader(content: string): string {
+  let rest = content.replace(/^\s*\uFEFF/, "");
+  let removed = false;
+
+  // Block comments, optionally separated by blank lines, at the top.
+  while (true) {
+    const leading = rest.match(/^(\s*)\/\*([\s\S]*?)\*\//);
+    if (!leading) break;
+    if (!LICENSE_MARKERS.test(leading[2] ?? "")) break;
+    rest = rest.slice(leading[0].length);
+    removed = true;
+  }
+
+  // Consecutive single-line comments forming a license preamble.
+  if (!removed) {
+    const lines = rest.split(/\r?\n/);
+    let index = 0;
+    while (index < lines.length && /^\s*(\/\/|#|<!--)/.test(lines[index] ?? "")) {
+      index++;
+    }
+    const preamble = lines.slice(0, index).join("\n");
+    if (index > 0 && LICENSE_MARKERS.test(preamble)) {
+      rest = lines.slice(index).join("\n");
+      removed = true;
+    }
+  }
+
+  return removed ? rest.replace(/^\s*\n/, "") : content;
+}
+
 function fileSectionHeader(path: string, tokens: number, why: string[]): string {
   const tags = why.length > 0 ? ` · why: ${why.join(", ")}` : "";
   return `${RULE}\nFILE: ${path}  (≈ ${tokens.toLocaleString()} tokens${tags})\n${RULE}`;
@@ -154,12 +192,18 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
         continue;
       }
       content = raw;
+      if (!file.outlineText && !isReadmePath(file.path)) {
+        content = stripLicenseHeader(content);
+      }
       if (file.outlineFromSource) {
         content = buildSourceOutline(content, file.maxChars ?? 3200);
       } else if (file.maxChars !== undefined && isReadmePath(file.path)) {
         content = renderReadme(content, file.maxChars);
       } else if (file.maxChars !== undefined && content.length > file.maxChars) {
-        content = clipAtBoundary(content, file.maxChars);
+        // A file is included whole or not at all. Substituting a mid-file cut
+        // here would spend budget on a fragment that cannot be cited safely.
+        omitted.push({ path: file.path, reason: "does not fit in full" });
+        continue;
       }
     }
 

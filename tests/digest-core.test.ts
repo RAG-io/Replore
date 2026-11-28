@@ -5,7 +5,7 @@ import {
   formatSymbolOutline,
   isEmptyOutline,
 } from "../src/core/digest/select-files";
-import { renderDigest } from "../src/core/digest/render";
+import { renderDigest, stripLicenseHeader } from "../src/core/digest/render";
 import { estimateTokens, scoreFile, SCORE_WEIGHTS } from "../src/core/digest/score";
 
 describe("renderAsciiTree", () => {
@@ -343,7 +343,7 @@ describe("digest scoring", () => {
 });
 
 describe("outline substitution and mid-file truncation", () => {
-  it("includes top-ranked large files in full up to the per-file cap before outlining", () => {
+  it("outlines a large file instead of keeping a truncated fragment", () => {
     const symbolMap = new Map([
       [
         "src/large.ts",
@@ -363,9 +363,9 @@ describe("outline substitution and mid-file truncation", () => {
     });
     const largeFile = plan.files.find((f) => f.path === "src/large.ts");
     expect(largeFile).toBeDefined();
-    expect(largeFile?.outlineOnly).toBeFalsy();
-    expect(largeFile?.maxChars).toBeLessThanOrEqual(3200);
-    expect(largeFile?.size).toBe(largeFile?.maxChars);
+    expect(largeFile?.outlineOnly).toBe(true);
+    expect(largeFile?.outlineText).toContain("class Parser");
+    expect(largeFile?.maxChars).toBeLessThanOrEqual(largeFile!.size!);
   });
 
   it("caps symbol outlines at ~800 tokens and truncates with '… N more symbols'", () => {
@@ -684,7 +684,7 @@ describe("central module selection", () => {
         ["packages/widget/src/util/random-helper.ts", 1],
       ]),
       mainSourceRoot: "packages/widget/src",
-      options: { mode: "budget", budgetTokens: 2000, includeTree: false },
+      options: { mode: "budget", budgetTokens: 32_000, includeTree: false },
     });
     const selected = plan.files.map((file) => file.path);
     expect(selected).toContain("packages/widget/src/core/parse.ts");
@@ -823,7 +823,7 @@ describe("budget-aware digest rules", () => {
     expect(rendered.text).toContain("just prose with no declarations");
   });
 
-  it("fills the budget with full text before substituting outlines", () => {
+  it("outlines large files rather than truncating them to the per-file cap", () => {
     const tree = Array.from({ length: 24 }, (_, index) => ({
       path: `src/file${index}.ts`,
       size: 100_000,
@@ -842,10 +842,11 @@ describe("budget-aware digest rules", () => {
     });
     const full = plan.files.filter((file) => !file.outlineOnly);
     const outlines = plan.files.filter((file) => file.outlineOnly);
-    expect(full.length).toBeGreaterThan(0);
-    expect(full[0]?.maxChars).toBeGreaterThan(3200);
-    expect(outlines.length + full.length).toBeGreaterThan(5);
-    expect(outlines[0]?.maxChars ?? 0).toBeLessThanOrEqual(full[0]?.maxChars ?? 0);
+    expect(full).toHaveLength(0);
+    expect(outlines.length).toBeGreaterThan(5);
+    for (const file of outlines) {
+      expect(file.maxChars).toBeLessThan(4000);
+    }
   });
 
   it("keeps demoted tooling directories out of the tree", () => {
@@ -946,7 +947,7 @@ describe("empty symbol outlines", () => {
     expect(isEmptyOutline("// outline\nexport function real()")).toBe(false);
   });
 
-  it("falls back to capped full text instead of an empty outline", () => {
+  it("omits an oversized file when no outline can be built", () => {
     const tree = [
       { path: "src/reexports.ts", size: 20_000 },
       { path: "src/main.ts", size: 400 },
@@ -971,8 +972,116 @@ describe("empty symbol outlines", () => {
       options: { mode: "budget", budgetTokens: 32_000, includeTree: false },
     });
     const file = plan.files.find((entry) => entry.path === "src/reexports.ts");
-    expect(file).toBeDefined();
-    expect(file?.outlineOnly).toBeFalsy();
-    expect(file?.maxChars).toBeGreaterThan(3200);
+    expect(file).toBeUndefined();
+    expect(plan.omitted.some((entry) => entry.path === "src/reexports.ts")).toBe(true);
+    expect(plan.files.some((entry) => entry.path === "src/main.ts")).toBe(true);
+  });
+});
+
+describe("package-first digest selection", () => {
+  it("ranks every file of the strongest package before weaker packages", () => {
+    const tree = [
+      { path: "README.md", size: 40 },
+      { path: "package.json", size: 40 },
+      { path: "core/a.ts", size: 900 },
+      { path: "core/b.ts", size: 900 },
+      { path: "core/c.ts", size: 900 },
+      { path: "edge/d.ts", size: 900 },
+    ];
+    const importInDegree = new Map([
+      ["core/a.ts", 9],
+      ["core/b.ts", 8],
+      ["core/c.ts", 7],
+      ["edge/d.ts", 6],
+    ]);
+    const plan = buildDigestPlan({
+      tree,
+      importInDegree,
+      options: { mode: "budget", budgetTokens: 4000, includeTree: false },
+    });
+    const paths = plan.files.map((file) => file.path);
+    const lastCore = Math.max(
+      ...paths.map((path, index) => (path.startsWith("core/") ? index : -1))
+    );
+    const firstEdge = paths.findIndex((path) => path.startsWith("edge/"));
+    expect(lastCore).toBeGreaterThanOrEqual(0);
+    expect(firstEdge).toBeGreaterThan(lastCore);
+  });
+});
+
+describe("manifest summaries and license headers", () => {
+  it("summarises a large package manifest instead of pasting it", () => {
+    const manifest = JSON.stringify(
+      {
+        name: "example-pkg",
+        version: "1.2.3",
+        description: "An example workspace package",
+        private: true,
+        main: "dist/index.js",
+        scripts: Object.fromEntries(
+          Array.from({ length: 40 }, (_, index) => [`task${index}`, "echo hello world"])
+        ),
+      },
+      null,
+      2
+    );
+    const tree = [
+      { path: "README.md", size: 20 },
+      { path: "package.json", size: manifest.length },
+    ];
+    const plan = buildDigestPlan({
+      tree,
+      metaFiles: { "package.json": manifest, "README.md": "Example." },
+      options: { mode: "budget", budgetTokens: 4000, includeTree: false },
+    });
+    const manifestFile = plan.files.find((file) => file.path === "package.json");
+    expect(manifestFile?.outlineOnly).toBe(true);
+    expect(manifestFile?.summary).toContain("name example-pkg");
+    expect(manifestFile?.outlineText).toContain("// package summary");
+    expect(manifestFile?.outlineText).not.toContain("task39");
+
+    const rendered = renderDigest({
+      owner: "acme",
+      repo: "repo",
+      commitSha: "abc123",
+      plan,
+      contents: new Map([
+        ["README.md", "Example."],
+        ["package.json", manifest],
+      ]),
+      totalFiles: tree.length,
+    });
+    expect(rendered.text).toContain("name example-pkg");
+    expect(rendered.text).not.toContain("task39");
+  });
+
+  it("strips a leading license block but keeps license text in the body", () => {
+    const source = `/*
+ * Copyright 2024 Example Authors
+ * SPDX-License-Identifier: MIT
+ */
+export const answer = 42;
+// Copyright notice retained below
+export const other = 1;
+`;
+    const stripped = stripLicenseHeader(source);
+    expect(stripped).toContain("export const answer = 42;");
+    expect(stripped).toContain("// Copyright notice retained below");
+    expect(stripped).not.toContain("SPDX-License-Identifier");
+
+    const plan = buildDigestPlan({
+      tree: [{ path: "src/index.ts", size: source.length }],
+      options: { mode: "full" },
+    });
+    const rendered = renderDigest({
+      owner: "acme",
+      repo: "repo",
+      commitSha: "abc123",
+      plan,
+      contents: new Map([["src/index.ts", source]]),
+      totalFiles: 1,
+    });
+    expect(rendered.text).toContain("export const answer = 42;");
+    expect(rendered.text).not.toContain("SPDX-License-Identifier");
   });
 });
