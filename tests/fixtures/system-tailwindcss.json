@@ -1,0 +1,418 @@
+{
+  "title": "System architecture",
+  "summary": "Component graph with import-backed connections.",
+  "components": [
+    {
+      "id": "tailwindcss",
+      "name": "Tailwindcss",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/tailwindcss/src/design-system.ts",
+        "packages/tailwindcss/src/ast.ts",
+        "packages/tailwindcss/src/utils/default-map.ts"
+      ],
+      "fileCount": 90
+    },
+    {
+      "id": "@tailwindcss/upgrade",
+      "name": "Upgrade",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-upgrade/src/utils/version.ts",
+        "packages/@tailwindcss-upgrade/src/utils/renderer.ts",
+        "packages/@tailwindcss-upgrade/src/stylesheet.ts"
+      ],
+      "fileCount": 52
+    },
+    {
+      "id": "@tailwindcss/node",
+      "name": "Node",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-node/src/index.ts",
+        "packages/@tailwindcss-node/src/compile.ts",
+        "packages/@tailwindcss-node/src/normalize-path.ts"
+      ],
+      "fileCount": 14
+    },
+    {
+      "id": "@tailwindcss/cli",
+      "name": "Cli",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-cli/src/utils/args.ts",
+        "packages/@tailwindcss-cli/src/commands/help/index.ts",
+        "packages/@tailwindcss-cli/src/commands/canonicalize/index.ts"
+      ],
+      "fileCount": 11
+    },
+    {
+      "id": "@tailwindcss/postcss",
+      "name": "Postcss",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-postcss/src/ast.ts",
+        "packages/@tailwindcss-postcss/src/index.ts",
+        "packages/@tailwindcss-postcss/src/postcss-fix-relative-paths/index.ts"
+      ],
+      "fileCount": 5
+    },
+    {
+      "id": "@tailwindcss/browser",
+      "name": "Browser",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-browser/src/assets.ts",
+        "packages/@tailwindcss-browser/src/instrumentation.ts",
+        "packages/@tailwindcss-browser/playwright.config.ts"
+      ],
+      "fileCount": 7
+    },
+    {
+      "id": "@tailwindcss/vite",
+      "name": "Vite",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-vite/src/index.ts",
+        "packages/@tailwindcss-vite/tsup.config.ts"
+      ],
+      "fileCount": 2
+    },
+    {
+      "id": "@tailwindcss/turbopack",
+      "name": "Turbopack",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-turbopack/src/index.ts",
+        "packages/@tailwindcss-turbopack/src/index.cts",
+        "packages/@tailwindcss-turbopack/tsup.config.ts"
+      ],
+      "fileCount": 3
+    },
+    {
+      "id": "@tailwindcss/webpack",
+      "name": "Webpack",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/@tailwindcss-webpack/src/index.ts",
+        "packages/@tailwindcss-webpack/src/index.cts",
+        "packages/@tailwindcss-webpack/tsup.config.ts"
+      ],
+      "fileCount": 3
+    },
+    {
+      "id": "tooling",
+      "name": "Tooling",
+      "role": "",
+      "kind": "tooling",
+      "paths": [
+        "crates/node/build.rs",
+        "crates/node/scripts/move-artifacts.mjs",
+        "crates/node/src/lib.rs",
+        "packages/@tailwindcss-standalone/scripts/build.ts",
+        "packages/@tailwindcss-standalone/src/index.ts",
+        "packages/@tailwindcss-standalone/src/types.d.ts",
+        "packages/internal-example-plugin/index.js",
+        "integrations/utils.ts",
+        "integrations/vitest.config.mts",
+        "playgrounds/nextjs/app/layout.tsx",
+        "playgrounds/nextjs/app/page.tsx",
+        "playgrounds/nextjs/next.config.mjs",
+        "playgrounds/v3/app/layout.tsx",
+        "playgrounds/v3/app/page.tsx",
+        "playgrounds/v3/next.config.mjs",
+        "playgrounds/vite/src/main.tsx",
+        "playgrounds/vite/src/app.tsx",
+        "playgrounds/vite/vite.config.ts"
+      ],
+      "fileCount": 23
+    }
+  ],
+  "edges": [
+    {
+      "from": "@tailwindcss/upgrade",
+      "to": "tailwindcss",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/tailwindcss/src/ast.ts",
+          "from": "packages/@tailwindcss-upgrade/src/codemods/config/migrate-js-config.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/compat/apply-config-to-theme.ts",
+          "from": "packages/@tailwindcss-upgrade/src/codemods/config/migrate-js-config.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/compat/apply-keyframes-to-theme.ts",
+          "from": "packages/@tailwindcss-upgrade/src/codemods/config/migrate-js-config.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/node",
+      "to": "tailwindcss",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/tailwindcss/src/index.ts",
+          "from": "packages/@tailwindcss-node/src/compile.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/ast.ts",
+          "from": "packages/@tailwindcss-node/src/compile.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/utils/default-map.ts",
+          "from": "packages/@tailwindcss-node/src/instrumentation.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/upgrade",
+      "to": "@tailwindcss/node",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-node/src/compile.ts",
+          "from": "packages/@tailwindcss-upgrade/src/codemods/config/migrate-js-config.ts"
+        },
+        {
+          "to": "packages/@tailwindcss-node/src/index.ts",
+          "from": "packages/@tailwindcss-upgrade/src/codemods/css/link.ts"
+        },
+        {
+          "to": "packages/@tailwindcss-node/src/normalize-path.ts",
+          "from": "packages/@tailwindcss-upgrade/src/codemods/css/migrate-config.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/postcss",
+      "to": "tailwindcss",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/tailwindcss/src/ast.ts",
+          "from": "packages/@tailwindcss-postcss/src/ast.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/source-maps/line-table.ts",
+          "from": "packages/@tailwindcss-postcss/src/ast.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/source-maps/source.ts",
+          "from": "packages/@tailwindcss-postcss/src/ast.ts"
+        }
+      ]
+    },
+    {
+      "from": "tooling",
+      "to": "tailwindcss",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/tailwindcss/src/source-maps/line-table.ts",
+          "from": "integrations/utils.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/utils/escape.ts",
+          "from": "integrations/utils.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/index.ts",
+          "from": "packages/@tailwindcss-standalone/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/postcss",
+      "to": "@tailwindcss/node",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-node/src/index.ts",
+          "from": "packages/@tailwindcss-postcss/src/index.ts"
+        },
+        {
+          "to": "packages/@tailwindcss-node/src/require-cache.ts",
+          "from": "packages/@tailwindcss-postcss/src/index.ts"
+        },
+        {
+          "to": "packages/@tailwindcss-node/src/index.ts",
+          "from": "packages/@tailwindcss-postcss/src/postcss-fix-relative-paths/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/cli",
+      "to": "tailwindcss",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/tailwindcss/src/utils/compare.ts",
+          "from": "packages/@tailwindcss-cli/src/commands/canonicalize/index.ts"
+        },
+        {
+          "to": "packages/tailwindcss/src/utils/segment.ts",
+          "from": "packages/@tailwindcss-cli/src/commands/canonicalize/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/turbopack",
+      "to": "@tailwindcss/node",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-node/src/index.ts",
+          "from": "packages/@tailwindcss-turbopack/src/index.ts"
+        },
+        {
+          "to": "packages/@tailwindcss-node/src/require-cache.ts",
+          "from": "packages/@tailwindcss-turbopack/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/vite",
+      "to": "@tailwindcss/node",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-node/src/index.ts",
+          "from": "packages/@tailwindcss-vite/src/index.ts"
+        },
+        {
+          "to": "packages/@tailwindcss-node/src/require-cache.ts",
+          "from": "packages/@tailwindcss-vite/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/webpack",
+      "to": "@tailwindcss/node",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-node/src/index.ts",
+          "from": "packages/@tailwindcss-webpack/src/index.ts"
+        },
+        {
+          "to": "packages/@tailwindcss-node/src/require-cache.ts",
+          "from": "packages/@tailwindcss-webpack/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/browser",
+      "to": "tailwindcss",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/tailwindcss/src/index.ts",
+          "from": "packages/@tailwindcss-browser/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/cli",
+      "to": "@tailwindcss/node",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-node/src/index.ts",
+          "from": "packages/@tailwindcss-cli/src/commands/canonicalize/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/upgrade",
+      "to": "@tailwindcss/postcss",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-postcss/src/ast.ts",
+          "from": "packages/@tailwindcss-upgrade/src/stylesheet.ts"
+        }
+      ]
+    },
+    {
+      "from": "@tailwindcss/vite",
+      "to": "tooling",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "playgrounds/vite/src/main.tsx",
+          "from": "packages/@tailwindcss-vite/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "tailwindcss",
+      "to": "@tailwindcss/node",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-node/src/optimize.ts",
+          "from": "packages/tailwindcss/src/test-utils/run.ts"
+        }
+      ]
+    },
+    {
+      "from": "tooling",
+      "to": "@tailwindcss/cli",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-cli/src/index.ts",
+          "from": "packages/@tailwindcss-standalone/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "tooling",
+      "to": "@tailwindcss/vite",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/@tailwindcss-vite/src/index.ts",
+          "from": "playgrounds/vite/vite.config.ts"
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "lightMode": false,
+    "verifiedEdges": 17,
+    "inferredEdges": 0,
+    "droppedPaths": 0,
+    "droppedComponents": 0,
+    "droppedEdges": 0
+  }
+}

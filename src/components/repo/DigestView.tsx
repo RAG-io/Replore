@@ -243,6 +243,14 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
         return;
       }
       setResult(data);
+      if (
+        data.meta.mode === "full" &&
+        data.meta.warnings.some((warning) => warning.startsWith("Full mode stopped"))
+      ) {
+        setMode("budget");
+        setBudgetTokens(128000);
+        setCustomBudget("");
+      }
       setOutputTab("digest");
       fetch("/api/quota")
         .then(async (quotaResponse) => (quotaResponse.ok ? ((await quotaResponse.json()) as QuotaSnapshot) : null))
@@ -451,8 +459,8 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
 
             {mode === "full" && (
               <p className="text-[10px] leading-relaxed text-[var(--text-subtle)]">
-                Includes every eligible file, up to the server&apos;s file and size limits. Still
-                built without AI.
+                Includes eligible whole files in package rank order, up to the 300,000-token
+                full cap. Nothing is truncated; omitted files are listed.
               </p>
             )}
 
@@ -665,6 +673,15 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
                   </div>
                 </div>
               )}
+
+              {result.meta.mode === "full" &&
+                result.meta.warnings.some((warning) => warning.startsWith("Full mode stopped")) && (
+                  <div className="mt-3 rounded-[6px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-2 text-[11px] text-[var(--warning)]">
+                    Full mode is capped at 300,000 tokens, so this repository did not fit. The
+                    remaining eligible files were omitted and listed; the view now preselects
+                    Token budget so you can choose a usable context size.
+                  </div>
+                )}
 
               {result.meta.mode === "full" && result.meta.estimatedTokens > 150_000 && (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-2 text-[11px] text-[var(--warning)]">

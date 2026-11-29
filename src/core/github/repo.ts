@@ -123,13 +123,22 @@ export async function getRepoLanguages(
   }
 }
 
-/** Convenience wrapper: returns { sha, defaultBranch } for use in CLI and routes. */
+/** GitHub redirects aliases (react/react) to the canonical full_name. */
+export async function resolveCanonicalRepo(
+  owner: string,
+  repo: string,
+  token?: string
+): Promise<{ owner: string; repo: string }> {
+  const meta = await getRepo(owner, repo, token);
+  return { owner: meta.owner, repo: meta.repo };
+}
+
 export async function getDefaultBranchSha(
   owner: string,
   repo: string,
   token?: string
-): Promise<{ sha: string; defaultBranch: string }> {
+): Promise<{ sha: string; defaultBranch: string; owner: string; repo: string }> {
   const meta = await getRepo(owner, repo, token);
   const sha = await resolveCommitSha(owner, repo, meta.defaultBranch, token);
-  return { sha, defaultBranch: meta.defaultBranch };
+  return { sha, defaultBranch: meta.defaultBranch, owner: meta.owner, repo: meta.repo };
 }

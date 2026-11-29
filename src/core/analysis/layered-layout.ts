@@ -33,6 +33,8 @@ export interface LayeredLayoutOptions {
   verticalGap?: number;
   padding?: number;
   direction?: "LR" | "TB";
+  /** Wrap ranks into extra rows after this many columns (width-first fit). */
+  maxColumns?: number;
   /** Wrap tall dependency layers so a column never holds more than this many cards. */
   maxPerRank?: number;
 }
@@ -385,6 +387,7 @@ export function computeLayeredLayout(
   const padding = options.padding ?? 40;
   const direction = options.direction ?? "LR";
   const maxPerRank = Math.max(1, options.maxPerRank ?? 5);
+  const maxColumns = Math.max(1, options.maxColumns ?? Number.MAX_SAFE_INTEGER);
 
   const components = [...diagram.components].sort(compareComponents);
   if (components.length === 0) {
@@ -432,9 +435,12 @@ export function computeLayeredLayout(
     (rank) => (direction === "LR" ? rank.length * nodeHeight + Math.max(0, rank.length - 1) * verticalGap : rank.length * nodeWidth + Math.max(0, rank.length - 1) * horizontalGap)
   );
   const maxRankSize = Math.max(0, ...rankSizes);
+  const rowStride = maxRankSize + verticalGap * 2;
 
   ranksList.forEach((rank, rankIndex) => {
     const offset = (maxRankSize - rankSizes[rankIndex]!) / 2;
+    const column = rankIndex % maxColumns;
+    const row = Math.floor(rankIndex / maxColumns);
     rank.forEach((component, order) => {
       if (direction === "LR") {
         positioned.push({
@@ -442,8 +448,8 @@ export function computeLayeredLayout(
           name: component.name,
           role: component.role,
           kind: component.kind,
-          x: padding + rankIndex * (nodeWidth + horizontalGap),
-          y: padding + offset + order * (nodeHeight + verticalGap),
+          x: padding + column * (nodeWidth + horizontalGap),
+          y: padding + row * rowStride + offset + order * (nodeHeight + verticalGap),
           width: nodeWidth,
           height: nodeHeight,
           rank: rankIndex,
@@ -456,7 +462,7 @@ export function computeLayeredLayout(
           role: component.role,
           kind: component.kind,
           x: padding + offset + order * (nodeWidth + horizontalGap),
-          y: padding + rankIndex * (nodeHeight + verticalGap),
+          y: padding + column * (nodeHeight + verticalGap),
           width: nodeWidth,
           height: nodeHeight,
           rank: rankIndex,

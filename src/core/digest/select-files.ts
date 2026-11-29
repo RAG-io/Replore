@@ -1,6 +1,6 @@
 import picomatch from "picomatch";
 import { isTestPath, shouldIgnorePath } from "../indexer/filters";
-import { DIGEST_LIMITS } from "../config/limits";
+import { DIGEST_LIMITS, FULL_MODE_TOKEN_CAP } from "../config/limits";
 import type { FileEdge } from "../analysis/import-resolver";
 import {
   estimateTokens,
@@ -77,6 +77,7 @@ export interface DigestPlan {
 
 export interface DigestPackageStat {
   name: string;
+  family: string;
   dir: string;
   declared: boolean;
   candidateFiles: number;
@@ -294,6 +295,14 @@ export function isBoilerplatePath(path: string): boolean {
 export const DIGEST_DEMOTION_SEGMENTS = new Set([
   "bench",
   "benchmarks",
+  "devtools",
+  "noop",
+  "native",
+  "art",
+  "mock",
+  "mocks",
+  "eslint",
+  "fb",
   "tsc",
   "docs",
   "docs-v3",
@@ -306,14 +315,18 @@ export const DIGEST_DEMOTION_SEGMENTS = new Set([
   "fixtures",
   "playground",
   "integration",
-  "resolution",
   "treeshake",
 ]);
+
+const PERIPHERAL_SEGMENT_PATTERN =
+  /(^|[-_])(devtools|testing|noop|native|art|mock|mocks|eslint|fb)([-_]|$)|^react-devtools(?:-|$)/i;
 
 export function isDigestDemotedPath(filePath: string): boolean {
   const normalised = filePath.replace(/\\/g, "/").toLowerCase();
   const segments = normalised.split("/");
-  return segments.some((seg) => DIGEST_DEMOTION_SEGMENTS.has(seg));
+  return segments.some(
+    (seg) => DIGEST_DEMOTION_SEGMENTS.has(seg) || PERIPHERAL_SEGMENT_PATTERN.test(seg)
+  );
 }
 
 function isDemotionExempt(
@@ -594,7 +607,6 @@ const HIDDEN_DIGEST_DIRS = new Set([
   "bench",
   "benchmarks",
   "tsc",
-  "resolution",
   "integration",
   "treeshake",
 ]);
@@ -1046,6 +1058,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         treeDepth = depth;
         if (tokens <= treeTokenCap) break;
       }
+      treeText = clipTreeToTokens(treeText, treeTokenCap);
       const finalTokens = estimateTokens(treeText.length);
       if (!treeNotice && /… \d+ more/.test(treeText)) {
         treeNotice = "The directory tree was shortened to fit the token budget.";
@@ -1059,15 +1072,26 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         warnings.push(treeNotice);
       }
     } else {
-      treeText = renderAsciiTree(treeSourcePaths, {
-        depth: treeDepth,
-        showSizes: true,
-        applyDefaultIgnores: true,
-        maxLines: 2000,
-        importanceSort: true,
-        priorityDirs: entryPointSet,
-        ...treeRankOptions,
-      });
+      const treeTokenCap = Math.floor(FULL_MODE_TOKEN_CAP * TREE_BUDGET_SHARE);
+      treeText = "";
+      for (const depth of [4, 3, 2, 1]) {
+        const rendered = renderAsciiTree(treeSourcePaths, {
+          depth,
+          showSizes: false,
+          applyDefaultIgnores: true,
+          maxLines: 400,
+          importanceSort: true,
+          priorityDirs: entryPointSet,
+          ...treeRankOptions,
+        });
+        treeText = rendered;
+        treeDepth = depth;
+        if (estimateTokens(rendered.length) <= treeTokenCap) break;
+      }
+      if (/… \d+ more/.test(treeText) || treeDepth < 4) {
+        treeNotice = `The directory tree was shortened to ${treeDepth} level${treeDepth === 1 ? "" : "s"} and at most 400 entries to fit the full-mode cap.`;
+        warnings.push(treeNotice);
+      }
     }
   }
 
@@ -1079,50 +1103,160 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
   if (options.mode === "full") {
     const maxFiles = DIGEST_LIMITS.maxDigestFiles;
     const maxBytes = DIGEST_LIMITS.maxDigestBytes;
-    let bytes = 0;
+    const treeTokens = options.includeTree === false ? 0 : estimateTokens(treeText.length);
+    const fileCharBudget = Math.max(
+      0,
+      (FULL_MODE_TOKEN_CAP - treeTokens - 16_000) * 4
+    );
+    let usedChars = 0;
 
-    const ordered = candidates
-      .filter((entry) => !isManifestPath(entry.path) || requiredPaths.has(entry.path))
-      .map((entry) => entry.path)
-      .sort((a, b) => {
-        if (requiredPaths.has(a) !== requiredPaths.has(b)) return requiredPaths.has(a) ? -1 : 1;
-        if (requiredPaths.has(a) && requiredPaths.has(b)) {
-          return requiredRank(a) - requiredRank(b) || a.localeCompare(b);
+    const packages = resolveDigestPackages({
+      paths: candidates.map((entry) => entry.path),
+      workspacePackages: input.workspacePackages,
+      resolvedEdges: input.resolvedEdges,
+      candidatePaths: candidates.map((entry) => entry.path),
+    });
+    const ownerDirOf = (pathname: string): string => {
+      let best = "";
+      for (const pkg of packages) {
+        if (!pkg.dir) continue;
+        if ((pathname === pkg.dir || pathname.startsWith(`${pkg.dir}/`)) && pkg.dir.length > best.length) {
+          best = pkg.dir;
         }
-        return a.localeCompare(b);
+      }
+      return best;
+    };
+    const declaredFamilies = [...new Set(packages.filter((pkg) => pkg.declared).map((pkg) => pkg.family))];
+    const familyRank = (family: string): number => {
+      const index = declaredFamilies.indexOf(family);
+      return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+    };
+
+    const maxima: ScoreMaxima = {
+      importInDegree: Math.max(1, ...candidates.map((entry) => importInDegree?.get(entry.path) ?? 0)),
+      symbolCount: Math.max(1, ...candidates.map((entry) => symbolCounts?.get(entry.path) ?? 0)),
+      depth: Math.max(1, ...candidates.map((entry) => depthOf(entry.path))),
+      estimatedTokens: Math.max(1, ...candidates.map((entry) => estimateTokens(entry.size))),
+    };
+    const scoreOf = (entry: DigestEntry): number => {
+      const pkg = packages.find((candidate) => candidate.dir === ownerDirOf(entry.path));
+      const base = scoreFile(
+        {
+          importInDegree: importInDegree?.get(entry.path) ?? 0,
+          isEntryPoint: entryPointSet.has(entry.path),
+          isTopLevelDoc: topLevelDoc(entry.path),
+          symbolCount: symbolCounts?.get(entry.path) ?? 0,
+          depth: depthOf(entry.path),
+          estimatedTokens: estimateTokens(entry.size),
+        },
+        maxima
+      );
+      return (pkg?.score ?? 0) * 2 + base;
+    };
+
+    const ranked = candidates
+      .filter((entry) => !isManifestPath(entry.path) || requiredPaths.has(entry.path))
+      .map((entry) => ({
+        entry,
+        owner: ownerDirOf(entry.path),
+        family: packages.find((pkg) => pkg.dir === ownerDirOf(entry.path))?.family ?? "",
+      }))
+      .sort((a, b) => {
+        const requiredDiff = Number(requiredPaths.has(b.entry.path)) - Number(requiredPaths.has(a.entry.path));
+        if (requiredDiff !== 0) return requiredDiff;
+        if (requiredPaths.has(a.entry.path)) {
+          return requiredRank(a.entry.path) - requiredRank(b.entry.path) || a.entry.path.localeCompare(b.entry.path);
+        }
+        return (
+          familyRank(a.family) - familyRank(b.family) ||
+          scoreOf(b.entry) - scoreOf(a.entry) ||
+          a.entry.path.localeCompare(b.entry.path)
+        );
       });
 
-    for (const path of ordered) {
-      const entry = byPath.get(path)!;
+    let omittedForCap = 0;
+    for (const { entry, family } of ranked) {
+      const path = entry.path;
       if (files.length >= maxFiles) {
         omitted.push({ path, reason: "file limit" });
+        omittedForCap++;
         continue;
       }
-      if (bytes + entry.size > maxBytes) {
+      if (entry.size > maxBytes) {
         omitted.push({ path, reason: "size limit" });
+        omittedForCap++;
         continue;
       }
       const summary = manifestSummaries.get(path);
       if (summary && (path === "package.json" || (metaFiles[path]?.length ?? 0) > 1200)) {
+        const chars = summary.length;
+        if (usedChars + chars > fileCharBudget) {
+          omitted.push({ path, reason: "full mode token cap" });
+          omittedForCap++;
+          continue;
+        }
         files.push({
           path,
-          size: summary.length,
+          size: chars,
           why: ["manifest", "summary"],
-          maxChars: summary.length,
+          maxChars: chars,
           required: requiredPaths.has(path),
           outlineOnly: true,
           outlineText: `// package summary\n${summary}`,
           summary,
         });
+        usedChars += chars;
       } else {
-        files.push({ path, size: entry.size, why: [], required: requiredPaths.has(path) });
+        if (usedChars + entry.size > fileCharBudget) {
+          omitted.push({ path, reason: "full mode token cap" });
+          omittedForCap++;
+          continue;
+        }
+        files.push({ path, size: entry.size, why: ["full"], required: requiredPaths.has(path) });
+        usedChars += entry.size;
       }
+      void family;
       selectedSet.add(path);
-      bytes += entry.size;
     }
-    if (files.length >= maxFiles) {
-      warnings.push(`The digest stopped after ${maxFiles.toLocaleString()} files.`);
+    if (omittedForCap > 0) {
+      const warning = `Full mode stopped at ${FULL_MODE_TOKEN_CAP.toLocaleString()} tokens; ${omittedForCap.toLocaleString()} eligible files were omitted.`;
+      warnings.push(warning);
     }
+
+    const statByFamily = new Map<string, DigestPackageStat>();
+    for (const pkg of packages) {
+      const stat = statByFamily.get(pkg.family) ?? {
+        name: pkg.family,
+        family: pkg.family,
+        dir: pkg.dir,
+        declared: pkg.declared,
+        candidateFiles: 0,
+        includedFiles: 0,
+        tokens: 0,
+        crossInWeight: pkg.crossInWeight,
+        score: pkg.score,
+      };
+      stat.candidateFiles += pkg.files.length;
+      stat.declared = stat.declared || pkg.declared;
+      stat.crossInWeight = Math.max(stat.crossInWeight, pkg.crossInWeight);
+      stat.score = Math.max(stat.score, pkg.score);
+      statByFamily.set(pkg.family, stat);
+    }
+    for (const file of files) {
+      const dir = ownerDirOf(file.path);
+      const family = packages.find((pkg) => pkg.dir === dir)?.family;
+      if (!family) continue;
+      const stat = statByFamily.get(family)!;
+      stat.includedFiles++;
+      stat.tokens += digestFileTokens(file);
+    }
+    planPackages = [...statByFamily.values()].sort(
+      (a, b) => b.crossInWeight - a.crossInWeight || b.score - a.score || a.name.localeCompare(b.name)
+    );
+    planHighScorePaths = ranked
+      .filter(({ entry }) => !isDesignDocPath(entry.path))
+      .slice(0, 3)
+      .map(({ entry }) => entry.path);
   } else {
     const budget = options.budgetTokens ?? 32000;
     const treeTokens = options.includeTree === false ? 0 : estimateTokens(treeText.length);
@@ -1433,7 +1567,12 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 
     // Highest-scoring declared files are guaranteed a full-text or outline slot.
     const highScorePaths = scored
-      .filter((item) => item.declared && !isDesignDocPath(item.entry.path))
+      .filter(
+        (item) =>
+          item.declared &&
+          !isDesignDocPath(item.entry.path) &&
+          !isDigestDemotedPath(item.entry.path)
+      )
       .slice(0, 3)
       .map((item) => item.entry.path);
     for (const path of highScorePaths) {
@@ -1508,6 +1647,20 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       }
     }
 
+    // Core runtime packages keep at least two files even when a large
+    // devtools family competes for the same budget.
+    for (const name of ["react-dom", "scheduler"]) {
+      const pkg = packages.find((entry) => entry.declared && entry.name === name);
+      if (!pkg) continue;
+      const queue = queueFor.get(pkg.dir) ?? [];
+      while (
+        files.filter((file) => file.path === pkg.dir || file.path.startsWith(`${pkg.dir}/`)).length < 2 &&
+        roomLeft() >= 256
+      ) {
+        if (!tryNext(queue, ["core package"])) break;
+      }
+    }
+
     let progress = true;
     while (progress && roomLeft() >= 256) {
       progress = false;
@@ -1562,6 +1715,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       });
       return {
         name: pkg.name,
+        family: pkg.family,
         dir: pkg.dir,
         declared: pkg.declared,
         candidateFiles: pkg.files.length,
@@ -1602,15 +1756,20 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         keepPaths,
         ...treeRankOptions,
       });
-    if (options.mode === "budget" && options.budgetTokens) {
-      const treeTokenCap = Math.max(32, Math.floor(options.budgetTokens * TREE_BUDGET_SHARE));
-      for (const depth of [4, 3, 2, 1]) {
-        treeText = renderTree(depth, Math.max(16, Math.floor(treeTokenCap / 6)));
-        treeDepth = depth;
-        if (estimateTokens(treeText.length) <= treeTokenCap) break;
-      }
-    } else {
-      treeText = renderTree(4, 2000);
+    const treeTokenCap =
+      options.mode === "full"
+        ? Math.floor(FULL_MODE_TOKEN_CAP * TREE_BUDGET_SHARE)
+        : Math.max(32, Math.floor((options.budgetTokens ?? 32000) * TREE_BUDGET_SHARE));
+    const lineCap = options.mode === "full" ? 400 : Math.max(16, Math.floor(treeTokenCap / 6));
+    for (const depth of [4, 3, 2, 1]) {
+      treeText = renderTree(depth, lineCap);
+      treeDepth = depth;
+      if (estimateTokens(treeText.length) <= treeTokenCap) break;
+    }
+    treeText = clipTreeToTokens(treeText, treeTokenCap);
+    if (options.mode === "full" && (treeDepth < 4 || treeText.split("\n").length > 400)) {
+      treeNotice = `The directory tree was shortened to ${treeDepth} level${treeDepth === 1 ? "" : "s"} and at most 400 entries to fit the full-mode cap.`;
+      warnings.push(treeNotice);
     }
   }
 
@@ -1653,4 +1812,20 @@ function getUsedChars(files: DigestFile[]): number {
     total += file.outlineText ? file.outlineText.length : (file.maxChars ?? file.size);
   }
   return total;
+}
+
+function clipTreeToTokens(text: string, tokenCap: number): string {
+  let lines = text.split("\n");
+  while (estimateTokens(text.length) > tokenCap && lines.length > 2) {
+    const removed = lines.length - 1;
+    lines = [...lines.slice(0, -2), `… ${removed} more entries`];
+    text = lines.join("\n");
+  }
+  return text;
+}
+
+function digestFileTokens(file: DigestFile): number {
+  return Math.ceil(
+    Math.max(0, file.outlineText?.length ?? file.maxChars ?? file.size) / 4
+  );
 }

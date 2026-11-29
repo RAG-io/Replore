@@ -272,9 +272,9 @@ describe("buildSystemDiagramPromptInput", () => {
 });
 
 describe("shared peripheral classification", () => {
-  it("treats playground and locale paths as support material in both views", () => {
+  it("treats playground paths as support material but keeps locales in-library", () => {
     expect(isToolingPath("vite-playground")).toBe(true);
-    expect(isToolingPath("packages/zod/src/v4/locales")).toBe(true);
+    expect(isToolingPath("packages/zod/src/v4/locales")).toBe(false);
     expect(isToolingPath("packages/zod/src/v4/core")).toBe(false);
   });
 });

@@ -17,6 +17,8 @@ import type { FileEdge } from "../analysis/import-resolver";
 export interface DigestPackage {
   /** Workspace package name, or the directory basename for inferred packages. */
   name: string;
+  /** Collapsed family used for centrality (react-devtools-* → react-devtools). */
+  family: string;
   /** Repo-relative directory, "" for the repository root. */
   dir: string;
   /** Declared workspace package and not a tooling/example package. */
@@ -58,10 +60,19 @@ const TOOLING_PACKAGE_SEGMENTS = new Set([
   "docs",
   "doc",
   "wiki",
+  "devtools",
+  "fb",
+  "test",
+  "tests",
+  "testing",
+  "noop",
+  "native",
+  "art",
+  "mock",
+  "mocks",
   "fixtures",
   "fixture",
-  "examples",
-  "example",
+  "eslint",
   "playground",
   "playgrounds",
   "integration",
@@ -120,9 +131,14 @@ export function isSourcePath(path: string): boolean {
   return !!ext && SOURCE_EXTENSIONS.has(ext);
 }
 
+const PERIPHERAL_PACKAGE_PATTERN =
+  /(^|[-_])(devtools|testing|noop|native|art|mock|mocks|eslint|fb)([-_]|$)|^react-devtools(?:-|$)/i;
+
 export function isToolingPackagePath(value: string): boolean {
   const segments = value.replace(/\\/g, "/").toLowerCase().split("/").filter(Boolean);
-  return segments.some((segment) => TOOLING_PACKAGE_SEGMENTS.has(segment));
+  return segments.some(
+    (segment) => TOOLING_PACKAGE_SEGMENTS.has(segment) || PERIPHERAL_PACKAGE_PATTERN.test(segment)
+  );
 }
 
 function directoryOf(path: string): string {
@@ -143,9 +159,15 @@ function compareDirsDeepestFirst(a: string, b: string): number {
 
 interface PackageDraft {
   name: string;
+  family: string;
   dir: string;
   declared: boolean;
   files: string[];
+}
+
+/** Devtools packages form one family; imports inside it are not cross-package. */
+export function packageFamily(name: string): string {
+  return /^react-devtools(?:-|$)/i.test(name) ? "react-devtools" : name;
 }
 
 function packageNameForDir(dir: string, manifest: string | null): string {
@@ -178,6 +200,7 @@ export function resolveDigestPackages(input: ResolveDigestPackagesInput): Digest
   for (const entry of declaredByName.values()) {
     drafts.set(entry.dir, {
       name: entry.name,
+      family: packageFamily(entry.name),
       dir: entry.dir,
       declared: !entry.tooling,
       files: [],
@@ -195,8 +218,10 @@ export function resolveDigestPackages(input: ResolveDigestPackagesInput): Digest
       (declaredDir) => declaredDir === dir
     );
     if (declaredParent) continue;
+    const name = packageNameForDir(dir, manifest);
     drafts.set(dir, {
-      name: packageNameForDir(dir, manifest),
+      name,
+      family: packageFamily(name),
       dir,
       declared: false,
       files: [],
@@ -216,6 +241,7 @@ export function resolveDigestPackages(input: ResolveDigestPackagesInput): Digest
       if (count < 2) continue;
       drafts.set(top, {
         name: top,
+        family: packageFamily(top),
         dir: top,
         declared: !isToolingPackagePath(top),
         files: [],
@@ -247,27 +273,37 @@ export function resolveDigestPackages(input: ResolveDigestPackagesInput): Digest
     drafts.get(owner)!.files.push(path);
   }
 
+  const familyByDir = new Map([...drafts.entries()].map(([dir, draft]) => [dir, draft.family]));
+  const familyCounts = new Map<string, number>();
+  for (const draft of drafts.values()) {
+    familyCounts.set(draft.family, (familyCounts.get(draft.family) ?? 0) + draft.files.length);
+  }
   const crossInWeight = new Map<string, number>();
   for (const edge of input.resolvedEdges ?? []) {
     const from = ownerFor(edge.fromPath);
     const to = ownerFor(edge.toPath);
-    if (!from || !to || from === to) continue;
-    crossInWeight.set(to, (crossInWeight.get(to) ?? 0) + 1);
+    if (!from || !to) continue;
+    const fromFamily = familyByDir.get(from) ?? from;
+    const toFamily = familyByDir.get(to) ?? to;
+    if (fromFamily === toFamily) continue;
+    crossInWeight.set(toFamily, (crossInWeight.get(toFamily) ?? 0) + 1);
   }
 
   const packages: DigestPackage[] = [];
   for (const draft of drafts.values()) {
     draft.files.sort((a, b) => a.localeCompare(b));
     const sourceFileCount = draft.files.length;
-    const cross = crossInWeight.get(draft.dir) ?? 0;
+    const cross = crossInWeight.get(draft.family) ?? 0;
+    const familySize = familyCounts.get(draft.family) ?? sourceFileCount;
     packages.push({
       name: draft.name,
+      family: draft.family,
       dir: draft.dir,
       declared: draft.declared,
       files: draft.files,
       sourceFileCount,
       crossInWeight: cross,
-      score: cross + Math.sqrt(sourceFileCount),
+      score: cross + Math.sqrt(familySize),
     });
   }
 

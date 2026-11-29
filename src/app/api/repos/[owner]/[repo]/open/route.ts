@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getRepo, resolveCommitSha, type RepoMetadata } from "@/core/github/repo";
+import { getRepo, resolveCanonicalRepo, resolveCommitSha, type RepoMetadata } from "@/core/github/repo";
 import { getOrBuildRepoIndex, getReadyIndexVersion } from "@/core/indexer/index-repo";
 import { INDEX_VERSION } from "@/core/indexer/version";
 import { isCuratedRepo } from "@/core/config/curated";
@@ -33,9 +33,16 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
-  const { owner, repo } = await params;
+  let { owner, repo } = await params;
   const actor = await resolveActor(req.cookies, req.headers);
   const token = getGitHubByokToken(req.headers);
+  try {
+    const canonical = await resolveCanonicalRepo(owner, repo, token ?? undefined);
+    owner = canonical.owner;
+    repo = canonical.repo;
+  } catch {
+    // Keep the requested slug when GitHub cannot be reached.
+  }
   const repoSlug = `${owner}/${repo}`.toLowerCase();
 
   // Curated repositories resolve their head commit first so a ready index can

@@ -39,6 +39,7 @@ import {
   buildLayeredSvg,
   wrapRoleLines,
   SYSTEM_MIN_SCALE,
+  SYSTEM_NODE_WIDTH,
   KIND_FILL,
 } from "@/core/analysis/layered-layout";
 import { repoPath } from "@/lib/repo-params";
@@ -113,6 +114,7 @@ interface SystemComponent {
   role: string;
   kind: SystemComponentKind;
   paths: string[];
+  members?: string[];
   tech?: string[];
   fileCount?: number;
 }
@@ -1528,8 +1530,16 @@ function SystemDesignPanel({
     };
   }, [diagram, showTooling, showIsolated]);
   const layout = useMemo(
-    () => (visibleDiagram ? computeLayeredLayout(visibleDiagram) : null),
-    [visibleDiagram]
+    () =>
+      visibleDiagram
+        ? computeLayeredLayout(visibleDiagram, {
+            maxColumns: Math.max(
+              1,
+              Math.floor((containerWidth - 24) / SYSTEM_MIN_SCALE / (SYSTEM_NODE_WIDTH + 96))
+            ),
+          })
+        : null,
+    [visibleDiagram, containerWidth]
   );
 
   useEffect(() => {
@@ -2107,6 +2117,21 @@ function ComponentPanel({
                 {tech}
               </span>
             ))}
+          </div>
+        )}
+
+        {component.members && component.members.length > 0 && (
+          <div>
+            <h3 className="mb-1.5 font-mono text-[9px] uppercase tracking-wider text-[var(--text-subtle)]">
+              Members ({component.members.length})
+            </h3>
+            <ul className="space-y-1">
+              {component.members.map((member) => (
+                <li key={member} className="font-mono text-[10px] text-[var(--text-muted)]">
+                  {member}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

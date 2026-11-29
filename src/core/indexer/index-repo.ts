@@ -13,6 +13,7 @@
  */
 
 import { getRepoTree, TreeFileEntry } from "../github/tree";
+import { resolveCanonicalRepo } from "../github/repo";
 import { resolveReadmeSymlinks } from "./readme-symlinks";
 import { decideTreeMode } from "./tree-mode";
 import { streamRepoTarball } from "../github/archive";
@@ -243,6 +244,13 @@ export async function getOrBuildRepoIndex(
 ): Promise<RepoIndex> {
   if (!SHA_PATTERN.test(commitSha)) {
     throw new Error(`A resolved commit SHA is required, got ${JSON.stringify(commitSha)}`);
+  }
+  try {
+    const canonical = await resolveCanonicalRepo(owner, repo, token);
+    owner = canonical.owner;
+    repo = canonical.repo;
+  } catch {
+    // Keep the supplied slug if GitHub is unavailable; the SHA still keys the index.
   }
   const cacheKey = `${owner}/${repo}@${commitSha}`;
   if (indexCache.has(cacheKey)) return indexCache.get(cacheKey)!;

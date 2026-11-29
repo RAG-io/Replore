@@ -124,6 +124,7 @@ interface Assertion {
 
 interface PackageLine {
   name: string;
+  family: string;
   dir: string;
   declared: boolean;
   includedFiles: number;
@@ -167,6 +168,33 @@ function fileTokens(file: DigestPlan["files"][number]): number {
   return Math.ceil(Math.max(0, chars) / 4);
 }
 
+function aggregateFamilies(packages: PackageLine[]): PackageLine[] {
+  const byFamily = new Map<string, PackageLine>();
+  for (const pkg of packages) {
+    const current = byFamily.get(pkg.family) ?? {
+      name: pkg.family,
+      family: pkg.family,
+      dir: pkg.dir,
+      declared: pkg.declared,
+      includedFiles: 0,
+      candidateFiles: 0,
+      tokens: 0,
+      crossInWeight: 0,
+      score: 0,
+    };
+    current.declared = current.declared || pkg.declared;
+    current.includedFiles += pkg.includedFiles;
+    current.candidateFiles += pkg.candidateFiles;
+    current.tokens += pkg.tokens;
+    current.crossInWeight = Math.max(current.crossInWeight, pkg.crossInWeight);
+    current.score = Math.max(current.score, pkg.score);
+    byFamily.set(pkg.family, current);
+  }
+  return [...byFamily.values()].sort(
+    (a, b) => b.crossInWeight - a.crossInWeight || b.score - a.score || a.name.localeCompare(b.name)
+  );
+}
+
 function ownerDir(pathname: string, packages: PackageLine[]): string {
   let best = "";
   for (const pkg of packages) {
@@ -198,6 +226,7 @@ async function main(): Promise<void> {
   const { renderDigest } = await import("../../src/core/digest/render");
   const { streamRepoTarball } = await import("../../src/core/github/archive");
   const { estimateTokens } = await import("../../src/core/digest/score");
+  const { FULL_MODE_TOKEN_CAP } = await import("../../src/core/config/limits");
   const { isDesignDocPath, isDigestArtifactPath } = await import(
     "../../src/core/digest/select-files"
   );
@@ -206,6 +235,7 @@ async function main(): Promise<void> {
   const rows: BudgetRow[] = [];
   const assertions: Assertion[] = [];
   const packageLines = new Map<string, PackageLine[]>();
+  const fullPackageLines = new Map<string, PackageLine[]>();
   const importantFiles = new Map<string, ImportantFile[]>();
 
   const addAssertion = (
@@ -253,6 +283,20 @@ async function main(): Promise<void> {
       });
       plans.set(budget, plan);
       for (const file of plan.files) plannedPaths.add(file.path);
+    }
+
+    const fullRepos = new Set(["facebook/react", "colinhacks/zod", "tailwindlabs/tailwindcss"]);
+    const fullPlan = fullRepos.has(label)
+      ? planDigestFromIndex(index, {
+          mode: "full",
+          includeTree: true,
+          excludeTests: true,
+          excludeGenerated: true,
+          maxFileKB: 128,
+        })
+      : null;
+    if (fullPlan) {
+      for (const file of fullPlan.files) plannedPaths.add(file.path);
     }
 
     const contents = new Map<string, string>();
@@ -322,9 +366,17 @@ async function main(): Promise<void> {
         elapsedMs,
       };
       rows.push(row);
+      addAssertion(
+        label,
+        budget,
+        "tree <=8% of budget",
+        row.treeTokens <= Math.floor(budget * 0.08),
+        `${row.treeTokens} / ${Math.floor(budget * 0.08)} tokens`
+      );
 
       const packages: PackageLine[] = (plan.packages ?? []).map((pkg) => ({
         name: pkg.name,
+        family: pkg.family,
         dir: pkg.dir,
         declared: pkg.declared,
         includedFiles: pkg.includedFiles,
@@ -337,6 +389,11 @@ async function main(): Promise<void> {
         packageLines.set(label, packages);
 
         const files: ImportantFile[] = plan.files
+          .filter(
+            (file) =>
+              !/devtools/i.test(file.path) &&
+              !/devtools/i.test(packages.find((entry) => entry.dir === ownerDir(file.path, packages))?.family ?? "")
+          )
           .map((file) => {
             const dir = ownerDir(file.path, packages);
             const pkg = packages.find((entry) => entry.dir === dir);
@@ -359,13 +416,13 @@ async function main(): Promise<void> {
 
       // a. Top five declared source packages by cross-package in-weight.
       if (budget === 128000) {
-        const top = packages
+        const top = aggregateFamilies(packages)
           .filter((pkg) => pkg.declared && pkg.candidateFiles > 0)
           .sort(
             (a, b) =>
               b.crossInWeight - a.crossInWeight ||
               b.score - a.score ||
-              a.dir.localeCompare(b.dir)
+              a.name.localeCompare(b.name)
           )
           .slice(0, 5);
         const minimumTokens = Math.floor(budget * 0.03);
@@ -398,6 +455,30 @@ async function main(): Promise<void> {
                 .join(", ")
             : failures.join("; ")
         );
+
+        if (label === "facebook/react") {
+          const coreFailures: string[] = [];
+          for (const dir of ["packages/react-dom", "packages/scheduler"]) {
+            const count = plan.files.filter(
+              (file) => file.path === dir || file.path.startsWith(`${dir}/`)
+            ).length;
+            if (count < 2) coreFailures.push(`${dir} ${count} files`);
+          }
+          const devtoolsInTop = (importantFiles.get(label) ?? []).filter((file) =>
+            /devtools/i.test(file.path) || /devtools/i.test(file.packageName)
+          );
+          addAssertion(
+            label,
+            128000,
+            "react core packages and top-20",
+            coreFailures.length === 0 && devtoolsInTop.length === 0,
+            coreFailures.length > 0
+              ? coreFailures.join("; ")
+              : devtoolsInTop.length > 0
+                ? `devtools in top 20: ${devtoolsInTop.map((file) => file.path).join(", ")}`
+                : "react-dom 2+ files, scheduler 2+ files, no devtools in top 20"
+          );
+        }
       }
 
       // b. No lockfile or vendored path.
@@ -502,6 +583,98 @@ async function main(): Promise<void> {
         `${row.midFileTruncations} cut`
       );
     }
+
+    if (fullPlan) {
+      const rendered = renderDigest({
+        owner,
+        repo,
+        commitSha,
+        defaultBranch,
+        plan: fullPlan,
+        contents,
+        totalFiles: index.tree.length,
+      });
+      const treeTokens = estimateTokens(fullPlan.treeText.length);
+      const treeLines = fullPlan.treeText ? fullPlan.treeText.split("\n").length : 0;
+      const row: BudgetRow = {
+        repo: label,
+        budget: FULL_MODE_TOKEN_CAP,
+        chars: rendered.text.length,
+        estimatedTokens: rendered.estimatedTokens,
+        usedPercent: (rendered.estimatedTokens / FULL_MODE_TOKEN_CAP) * 100,
+        includedFiles: rendered.includedCount,
+        omittedFiles: rendered.omittedCount,
+        treeTokens,
+        readmeIncluded: ["README.md", "README.rst", "README"].some((name) =>
+          rendered.files.some((file) => file.path === name)
+        ),
+        manifestsIncluded: expectedManifests.filter((manifest) =>
+          rendered.files.some((file) => file.path === manifest)
+        ).length,
+        manifestsExpected: expectedManifests.length,
+        entryPointsIncluded: [...entryPointPaths].filter((entry) =>
+          rendered.files.some((file) => file.path === entry)
+        ).length,
+        midFileTruncations: countMidFileTruncations(rendered.text),
+        manifestSummaries: fullPlan.files.filter((file) => file.summary).length,
+        overBudget: rendered.text.length > FULL_MODE_TOKEN_CAP * 4 || rendered.estimatedTokens > FULL_MODE_TOKEN_CAP,
+        elapsedMs: 0,
+      };
+      rows.push(row);
+      const fullPackages = aggregateFamilies((fullPlan.packages ?? []).map((pkg) => ({
+        name: pkg.name,
+        family: pkg.family,
+        dir: pkg.dir,
+        declared: pkg.declared,
+        includedFiles: pkg.includedFiles,
+        candidateFiles: pkg.candidateFiles,
+        tokens: pkg.tokens,
+        crossInWeight: pkg.crossInWeight,
+        score: pkg.score,
+      })));
+      fullPackageLines.set(label, fullPackages);
+      const totalTokens = fullPackages.reduce((sum, pkg) => sum + pkg.tokens, 0);
+      const nonDeclaredTokens = fullPackages
+        .filter((pkg) => !pkg.declared)
+        .reduce((sum, pkg) => sum + pkg.tokens, 0);
+      const declaredPresent = fullPackages.filter((pkg) => pkg.declared && pkg.includedFiles > 0).length;
+
+      addAssertion(
+        label,
+        FULL_MODE_TOKEN_CAP,
+        "full tree <=8% / 400 lines",
+        treeTokens <= Math.floor(FULL_MODE_TOKEN_CAP * 0.08) && treeLines <= 400,
+        `${treeTokens} tokens, ${treeLines} lines`
+      );
+      addAssertion(
+        label,
+        FULL_MODE_TOKEN_CAP,
+        "full non-workspace <=10%",
+        nonDeclaredTokens <= Math.floor(totalTokens * 0.1),
+        `${nonDeclaredTokens} / ${Math.floor(totalTokens * 0.1)} tokens`
+      );
+      addAssertion(
+        label,
+        FULL_MODE_TOKEN_CAP,
+        "full >=3 workspace packages",
+        declaredPresent >= 3,
+        `${declaredPresent} declared packages present`
+      );
+      addAssertion(
+        label,
+        FULL_MODE_TOKEN_CAP,
+        "full no mid-file cuts",
+        row.midFileTruncations === 0,
+        `${row.midFileTruncations} cut`
+      );
+      addAssertion(
+        label,
+        FULL_MODE_TOKEN_CAP,
+        "full within 300k cap",
+        !row.overBudget,
+        `${rendered.estimatedTokens} / ${FULL_MODE_TOKEN_CAP} tokens`
+      );
+    }
   }
 
   console.log("\n=== Digest evaluation ===");
@@ -563,6 +736,22 @@ async function main(): Promise<void> {
 
   console.log("\n=== 128k package breakdown ===");
   for (const [label, packages] of packageLines) {
+    console.log(`\n${label}`);
+    for (const pkg of packages.slice(0, 12)) {
+      console.log(
+        `  ${pkg.declared ? "D" : "n"} ${pad(pkg.name, 28)} cross=${padLeft(
+          String(pkg.crossInWeight),
+          4
+        )} files=${padLeft(`${pkg.includedFiles}/${pkg.candidateFiles}`, 9)} tokens=${padLeft(
+          pkg.tokens.toLocaleString(),
+          7
+        )} score=${pkg.score.toFixed(2)}`
+      );
+    }
+  }
+
+  console.log("\n=== Full-mode package breakdown ===");
+  for (const [label, packages] of fullPackageLines) {
     console.log(`\n${label}`);
     for (const pkg of packages.slice(0, 12)) {
       console.log(

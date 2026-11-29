@@ -316,6 +316,8 @@ export interface EnrichedSystemEdge extends SystemEdge {
 export interface EnrichedSystemComponent extends SystemComponent {
   paths: string[];
   group?: string;
+  /** Member ids when sibling variants were merged into one component. */
+  members?: string[];
   /** Number of source files behind this component, when known. */
   fileCount?: number;
 }
@@ -682,6 +684,9 @@ export interface SystemDiagramSkeletonComponent {
   topFiles: string[];
   topSymbols: string[];
   fileCount: number;
+  /** Display name for a merged family of sibling variants. */
+  name?: string;
+  members?: string[];
 }
 
 export interface SystemDiagramSkeletonEdge {
@@ -771,7 +776,8 @@ const KIND_HINT_RULES: KindHintRule[] = [
     tokens: [
       "lib", "libs", "library", "libraries", "util", "utils", "utility",
       "utilities", "shared", "common", "helper", "helpers", "sdk", "package",
-      "packages", "module", "modules", "core",
+      "packages", "module", "modules", "core", "locales", "locale", "i18n",
+      "l10n", "lang", "translations",
     ],
   },
 ];
@@ -818,7 +824,7 @@ export function inferKindHint(id: string, paths: string[]): string {
 
 const VARIANT_SEGMENT = /^(?:v|version[-_]?)\d+(?:[._-].*)?$/i;
 const VARIANT_LEAF_SUFFIX =
-  /(?:[-_.](?:v|version[-_]?)?\d+(?:[._-].*)?|[-_.](?:classic|mini|next|canary|legacy|compat|modern|esm|cjs|umd|beta|alpha|rc))$/i;
+  /(?:[-_.](?:v|version[-_]?)?\d+(?:[._-].*)?|[-_.](?:classic|mini|next|canary|legacy|compat|modern|esm|cjs|umd|beta|alpha|rc|webpack|turbopack|parcel))$/i;
 
 /** Collapses version and edition path segments to a stable sibling key. */
 function variantKey(id: string): string {
@@ -860,6 +866,10 @@ function mergeVariantSiblings(
     }
     merged.push({
       id: key,
+      name: key.startsWith("react-server-dom")
+        ? `Server DOM bundlers (x${group.length})`
+        : `${humanizeComponentName(key)} (x${group.length})`,
+      members: group.map((component) => component.id),
       paths: [...new Set(group.flatMap((component) => component.paths))].slice(0, 20),
       topFiles: [...new Set(group.flatMap((component) => component.topFiles))].slice(0, 3),
       topSymbols: [...new Set(group.flatMap((component) => component.topSymbols))].slice(0, 6),
@@ -1295,15 +1305,16 @@ export function buildHybridSystemDiagram(
       const paths = component.paths.filter((path) => pathExistsInTree(path, treePaths));
       return {
         id: component.id,
-        name: enriched?.name?.slice(0, 80) || humanizeComponentName(component.id),
+        name: component.name || enriched?.name?.slice(0, 80) || humanizeComponentName(component.id),
         role: enriched?.role?.slice(0, 120) ?? "",
-        kind: isIntegrationLibraryName(component.id, enriched?.name)
+        kind: isIntegrationLibraryName(component.id, component.name || enriched?.name)
           ? "library"
           : isToolingNode(component.id, component.paths)
             ? "tooling"
             : enriched?.kind ?? "library",
         group: enriched?.group?.slice(0, 60) || undefined,
         paths,
+        members: component.members,
         tech: enriched?.tech?.slice(0, 8),
         fileCount: component.fileCount,
       };

@@ -1,0 +1,280 @@
+{
+  "title": "System architecture",
+  "summary": "Component graph with import-backed connections.",
+  "components": [
+    {
+      "id": "packages/zod/src/v4/core",
+      "name": "Core",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/zod/src/v4/core/util.ts",
+        "packages/zod/src/v4/core/errors.ts",
+        "packages/zod/src/v4/core/checks.ts"
+      ],
+      "fileCount": 20
+    },
+    {
+      "id": "packages/zod/src/v4/locales",
+      "name": "Locales",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/zod/src/v4/locales/index.ts",
+        "packages/zod/src/v4/locales/fr.ts",
+        "packages/zod/src/v4/locales/en.ts"
+      ],
+      "fileCount": 64
+    },
+    {
+      "id": "packages/zod/src/v4/classic",
+      "name": "Classic",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/zod/src/v4/classic/schemas.ts",
+        "packages/zod/src/v4/classic/checks.ts",
+        "packages/zod/src/v4/classic/external.ts"
+      ],
+      "fileCount": 12
+    },
+    {
+      "id": "packages/zod/src/v4/mini",
+      "name": "Mini",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/zod/src/v4/mini/schemas.ts",
+        "packages/zod/src/v4/mini/external.ts",
+        "packages/zod/src/v4/mini/index.ts"
+      ],
+      "fileCount": 9
+    },
+    {
+      "id": "@zod/mini",
+      "name": "Mini",
+      "role": "",
+      "kind": "library",
+      "paths": [
+        "packages/mini/src/index.ts",
+        "packages/mini/vitest.config.ts"
+      ],
+      "fileCount": 2
+    },
+    {
+      "id": "tooling",
+      "name": "Tooling",
+      "role": "",
+      "kind": "tooling",
+      "paths": [
+        "packages/bench/metabench.ts",
+        "packages/bench/benchUtil.ts",
+        "packages/bench/memory/harness.ts",
+        "packages/resolution/src/index.cts",
+        "packages/resolution/src/index.mts",
+        "packages/resolution/src/index.ts",
+        "packages/treeshake/example-mini.ts",
+        "packages/treeshake/example.ts",
+        "packages/treeshake/rollup.config.js",
+        "packages/tsc/generate.ts",
+        "packages/tsc/bench/index.ts",
+        "packages/tsc/bench/lots-of-objects.ts",
+        "packages/zod/src/v3/index.ts",
+        "packages/zod/src/v3/ZodError.ts",
+        "packages/zod/src/v3/errors.ts",
+        "packages/zod/src/v3/benchmarks/datetime.ts",
+        "packages/zod/src/v3/benchmarks/discriminatedUnion.ts",
+        "packages/zod/src/v3/benchmarks/ipv4.ts",
+        "packages/zod/src/v3/helpers/util.ts",
+        "packages/zod/src/v3/helpers/typeAliases.ts"
+      ],
+      "fileCount": 133
+    }
+  ],
+  "edges": [
+    {
+      "from": "packages/zod/src/v4/locales",
+      "to": "packages/zod/src/v4/core",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/checks.ts",
+          "from": "packages/zod/src/v4/locales/ar.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/errors.ts",
+          "from": "packages/zod/src/v4/locales/ar.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/util.ts",
+          "from": "packages/zod/src/v4/locales/ar.ts"
+        }
+      ]
+    },
+    {
+      "from": "packages/zod/src/v4/classic",
+      "to": "packages/zod/src/v4/core",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/classic/checks.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/classic/coerce.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/classic/compat.ts"
+        }
+      ]
+    },
+    {
+      "from": "packages/zod/src/v4/mini",
+      "to": "packages/zod/src/v4/core",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/mini/checks.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/mini/coerce.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/mini/deep-partial.ts"
+        }
+      ]
+    },
+    {
+      "from": "tooling",
+      "to": "packages/zod/src/v4/core",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/bench/compile-base64-inline-vs-hoist.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/bench/compile-codec-direction.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/bench/compile-helper-scope.ts"
+        }
+      ]
+    },
+    {
+      "from": "tooling",
+      "to": "@zod/mini",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/mini/src/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        },
+        {
+          "to": "packages/mini/src/index.ts",
+          "from": "packages/resolution/src/index.mts"
+        },
+        {
+          "to": "packages/mini/src/index.ts",
+          "from": "packages/resolution/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "tooling",
+      "to": "packages/zod/src/v4/mini",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/mini/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        },
+        {
+          "to": "packages/zod/src/v4/mini/index.ts",
+          "from": "packages/resolution/src/index.mts"
+        },
+        {
+          "to": "packages/zod/src/v4/mini/index.ts",
+          "from": "packages/resolution/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "packages/zod/src/v4/classic",
+      "to": "packages/zod/src/v4/locales",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/index.ts",
+          "from": "packages/zod/src/v4/classic/external.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/locales/en.ts",
+          "from": "packages/zod/src/v4/classic/schemas.ts"
+        }
+      ]
+    },
+    {
+      "from": "tooling",
+      "to": "packages/zod/src/v4/locales",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/fr.ts",
+          "from": "packages/resolution/src/index.mts"
+        },
+        {
+          "to": "packages/zod/src/v4/locales/fr.ts",
+          "from": "packages/resolution/src/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "packages/zod/src/v4/core",
+      "to": "packages/zod/src/v4/locales",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/index.ts",
+          "from": "packages/zod/src/v4/core/index.ts"
+        }
+      ]
+    },
+    {
+      "from": "packages/zod/src/v4/mini",
+      "to": "packages/zod/src/v4/locales",
+      "kind": "imports",
+      "support": "verified",
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/index.ts",
+          "from": "packages/zod/src/v4/mini/external.ts"
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "lightMode": false,
+    "verifiedEdges": 10,
+    "inferredEdges": 0,
+    "droppedPaths": 0,
+    "droppedComponents": 0,
+    "droppedEdges": 0
+  }
+}

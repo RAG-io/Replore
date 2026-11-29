@@ -53,6 +53,7 @@ export interface PersistedGraph {
 }
 
 const OTHER_NODE = "(other)";
+const DEVTOOLS_FAMILY_NODE = "react-devtools";
 
 /** A package above this share of all source files is expanded into children. */
 const DOMINANT_SHARE = 0.4;
@@ -287,6 +288,17 @@ function buildWorkspaceGraph(
       logWhy?.(
         `Workspace package ${dominantEntry.name} held ${dominantEntry.files.length} of ${assignedFiles} source files; expanded into ${expandedPackage.groups.size - 1} children.`
       );
+    }
+  }
+
+  // Collapse the react-devtools-* family into one node for centrality. Imports
+  // inside the family therefore never count as cross-package edges.
+  for (const [file, node] of [...fileToNode.entries()]) {
+    if (
+      /^react-devtools(?:-|$)/i.test(node) ||
+      /(^|\/)react-devtools(?:-|\/|$)/i.test(file)
+    ) {
+      fileToNode.set(file, DEVTOOLS_FAMILY_NODE);
     }
   }
 

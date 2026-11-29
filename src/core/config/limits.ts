@@ -91,6 +91,8 @@ export const INDEXING_LIMITS = {
   normalModeFileLimit: 25,
 } as const;
 
+export const FULL_MODE_TOKEN_CAP = 300_000;
+
 export const DIGEST_LIMITS = {
   get maxDigestBytes() {
     return env.DIGEST_MAX_MB * 1024 * 1024;

@@ -10,8 +10,11 @@ import tailwindGraph from "./fixtures/graph-tailwindcss.json";
 import reactGraph from "./fixtures/graph-react.json";
 import zodGraph from "./fixtures/graph-zod.json";
 import { isToolingPath } from "../src/core/analysis/tooling-paths";
-import { wrapRoleLines } from "../src/core/analysis/layered-layout";
+import { wrapRoleLines, computeLayeredLayout, SYSTEM_MIN_SCALE } from "../src/core/analysis/layered-layout";
 import { inferKindHint } from "../src/core/analysis/system-diagram";
+import systemReact from "./fixtures/system-react.json";
+import systemZod from "./fixtures/system-zod.json";
+import systemTailwind from "./fixtures/system-tailwindcss.json";
 
 const nodes = [
   { id: "src/a.ts", fileCount: 10 },
@@ -332,6 +335,17 @@ describe("system role wrapping and integration kinds", () => {
   it("classifies integration adapters as libraries", () => {
     for (const id of ["vite", "webpack", "turbopack", "browser", "@tailwindcss/postcss"]) {
       expect(inferKindHint(id, [`packages/${id}/src/index.ts`])).toBe("library");
+    }
+  });
+
+  it("keeps every system card inside the 1440px canvas for react, zod and tailwindcss", () => {
+    const maxColumns = Math.max(1, Math.floor(1440 / SYSTEM_MIN_SCALE / 316));
+    for (const diagram of [systemReact, systemZod, systemTailwind]) {
+      const layout = computeLayeredLayout(diagram as never, { maxColumns });
+      for (const node of layout.nodes) {
+        expect(node.x).toBeGreaterThanOrEqual(0);
+        expect(node.x + node.width).toBeLessThanOrEqual(layout.width);
+      }
     }
   });
 });
