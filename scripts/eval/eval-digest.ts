@@ -1,16 +1,28 @@
 #!/usr/bin/env tsx
 /**
- * Digest evaluation across three repositories and three token budgets.
+ * Digest evaluation across four repositories and two token budgets.
  *
  * Usage:
  *   pnpm tsx scripts/eval/eval-digest.ts
- *   pnpm tsx scripts/eval/eval-digest.ts --repos=facebook/react,colinhacks/zod,psf/requests
- *   pnpm tsx scripts/eval/eval-digest.ts --budgets=8000,32000,128000
+ *   pnpm tsx scripts/eval/eval-digest.ts --repos=facebook/react,colinhacks/zod
+ *   pnpm tsx scripts/eval/eval-digest.ts --budgets=32000,128000
  *
  * For every (repository, budget) pair this records the rendered size, the
  * estimated token count, how much of the budget was used, whether required
- * files survived, and how many files were omitted. Any budget overrun makes
- * the run exit non-zero. Archives are downloaded once per repository.
+ * files survived, and how many files were omitted. Any budget overrun,
+ * mid-file cut, lockfile, non-declared package overrun, missing high-score
+ * file, or missing manifest summary makes the run exit non-zero.
+ *
+ * Assertions checked at 128k:
+ *   a. The top five declared source packages by cross-package in-weight each
+ *      include at least two files and at least 3% of the budget in tokens, or
+ *      every source file in the package when the package is smaller than 3%.
+ *   b. No lockfile, flow-typed, typings, or vendored path is included.
+ *   c. Non-declared packages (nested workspaces, examples, Rust crates) use at
+ *      most 10% of the file budget, excluding design documents.
+ *   d. The three highest-scoring declared files are present as full text or an
+ *      outline.
+ *   e. The root manifest summary is at least 50 tokens when scripts exist.
  */
 
 import fs from "node:fs";
@@ -33,8 +45,13 @@ function loadLocalEnv(): void {
   }
 }
 
-const DEFAULT_REPOS = ["facebook/react", "colinhacks/zod", "psf/requests"];
-const DEFAULT_BUDGETS = [8000, 32000, 128000];
+const DEFAULT_REPOS = [
+  "facebook/react",
+  "colinhacks/zod",
+  "tailwindlabs/tailwindcss",
+  "psf/requests",
+];
+const DEFAULT_BUDGETS = [32000, 128000];
 
 interface EvalOptions {
   repos: string[];
@@ -97,6 +114,33 @@ interface BudgetRow {
   elapsedMs: number;
 }
 
+interface Assertion {
+  repo: string;
+  budget: number;
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+interface PackageLine {
+  name: string;
+  dir: string;
+  declared: boolean;
+  includedFiles: number;
+  candidateFiles: number;
+  tokens: number;
+  crossInWeight: number;
+  score: number;
+}
+
+interface ImportantFile {
+  path: string;
+  packageName: string;
+  tokens: number;
+  inDegree: number;
+  outline: boolean;
+}
+
 /** Counts non-README sections whose body was cut with a truncation marker. */
 function countMidFileTruncations(text: string): number {
   const chunks = text.split("=".repeat(48));
@@ -118,6 +162,25 @@ function padLeft(value: string, width: number): string {
   return value.length >= width ? value : " ".repeat(width - value.length) + value;
 }
 
+function fileTokens(file: DigestPlan["files"][number]): number {
+  const chars = file.outlineText?.length ?? file.maxChars ?? file.size;
+  return Math.ceil(Math.max(0, chars) / 4);
+}
+
+function ownerDir(pathname: string, packages: PackageLine[]): string {
+  let best = "";
+  for (const pkg of packages) {
+    if (!pkg.dir) continue;
+    if (
+      (pathname === pkg.dir || pathname.startsWith(`${pkg.dir}/`)) &&
+      pkg.dir.length > best.length
+    ) {
+      best = pkg.dir;
+    }
+  }
+  return best;
+}
+
 async function main(): Promise<void> {
   loadLocalEnv();
 
@@ -131,12 +194,29 @@ async function main(): Promise<void> {
   const { parseRepoInput } = await import("../../src/core/github/validate");
   const { getDefaultBranchSha } = await import("../../src/core/github/repo");
   const { getOrBuildRepoIndex } = await import("../../src/core/indexer/index-repo");
-  const { planDigestFromIndex } = await import("../../src/core/digest/generate");
+  const { planDigestFromIndex, buildDigestContext } = await import("../../src/core/digest/generate");
   const { renderDigest } = await import("../../src/core/digest/render");
   const { streamRepoTarball } = await import("../../src/core/github/archive");
   const { estimateTokens } = await import("../../src/core/digest/score");
+  const { isDesignDocPath, isDigestArtifactPath } = await import(
+    "../../src/core/digest/select-files"
+  );
+  const { isSourcePath } = await import("../../src/core/digest/packages");
 
   const rows: BudgetRow[] = [];
+  const assertions: Assertion[] = [];
+  const packageLines = new Map<string, PackageLine[]>();
+  const importantFiles = new Map<string, ImportantFile[]>();
+
+  const addAssertion = (
+    repo: string,
+    budget: number,
+    name: string,
+    passed: boolean,
+    detail: string
+  ): void => {
+    assertions.push({ repo, budget, name, passed, detail });
+  };
 
   for (const repoInput of options.repos) {
     const { owner, repo } = parseRepoInput(repoInput);
@@ -176,9 +256,9 @@ async function main(): Promise<void> {
     }
 
     const contents = new Map<string, string>();
-    for (const path of plannedPaths) {
-      const meta = index.metaFiles?.[path];
-      if (meta !== undefined) contents.set(path, meta);
+    for (const pathname of plannedPaths) {
+      const meta = index.metaFiles?.[pathname];
+      if (meta !== undefined) contents.set(pathname, meta);
     }
     if (plannedPaths.size > 0) {
       await streamRepoTarball(
@@ -204,6 +284,9 @@ async function main(): Promise<void> {
             (item) => item.path
           )
     );
+
+    const context = buildDigestContext(index);
+    const inDegree = context.importInDegree;
 
     for (const budget of options.budgets) {
       const plan = plans.get(budget)!;
@@ -239,6 +322,185 @@ async function main(): Promise<void> {
         elapsedMs,
       };
       rows.push(row);
+
+      const packages: PackageLine[] = (plan.packages ?? []).map((pkg) => ({
+        name: pkg.name,
+        dir: pkg.dir,
+        declared: pkg.declared,
+        includedFiles: pkg.includedFiles,
+        candidateFiles: pkg.candidateFiles,
+        tokens: pkg.tokens,
+        crossInWeight: pkg.crossInWeight,
+        score: pkg.score,
+      }));
+      if (budget === 128000) {
+        packageLines.set(label, packages);
+
+        const files: ImportantFile[] = plan.files
+          .map((file) => {
+            const dir = ownerDir(file.path, packages);
+            const pkg = packages.find((entry) => entry.dir === dir);
+            return {
+              path: file.path,
+              packageName: pkg?.name ?? "(root)",
+              tokens: fileTokens(file),
+              inDegree: inDegree.get(file.path) ?? 0,
+              outline: Boolean(file.outlineOnly || file.outlineFromSource),
+            };
+          })
+          .sort(
+            (a, b) =>
+              b.inDegree - a.inDegree ||
+              b.tokens - a.tokens ||
+              a.path.localeCompare(b.path)
+          );
+        importantFiles.set(label, files.slice(0, 20));
+      }
+
+      // a. Top five declared source packages by cross-package in-weight.
+      if (budget === 128000) {
+        const top = packages
+          .filter((pkg) => pkg.declared && pkg.candidateFiles > 0)
+          .sort(
+            (a, b) =>
+              b.crossInWeight - a.crossInWeight ||
+              b.score - a.score ||
+              a.dir.localeCompare(b.dir)
+          )
+          .slice(0, 5);
+        const minimumTokens = Math.floor(budget * 0.03);
+        const failures: string[] = [];
+        for (const pkg of top) {
+          const sourceIncluded = plan.files.filter(
+            (file) =>
+              (file.path === pkg.dir || file.path.startsWith(`${pkg.dir}/`)) &&
+              isSourcePath(file.path)
+          ).length;
+          const minFiles = Math.min(2, pkg.candidateFiles);
+          const filesOk = pkg.includedFiles >= minFiles;
+          const tokensOk = pkg.tokens >= minimumTokens;
+          const allSourcesOk = sourceIncluded >= pkg.candidateFiles;
+          if (!filesOk || (!tokensOk && !allSourcesOk)) {
+            failures.push(
+              `${pkg.name}: ${pkg.includedFiles} files, ${pkg.tokens} tokens` +
+                (tokensOk ? "" : ` (needs ${minimumTokens} or all ${pkg.candidateFiles} sources)`)
+            );
+          }
+        }
+        addAssertion(
+          label,
+          128000,
+          "a. top-five package coverage",
+          failures.length === 0,
+          failures.length === 0
+            ? top
+                .map((pkg) => `${pkg.name} ${pkg.includedFiles}f/${pkg.tokens}t`)
+                .join(", ")
+            : failures.join("; ")
+        );
+      }
+
+      // b. No lockfile or vendored path.
+      const artifactPaths = [
+        ...plan.files.map((file) => file.path),
+        ...plan.treePaths,
+      ].filter((pathname) => isDigestArtifactPath(pathname));
+      addAssertion(
+        label,
+        budget,
+        "b. no lockfile/vendored files",
+        artifactPaths.length === 0,
+        artifactPaths.length === 0
+          ? "none"
+          : `${artifactPaths.length} found: ${artifactPaths.slice(0, 5).join(", ")}`
+      );
+
+      // c. Non-declared packages stay under 10% of the file budget.
+      let nonDeclaredTokens = 0;
+      const nonDeclaredPaths: string[] = [];
+      for (const file of plan.files) {
+        if (isDesignDocPath(file.path)) continue;
+        const dir = ownerDir(file.path, packages);
+        if (!dir) continue;
+        const pkg = packages.find((entry) => entry.dir === dir);
+        if (!pkg || pkg.declared) continue;
+        nonDeclaredTokens += fileTokens(file);
+        nonDeclaredPaths.push(file.path);
+      }
+      const nonDeclaredCap = Math.floor(budget * 0.1);
+      addAssertion(
+        label,
+        budget,
+        "c. non-declared packages <=10%",
+        nonDeclaredTokens <= nonDeclaredCap,
+        `${nonDeclaredTokens} / ${nonDeclaredCap} tokens${
+          nonDeclaredPaths.length > 0 ? ` (${nonDeclaredPaths.slice(0, 3).join(", ")})` : ""
+        }`
+      );
+
+      // d. Highest-scoring declared files are present.
+      const highScore = plan.highScorePaths ?? [];
+      const missingHighScore = highScore.filter(
+        (pathname) => !plan.files.some((file) => file.path === pathname)
+      );
+      addAssertion(
+        label,
+        budget,
+        "d. high-score files present",
+        missingHighScore.length === 0,
+        highScore.length === 0
+          ? "no high-score paths"
+          : missingHighScore.length === 0
+            ? highScore.join(", ")
+            : `missing ${missingHighScore.join(", ")}`
+      );
+
+      // e. Root manifest summary is at least 50 tokens when scripts exist.
+      let manifestDetail = "no root package.json";
+      let manifestPassed = true;
+      const rootManifest = index.metaFiles?.["package.json"];
+      if (rootManifest) {
+        let hasScripts = false;
+        try {
+          const parsed = JSON.parse(rootManifest) as { scripts?: Record<string, unknown> };
+          hasScripts = Object.keys(parsed.scripts ?? {}).length > 0;
+        } catch {
+          hasScripts = false;
+        }
+        if (hasScripts) {
+          const rootFile = plan.files.find((file) => file.path === "package.json");
+          const summaryTokens = rootFile?.summary ? estimateTokens(rootFile.summary.length) : 0;
+          manifestPassed = summaryTokens >= 50;
+          manifestDetail = `${summaryTokens} tokens${
+            rootFile?.summary ? "" : " (no summary)"
+          }`;
+        } else {
+          manifestDetail = "root package.json has no scripts";
+        }
+      }
+      addAssertion(
+        label,
+        budget,
+        "e. manifest summary >=50 tokens",
+        manifestPassed,
+        manifestDetail
+      );
+
+      // Existing guards: no overrun and no mid-file cuts.
+      addAssertion(
+        label,
+        budget,
+        "no budget overrun",
+        !row.overBudget,
+        `${rendered.estimatedTokens} / ${budget} tokens`
+      );
+      addAssertion(
+        label,
+        budget,
+        "no mid-file cuts",
+        row.midFileTruncations === 0,
+        `${row.midFileTruncations} cut`
+      );
     }
   }
 
@@ -286,21 +548,68 @@ async function main(): Promise<void> {
   const overBudget = rows.filter((row) => row.overBudget);
   const averageUsed =
     rows.length > 0 ? rows.reduce((sum, row) => sum + row.usedPercent, 0) / rows.length : 0;
-
   const midFileCuts = rows.filter((row) => row.midFileTruncations > 0);
+
+  console.log("\n=== Assertions ===");
+  for (const assertion of assertions) {
+    console.log(
+      `${assertion.passed ? "PASS" : "FAIL"}  ${pad(assertion.repo, 26)} ${padLeft(
+        assertion.budget.toLocaleString(),
+        8
+      )}  ${pad(assertion.name, 34)} ${assertion.detail}`
+    );
+  }
+  const failed = assertions.filter((assertion) => !assertion.passed);
+
+  console.log("\n=== 128k package breakdown ===");
+  for (const [label, packages] of packageLines) {
+    console.log(`\n${label}`);
+    for (const pkg of packages.slice(0, 12)) {
+      console.log(
+        `  ${pkg.declared ? "D" : "n"} ${pad(pkg.name, 28)} cross=${padLeft(
+          String(pkg.crossInWeight),
+          4
+        )} files=${padLeft(`${pkg.includedFiles}/${pkg.candidateFiles}`, 9)} tokens=${padLeft(
+          pkg.tokens.toLocaleString(),
+          7
+        )} score=${pkg.score.toFixed(2)}`
+      );
+    }
+  }
+
+  console.log("\n=== 20 most important included files (128k) ===");
+  for (const [label, files] of importantFiles) {
+    console.log(`\n${label}`);
+    files.forEach((file, index) => {
+      console.log(
+        `  ${padLeft(String(index + 1), 2)}. ${pad(file.path, 72)} ${padLeft(
+          String(file.inDegree),
+          4
+        )} imports  ${padLeft(file.tokens.toLocaleString(), 6)} tok  ${file.outline ? "outline" : "full"}`
+      );
+    });
+  }
+
   console.log(
     `\n${rows.length} runs · average budget use ${averageUsed.toFixed(1)}% · ${
       overBudget.length === 0 ? "no budget overruns" : `${overBudget.length} over budget`
-    } · ${midFileCuts.length === 0 ? "no mid-file cuts" : `${midFileCuts.length} with mid-file cuts`}`
+    } · ${midFileCuts.length === 0 ? "no mid-file cuts" : `${midFileCuts.length} with mid-file cuts`} · ${
+      failed.length === 0 ? "all assertions passed" : `${failed.length} assertion failures`
+    }`
   );
 
   if (options.out) {
     const outPath = path.resolve(process.cwd(), options.out);
-    fs.writeFileSync(outPath, `${JSON.stringify({ generatedAt: new Date().toISOString(), rows }, null, 2)}\n`);
+    fs.writeFileSync(
+      outPath,
+      `${JSON.stringify({ generatedAt: new Date().toISOString(), rows, assertions }, null, 2)}\n`
+    );
     console.log(`Wrote ${outPath}`);
   }
 
-  if (overBudget.length > 0 || midFileCuts.length > 0) process.exitCode = 1;
+  if (overBudget.length > 0 || midFileCuts.length > 0 || failed.length > 0) {
+    process.exitCode = 1;
+  }
 }
 
 main().catch((error: unknown) => {

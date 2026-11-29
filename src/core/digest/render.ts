@@ -94,7 +94,9 @@ function buildSourceOutline(content: string, maxChars: number): string {
     }
   }
   if (declarations.length === 0) {
-    return clipAtBoundary(content, maxChars);
+    return content.length <= maxChars
+      ? content
+      : "// outline (from source)\n// no declarations found";
   }
   const header = "// outline (from source)";
   const chosen: string[] = [header];
@@ -143,14 +145,6 @@ function clipReadmeAtBoundary(content: string, cap: number): string {
   return `${kept.replace(/\s+$/, "")}\n... truncated`;
 }
 
-function clipAtBoundary(content: string, cap: number): string {
-  if (content.length <= cap) return content;
-  const window = content.slice(0, cap);
-  const fence = window.lastIndexOf("\n```");
-  const cut = fence > cap * 0.4 ? fence + 1 : Math.max(window.lastIndexOf("\n\n"), 0);
-  return `${content.slice(0, cut)}\n... truncated`;
-}
-
 function renderReadme(content: string, cap: number): string {
   return cap >= content.length ? content : clipReadmeAtBoundary(content, cap);
 }
@@ -177,6 +171,12 @@ export function renderDigest(input: RenderDigestInput): RenderedDigest {
 
   if (plan.treeText) {
     parts.push(`\nDirectory structure:\n${plan.treeText}`);
+  }
+
+  if (plan.barrels && plan.barrels.length > 0) {
+    const shown = plan.barrels.slice(0, 60);
+    const suffix = plan.barrels.length > shown.length ? `, … ${plan.barrels.length - shown.length} more` : "";
+    parts.push(`\nre-export barrels: ${shown.join(", ")}${suffix}`);
   }
 
   let usedChars = parts.join("\n").length;

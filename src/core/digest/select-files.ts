@@ -1,6 +1,7 @@
 import picomatch from "picomatch";
 import { isTestPath, shouldIgnorePath } from "../indexer/filters";
 import { DIGEST_LIMITS } from "../config/limits";
+import type { FileEdge } from "../analysis/import-resolver";
 import {
   estimateTokens,
   scoreDensity,
@@ -8,6 +9,10 @@ import {
   type ScoreMaxima,
 } from "./score";
 import { renderAsciiTree } from "./ascii-tree";
+import {
+  isSourcePath,
+  resolveDigestPackages,
+} from "./packages";
 
 export type DigestMode = "full" | "budget";
 
@@ -62,6 +67,23 @@ export interface DigestPlan {
   treeDepth: number;
   treeNotice?: string;
   warnings: string[];
+  /** Re-export-only barrels, listed as one line instead of file blocks. */
+  barrels?: string[];
+  /** Package statistics used by the digest eval and the CLI report. */
+  packages?: DigestPackageStat[];
+  /** Highest-scoring declared-package files, used to check outline coverage. */
+  highScorePaths?: string[];
+}
+
+export interface DigestPackageStat {
+  name: string;
+  dir: string;
+  declared: boolean;
+  candidateFiles: number;
+  includedFiles: number;
+  tokens: number;
+  crossInWeight: number;
+  score: number;
 }
 
 export interface SymbolOutlineItem {
@@ -83,11 +105,38 @@ export interface BuildDigestPlanInput {
   importInDegree?: Map<string, number>;
   sourceFileCounts?: Map<string, number>;
   mainSourceRoot?: string;
+  workspacePackages?: Record<string, string>;
+  resolvedEdges?: FileEdge[];
+  /** Files that only re-export other modules; listed in one line. */
+  barrelPaths?: Set<string>;
   options: DigestOptions;
 }
 
-export const OUTLINE_MAX_TOKENS = 800;
+export const OUTLINE_MAX_TOKENS = 1200;
 
+const OUTLINE_KIND_ORDER: Record<string, number> = {
+  function: 0,
+  class: 0,
+  const: 0,
+  variable: 0,
+  let: 0,
+  var: 0,
+  enum: 0,
+  method: 0,
+  interface: 1,
+  type: 1,
+};
+
+function outlineKindRank(kind: string): number {
+  return OUTLINE_KIND_ORDER[kind.toLowerCase()] ?? 2;
+}
+
+/**
+ * Compact declaration outline. Exported functions/classes/consts come first,
+ * then exported types/interfaces, then non-exported declarations. Lines use
+ * `kind name L10-L40` so a 1,200-token outline lists many more declarations
+ * than the first 40 symbols in file order.
+ */
 export function formatSymbolOutline(
   symbols: SymbolOutlineItem[],
   maxTokens: number = OUTLINE_MAX_TOKENS
@@ -98,18 +147,25 @@ export function formatSymbolOutline(
     return `${header}\n// (no symbols parsed)`;
   }
 
+  const ordered = [...symbols].sort((a, b) => {
+    const exportRank = Number(!a.exported) - Number(!b.exported);
+    if (exportRank !== 0) return exportRank;
+    const kindRank = outlineKindRank(a.kind) - outlineKindRank(b.kind);
+    if (kindRank !== 0) return kindRank;
+    return a.startLine - b.startLine || a.name.localeCompare(b.name);
+  });
+
   const lines: string[] = [header];
   let currentChars = header.length;
 
-  for (let i = 0; i < symbols.length; i++) {
-    const sym = symbols[i]!;
-    const exp = sym.exported ? "export " : "";
-    const signature = sym.signature ? ` ${sym.signature.slice(0, 100)}` : "";
-    const line = `${exp}${sym.kind} ${sym.name} (lines ${sym.startLine}–${sym.endLine})${signature}`;
-    const remaining = symbols.length - i;
+  for (let index = 0; index < ordered.length; index++) {
+    const symbol = ordered[index]!;
+    const exported = symbol.exported ? "export " : "";
+    const line = `${exported}${symbol.kind} ${symbol.name} L${symbol.startLine}-L${symbol.endLine}`;
+    const remaining = ordered.length - index;
     const truncationLine = `// … ${remaining} more symbols`;
 
-    if (currentChars + 1 + line.length + 1 + truncationLine.length > maxChars && i > 0) {
+    if (currentChars + 1 + line.length + 1 + truncationLine.length > maxChars && index > 0) {
       lines.push(truncationLine);
       return lines.join("\n");
     }
@@ -118,13 +174,6 @@ export function formatSymbolOutline(
     currentChars += 1 + line.length;
   }
 
-  while (lines.length > 1) {
-    const last = lines[lines.length - 1] ?? "";
-    const body = last.replace(/^export /, "");
-    if (!/[=({]$/.test(body.trim())) break;
-    lines.pop();
-    if (lines.length > 1) lines.push(`// … more symbols`);
-  }
   return lines.join("\n");
 }
 
@@ -165,9 +214,11 @@ const MAX_MANIFEST_CHARS = 4000;
 const MAX_REQUIRED_MANIFESTS = 12;
 /** Files at or below this size are always included in full, never outlined. */
 const SMALL_FILE_TOKENS = 400;
-/** Per design/architecture document character cap (≈ 4,000 tokens). */
-const MAX_DESIGN_DOC_CHARS = 16_000;
-const MAX_DESIGN_DOCS = 3;
+/** Largest source file we can fetch and outline from source (256 KB). */
+const MAX_OUTLINE_SOURCE_BYTES = 256 * 1024;
+/** Per design/architecture document character cap (≈ 10,000 tokens). */
+const MAX_DESIGN_DOC_CHARS = 40_000;
+const MAX_DESIGN_DOCS = 6;
 const TREE_BUDGET_SHARE = 0.08;
 
 function normalisePrefix(prefix: string | undefined): string {
@@ -325,12 +376,17 @@ const TOOLING_SEGMENTS = new Set([
   "docs",
   "docs-v3",
   "integration",
+  "integrations",
   "test",
   "tests",
   "__tests__",
   "fixtures",
   "evals",
   "test-support",
+  "playground",
+  "playgrounds",
+  "examples",
+  "example",
 ]);
 
 function isTsconfig(path: string): boolean {
@@ -349,6 +405,87 @@ function isPackageRootManifest(path: string): boolean {
   return !isPrivateToolingManifest(path);
 }
 
+/** Commands worth surfacing when a manifest declares a script of that name. */
+const RELEVANT_SCRIPT_NAMES = [
+  "dev",
+  "start",
+  "build",
+  "test",
+  "lint",
+  "typecheck",
+  "type-check",
+  "check",
+  "format",
+];
+
+function workspaceList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+  if (value && typeof value === "object") {
+    const packages = (value as { packages?: unknown }).packages;
+    if (Array.isArray(packages)) {
+      return packages.filter((item): item is string => typeof item === "string");
+    }
+  }
+  return [];
+}
+
+function packageJsonSummary(raw: string): string {
+  const parsed = JSON.parse(raw) as {
+    name?: string;
+    version?: string;
+    description?: string;
+    private?: boolean;
+    main?: string;
+    type?: string;
+    packageManager?: string;
+    workspaces?: unknown;
+    engines?: Record<string, unknown>;
+    scripts?: Record<string, unknown>;
+    dependencies?: Record<string, unknown>;
+    devDependencies?: Record<string, unknown>;
+    peerDependencies?: Record<string, unknown>;
+  };
+
+  const bits: string[] = [];
+  if (parsed.name) bits.push(`name ${parsed.name}`);
+  if (parsed.version) bits.push(`version ${parsed.version}`);
+  if (parsed.private !== undefined) bits.push(`private ${parsed.private}`);
+  if (parsed.type) bits.push(`type ${parsed.type}`);
+  if (parsed.main) bits.push(`entry ${parsed.main}`);
+  if (parsed.description) bits.push(parsed.description);
+
+  const workspaces = workspaceList(parsed.workspaces);
+  if (workspaces.length > 0) bits.push(`workspaces ${workspaces.join(", ")}`);
+  if (parsed.packageManager) bits.push(`packageManager ${parsed.packageManager}`);
+
+  const engines = Object.entries(parsed.engines ?? {})
+    .map(([name, value]) => `${name} ${String(value)}`)
+    .sort((a, b) => a.localeCompare(b));
+  if (engines.length > 0) bits.push(`engines ${engines.join(", ")}`);
+
+  const scriptNames = Object.keys(parsed.scripts ?? {}).sort((a, b) => a.localeCompare(b));
+  if (scriptNames.length > 0) {
+    const shown = scriptNames.slice(0, 12);
+    const suffix = scriptNames.length > shown.length ? `, … ${scriptNames.length - shown.length} more` : "";
+    bits.push(`scripts ${shown.join(", ")}${suffix}`);
+  }
+
+  const commands = RELEVANT_SCRIPT_NAMES.filter((name) => scriptNames.includes(name)).slice(0, 5);
+  if (commands.length > 0) {
+    bits.push(
+      `commands ${commands.map((name) => `${name}: ${String(parsed.scripts?.[name] ?? "")}`).join(" | ")}`
+    );
+  }
+
+  bits.push(
+    `dependencies ${Object.keys(parsed.dependencies ?? {}).length}`,
+    `devDependencies ${Object.keys(parsed.devDependencies ?? {}).length}`,
+    `peerDependencies ${Object.keys(parsed.peerDependencies ?? {}).length}`
+  );
+
+  return bits.filter(Boolean).join(", ");
+}
+
 /** Manifest paths that root a workspace package, grouped by their directory. */
 function packageManifestSummaries(
   manifestPaths: string[],
@@ -362,22 +499,7 @@ function packageManifestSummaries(
     let summary = "";
     try {
       if (name === "package.json") {
-        const parsed = JSON.parse(raw) as {
-          name?: string;
-          version?: string;
-          description?: string;
-          private?: boolean;
-          main?: string;
-          exports?: unknown;
-        };
-        const bits = [
-          parsed.name ? `name ${parsed.name}` : "",
-          parsed.version ? `version ${parsed.version}` : "",
-          parsed.description ? parsed.description : "",
-          parsed.private ? "private package" : "",
-          parsed.main ? `entry ${parsed.main}` : "",
-        ].filter(Boolean);
-        summary = bits.join(", ");
+        summary = packageJsonSummary(raw);
       } else if (name === "cargo.toml") {
         const packageName = raw.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1];
         const version = raw.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
@@ -402,7 +524,7 @@ function packageManifestSummaries(
       summary = "";
     }
     if (!summary) continue;
-    summaries.set(path, truncateSummary(summary, 200));
+    summaries.set(path, truncateSummary(summary, 600));
   }
   return summaries;
 }
@@ -487,6 +609,49 @@ function isHiddenDigestDir(
   return segments.some((segment) => HIDDEN_DIGEST_DIRS.has(segment));
 }
 
+const LOCKFILE_NAMES = new Set([
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "npm-shrinkwrap.json",
+  "cargo.lock",
+  "go.sum",
+  "poetry.lock",
+  "uv.lock",
+  "pipfile.lock",
+  "gemfile.lock",
+  "composer.lock",
+]);
+
+const VENDORED_DIGEST_SEGMENTS = new Set([
+  "vendor",
+  "vendored",
+  "third_party",
+  "third-party",
+  "flow-typed",
+  "typings",
+  "node_modules",
+  "bower_components",
+  "jspm_packages",
+]);
+
+/** Lockfiles, flow/typings caches and vendored source are never digest files. */
+export function isDigestArtifactPath(path: string): boolean {
+  const normalised = path.replace(/\\/g, "/").toLowerCase();
+  const segments = normalised.split("/");
+  const name = segments[segments.length - 1] ?? "";
+  if (LOCKFILE_NAMES.has(name) || name.endsWith(".lock")) return true;
+  return segments.some((segment) => VENDORED_DIGEST_SEGMENTS.has(segment));
+}
+
+/** Regex-literal tables are useful only after the real modules are covered. */
+function isRegexLiteralPath(path: string): boolean {
+  const base = (path.split("/").pop() ?? "").toLowerCase();
+  return /^regex(es)?\.(ts|tsx|js|jsx|mjs|cjs)$/.test(base);
+}
+
 function isHardExcluded(path: string, prefix: string, includeMatchers: Array<(p: string) => boolean>): boolean {
   const designDoc = isDesignDocPath(path);
   const segments = path.toLowerCase().split("/");
@@ -494,6 +659,9 @@ function isHardExcluded(path: string, prefix: string, includeMatchers: Array<(p:
   const exempt = (seg: string) =>
     (prefix && prefix.toLowerCase().includes(seg)) ||
     (includeMatchers.length > 0);
+
+  // lockfiles, dependency caches and vendored source never belong in a digest
+  if (isDigestArtifactPath(path) && !exempt(name)) return true;
 
   // root dotfiles / config files / scratch scripts
   if (segments.length === 1) {
@@ -618,6 +786,10 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 
   for (const entry of tree) {
     if (!underPrefix(entry.path, prefix)) continue;
+    if (isDigestArtifactPath(entry.path)) {
+      omitted.push({ path: entry.path, reason: "lockfile or vendored source" });
+      continue;
+    }
     if (shouldIgnorePath(entry.path)) {
       omitted.push({ path: entry.path, reason: "ignored by default" });
       continue;
@@ -666,6 +838,13 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         omitted.push({ path: entry.path, reason: "placeholder readme" });
         continue;
       }
+    } else if ((entry.path.split("/").pop() ?? "").toLowerCase().endsWith(".md")) {
+      const text = metaFiles[entry.path];
+      const chars = text !== undefined ? text.length : entry.size;
+      if (estimateTokens(chars) < 50) {
+        omitted.push({ path: entry.path, reason: "placeholder markdown" });
+        continue;
+      }
     }
     if (entry.size > maxFileBytes) {
       const stem = (entry.path.split("/").pop() ?? "").replace(/\.[^.]+$/, "").toLowerCase();
@@ -675,6 +854,17 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         entry.size <= 512 * 1024 &&
         (!earlyRoot || entry.path.startsWith(`${earlyRoot}/`))
       ) {
+        oversizedCentralPaths.add(entry.path);
+      } else if (
+        options.mode === "budget" &&
+        (options.maxFileKB ?? 128) >= 128 &&
+        isSourcePath(entry.path) &&
+        entry.size <= MAX_OUTLINE_SOURCE_BYTES &&
+        ((importInDegree?.get(entry.path) ?? 0) > 0 ||
+          (input.symbolMap?.get(entry.path)?.length ?? 0) > 0)
+      ) {
+        // Large source files stay eligible: selection will outline them instead
+        // of spending the whole budget or dropping them for size.
         oversizedCentralPaths.add(entry.path);
       } else {
         omitted.push({ path: entry.path, reason: "over size limit" });
@@ -728,6 +918,18 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
   candidates.length = 0;
   candidates.push(...keptCandidates);
 
+  // Re-export barrels are listed in one line and never spend file budget.
+  const barrelSet = input.barrelPaths ?? new Set<string>();
+  const barrelPaths = candidates
+    .filter((entry) => barrelSet.has(entry.path))
+    .map((entry) => entry.path)
+    .sort((a, b) => a.localeCompare(b));
+  if (barrelPaths.length > 0) {
+    const nonBarrels = candidates.filter((entry) => !barrelSet.has(entry.path));
+    candidates.length = 0;
+    candidates.push(...nonBarrels);
+  }
+
   const candidateSet = new Set(candidates.map((entry) => entry.path));
   const entryPointSet = new Set(entryPoints.filter((path) => candidateSet.has(path)));
 
@@ -748,9 +950,16 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       if (isPrivateToolingManifest(entry.path)) return false;
       // Include root manifest
       if (depthOf(entry.path) === 0) return true;
+      const pkgDir = entry.path.split("/").slice(0, -1).join("/");
+      // Declared workspaces only; nested compiler/example manifests stay out.
+      const declaredDirs = new Set(
+        Object.values(input.workspacePackages ?? {}).map((dir) =>
+          dir.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "")
+        )
+      );
+      if (declaredDirs.size > 0) return declaredDirs.has(pkgDir);
       // Include manifests of packages that are graph nodes of the main code only
       if (input.graphNodeDirs && input.graphNodeDirs.size > 0) {
-        const pkgDir = entry.path.split("/").slice(0, -1).join("/");
         return input.graphNodeDirs.has(pkgDir);
       }
       return true;
@@ -769,6 +978,8 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
   const files: DigestFile[] = [];
   const selectedSet = new Set<string>();
   let leftoverRanked: DigestOmittedFile[] = [];
+  let planPackages: DigestPackageStat[] = [];
+  let planHighScorePaths: string[] = [];
   const warnings: string[] = [];
 
   const localeSegments = new Set(["locales", "locale", "i18n", "translations"]);
@@ -892,7 +1103,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         continue;
       }
       const summary = manifestSummaries.get(path);
-      if (summary && (metaFiles[path]?.length ?? 0) > 1200) {
+      if (summary && (path === "package.json" || (metaFiles[path]?.length ?? 0) > 1200)) {
         files.push({
           path,
           size: summary.length,
@@ -938,7 +1149,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 
       if (isManifest) {
         const candidate = manifestSummaries.get(entry.path);
-        if (candidate && knownChars > 1200) {
+        if (candidate && (entry.path === "package.json" || knownChars > 1200)) {
           summary = candidate;
           outlineText = `// package summary\n${candidate}`;
           effectiveChars = outlineText.length;
@@ -1025,34 +1236,23 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       estimatedTokens: Math.max(1, ...remaining.map((entry) => estimateTokens(entry.size))),
     };
 
-    // Package root directories carry the modules that define a repo's shape, so
-    // they rank as a block: every member of the strongest package is scored
-    // before any member of a weaker package. Package strength is the sum of its
-    // members' base scores, so a package of many well-connected modules wins.
-    const packageOf = (path: string): string => {
-      const segments = path.split("/");
-      return segments.length > 1 ? segments[0]! : "";
+    const packages = resolveDigestPackages({
+      paths: candidates.map((entry) => entry.path),
+      workspacePackages: input.workspacePackages,
+      resolvedEdges: input.resolvedEdges,
+      candidatePaths: candidates.map((entry) => entry.path),
+    });
+    const packageByDir = new Map(packages.map((pkg) => [pkg.dir, pkg]));
+    const ownerDirOf = (path: string): string => {
+      let best = "";
+      for (const pkg of packages) {
+        if (!pkg.dir) continue;
+        if ((path === pkg.dir || path.startsWith(`${pkg.dir}/`)) && pkg.dir.length > best.length) {
+          best = pkg.dir;
+        }
+      }
+      return best;
     };
-    const packageStrength = new Map<string, number>();
-    for (const entry of remaining) {
-      const pkg = packageOf(entry.path);
-      if (!pkg) continue;
-      const rawTokens = estimateTokens(entry.size);
-      const symbols = input.symbolMap?.get(entry.path);
-      const isOutlineCand = !!(symbols && symbols.length > 0);
-      const base = scoreFile(
-        {
-          importInDegree: importInDegree?.get(entry.path) ?? 0,
-          isEntryPoint: entryPointSet.has(entry.path),
-          isTopLevelDoc: topLevelDoc(entry.path),
-          symbolCount: symbolCounts?.get(entry.path) ?? 0,
-          depth: depthOf(entry.path),
-          estimatedTokens: isOutlineCand ? Math.min(rawTokens, 800) : rawTokens,
-        },
-        maxima
-      );
-      packageStrength.set(pkg, (packageStrength.get(pkg) ?? 0) + base);
-    }
 
     const scored = remaining
       .map((entry) => {
@@ -1065,7 +1265,7 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
           entry.path === "core.ts" ||
           entry.path === "schemas.ts";
         const willOutline = isOutlineCand && (rawTokens > 3000 || isCoreOrSchemas);
-        const effectiveTokens = willOutline ? Math.min(rawTokens, 800) : rawTokens;
+        const effectiveTokens = willOutline ? Math.min(rawTokens, OUTLINE_MAX_TOKENS) : rawTokens;
         const fileSymbols = input.symbolMap?.get(entry.path) ?? [];
         const typeOnlyRatio =
           fileSymbols.length > 0
@@ -1090,22 +1290,19 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
           centralNames.has(baseStem);
         if (isCentral) score += 6;
         if (typeOnlyRatio >= 0.8) score -= 3;
+        const pkgDir = ownerDirOf(entry.path);
+        const owner = pkgDir ? packageByDir.get(pkgDir) : undefined;
         return {
           entry,
           tokens: rawTokens,
           score,
           isCentral,
           density: scoreDensity(score, effectiveTokens),
-          pkg: packageOf(entry.path),
+          pkgDir,
+          declared: owner ? owner.declared : true,
         };
       })
-      .sort(
-        (a, b) =>
-          (b.pkg ? packageStrength.get(b.pkg) ?? 0 : 0) -
-            (a.pkg ? packageStrength.get(a.pkg) ?? 0 : 0) ||
-          b.density - a.density ||
-          a.entry.path.localeCompare(b.entry.path)
-      )
+      .sort((a, b) => b.score - a.score || b.density - a.density || a.entry.path.localeCompare(b.entry.path))
       .map((item, rank) => ({
         ...item,
         centralTag:
@@ -1116,184 +1313,264 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
 
     const isExempt = (p: string) => isDemotionExempt(prefix, includeMatchers, p);
     const primary = scored.filter(
-      (item) => !isDigestDemotedPath(item.entry.path) || isExempt(item.entry.path)
+      (item) =>
+        (!isDigestDemotedPath(item.entry.path) || isExempt(item.entry.path)) &&
+        (!isRegexLiteralPath(item.entry.path) || isExempt(item.entry.path))
     );
     const demoted = scored.filter(
-      (item) => isDigestDemotedPath(item.entry.path) && !isExempt(item.entry.path)
+      (item) =>
+        (isDigestDemotedPath(item.entry.path) && !isExempt(item.entry.path)) ||
+        isRegexLiteralPath(item.entry.path)
     );
-    const candidateQueue = [...primary, ...demoted];
 
     const SECTION_OVERHEAD_CHARS = 128;
     const usedChars = () => getUsedChars(files) + files.length * SECTION_OVERHEAD_CHARS;
+    const roomLeft = () => fileCharBudget - usedChars() - SECTION_OVERHEAD_CHARS;
     const fileCap = Math.max(256, Math.floor(fileCharBudget * 0.08));
+    const outlineCap = Math.min(fileCap, OUTLINE_MAX_TOKENS * 4);
+    const nonDeclaredCapChars = Math.floor(fileCharBudget * 0.1);
+    let nonDeclaredChars = 0;
     const designDocsSelected = () =>
       files.filter((file) => isDesignDocPath(file.path)).length;
-    const hasRoom = (chars: number) =>
-      usedChars() + chars + SECTION_OVERHEAD_CHARS <= fileCharBudget;
 
-    for (const item of candidateQueue) {
-      if (selectedSet.has(item.entry.path)) continue;
-      const symbols = input.symbolMap?.get(item.entry.path);
-      const isOutlineCandidate = !!(symbols && symbols.length > 0);
-      const isDesignDoc = isDesignDocPath(item.entry.path);
+    const fileTokens = (file: DigestFile): number =>
+      estimateTokens(file.outlineText?.length ?? file.maxChars ?? file.size);
+    const selectedTokensByDir = new Map<string, number>();
+    const bumpSelected = (path: string, tokens: number) => {
+      const dir = ownerDirOf(path);
+      if (!dir) return;
+      selectedTokensByDir.set(dir, (selectedTokensByDir.get(dir) ?? 0) + tokens);
+    };
+
+    type ScoredItem = (typeof scored)[number];
+
+    const addEntry = (
+      item: ScoredItem,
+      whyExtra: string[],
+      optionsForEntry: { designDoc?: boolean } = {}
+    ): boolean => {
+      const path = item.entry.path;
+      if (selectedSet.has(path) || barrelSet.has(path)) return false;
+      const isDesignDoc = optionsForEntry.designDoc ?? isDesignDocPath(path);
+      const remainingChars = roomLeft();
+      if (remainingChars < 256) return false;
       const perFileCap = isDesignDoc ? Math.min(fileCap, MAX_DESIGN_DOC_CHARS) : fileCap;
+      const symbols = input.symbolMap?.get(path);
+      const symbolOutline = symbols && symbols.length > 0 ? formatSymbolOutline(symbols) : "";
+      const owner = item.pkgDir ? packageByDir.get(item.pkgDir) : undefined;
+      const isNonDeclared = Boolean(owner && !owner.declared);
+
+      let record: DigestFile | null = null;
       const isSmall = item.tokens < SMALL_FILE_TOKENS;
 
-      // Small files are always full text, never outlines.
-      if (isSmall) {
-        if (!hasRoom(item.entry.size)) {
-          omitted.push({ path: item.entry.path, reason: "token budget" });
-          continue;
-        }
-        files.push({
-          path: item.entry.path,
+      if (isDesignDoc) {
+        if (item.entry.size > MAX_DESIGN_DOC_CHARS) return false;
+        if (item.entry.size > remainingChars) return false;
+        record = {
+          path,
           size: item.entry.size,
-          why: item.centralTag ? ["central"] : [],
+          why: ["design doc", ...whyExtra],
           maxChars: item.entry.size,
           required: false,
-        });
-        selectedSet.add(item.entry.path);
-        continue;
-      }
-
-      // Prefer full text for files that fit the per-file cap. A larger file is
-      // never added as a fragment; it must be outlined or omitted.
-      if (item.entry.size <= perFileCap && hasRoom(item.entry.size)) {
-        files.push({
-          path: item.entry.path,
+        };
+      } else if (isSmall) {
+        if (item.entry.size > remainingChars) return false;
+        record = {
+          path,
           size: item.entry.size,
-          why: item.centralTag ? ["central"] : [],
+          why: item.centralTag ? ["central", ...whyExtra] : [...whyExtra],
           maxChars: item.entry.size,
           required: false,
-        });
-        selectedSet.add(item.entry.path);
-        continue;
-      }
-
-      const symbolOutline = isOutlineCandidate ? formatSymbolOutline(symbols!) : "";
-      if (isOutlineCandidate && !isEmptyOutline(symbolOutline)) {
+        };
+      } else if (item.entry.size <= perFileCap) {
+        if (item.entry.size > remainingChars) return false;
+        record = {
+          path,
+          size: item.entry.size,
+          why: item.centralTag ? ["central", ...whyExtra] : [...whyExtra],
+          maxChars: item.entry.size,
+          required: false,
+        };
+      } else if (symbolOutline && !isEmptyOutline(symbolOutline)) {
         const outlineChars = Math.min(symbolOutline.length, perFileCap);
-        if (hasRoom(outlineChars)) {
-          files.push({
-            path: item.entry.path,
-            size: outlineChars,
-            why: item.centralTag ? ["outline", "central"] : ["outline"],
-            maxChars: outlineChars,
-            required: false,
-            outlineOnly: true,
-            outlineText: symbolOutline.slice(0, outlineChars),
-          });
-          selectedSet.add(item.entry.path);
-          continue;
-        }
-      }
-
-      if (!isOutlineCandidate && item.entry.size > perFileCap) {
-        const source = metaFiles[item.entry.path];
-        if (source && source.length > perFileCap && hasRoom(Math.min(perFileCap, 3600))) {
-          const cap = Math.min(perFileCap, 3600);
-          files.push({
-            path: item.entry.path,
-            size: cap,
-            why: item.centralTag ? ["outline", "central"] : ["outline"],
-            maxChars: cap,
-            required: false,
-            outlineFromSource: true,
-          });
-          selectedSet.add(item.entry.path);
-          continue;
-        }
-      }
-
-      // No usable symbols (or no outline room): keep only files that fit whole.
-      if (item.entry.size >= 256 && item.entry.size <= perFileCap && hasRoom(item.entry.size)) {
-        files.push({
-          path: item.entry.path,
-          size: item.entry.size,
-          why: item.centralTag ? ["central"] : ["full"],
-          maxChars: item.entry.size,
+        if (outlineChars > remainingChars) return false;
+        record = {
+          path,
+          size: outlineChars,
+          why: item.centralTag ? ["outline", "central", ...whyExtra] : ["outline", ...whyExtra],
+          maxChars: outlineChars,
           required: false,
-        });
-        selectedSet.add(item.entry.path);
-        continue;
+          outlineOnly: true,
+          outlineText: symbolOutline.slice(0, outlineChars),
+        };
+      } else {
+        // Large files without parsed symbols: only source files can be
+        // outlined. Large non-design markdown is omitted instead of cut.
+        if (!isSourcePath(path)) return false;
+        const cap = Math.min(outlineCap, remainingChars);
+        if (cap < 256) return false;
+        record = {
+          path,
+          size: cap,
+          why: item.centralTag ? ["outline", "central", ...whyExtra] : ["outline", ...whyExtra],
+          maxChars: cap,
+          required: false,
+          outlineFromSource: true,
+        };
       }
 
-      omitted.push({ path: item.entry.path, reason: "token budget" });
+      const cost = record.outlineText?.length ?? record.maxChars ?? record.size;
+      if (isNonDeclared && !isDesignDoc) {
+        if (nonDeclaredChars + cost > nonDeclaredCapChars) return false;
+      }
+
+      files.push(record);
+      selectedSet.add(path);
+      if (isNonDeclared && !isDesignDoc) nonDeclaredChars += cost;
+      bumpSelected(path, estimateTokens(cost));
+      return true;
+    };
+
+    // Highest-scoring declared files are guaranteed a full-text or outline slot.
+    const highScorePaths = scored
+      .filter((item) => item.declared && !isDesignDocPath(item.entry.path))
+      .slice(0, 3)
+      .map((item) => item.entry.path);
+    for (const path of highScorePaths) {
+      const item = scored.find((candidate) => candidate.entry.path === path);
+      if (item) addEntry(item, ["high score"]);
+    }
+
+    // Build per-package queues. Declared packages are served round-robin so
+    // the strongest packages each receive several files before weaker ones.
+    const queueFor = new Map<string, ScoredItem[]>();
+    for (const item of scored) {
+      if (isDesignDocPath(item.entry.path)) continue;
+      const key = item.pkgDir;
+      const queue = queueFor.get(key) ?? [];
+      queue.push(item);
+      queueFor.set(key, queue);
+    }
+    for (const queue of queueFor.values()) {
+      queue.sort((a, b) => b.score - a.score || a.entry.path.localeCompare(b.entry.path));
+    }
+
+    const declaredWithQueue = packages
+      .filter((pkg) => pkg.declared)
+      .sort(
+        (a, b) =>
+          b.crossInWeight - a.crossInWeight ||
+          b.score - a.score ||
+          a.dir.localeCompare(b.dir)
+      )
+      .map((pkg) => ({ pkg, queue: queueFor.get(pkg.dir) ?? [] }))
+      .filter((entry) => entry.queue.length > 0);
+    const declaredQueues = [...declaredWithQueue]
+      .sort((a, b) => b.pkg.score - a.pkg.score || a.pkg.dir.localeCompare(b.pkg.dir))
+      .map((entry) => entry.queue);
+    const nonDeclaredQueues = packages
+      .filter((pkg) => !pkg.declared)
+      .sort((a, b) => b.score - a.score || a.dir.localeCompare(b.dir))
+      .map((pkg) => queueFor.get(pkg.dir) ?? [])
+      .filter((queue) => queue.length > 0);
+    const looseQueue = queueFor.get("") ?? [];
+    const topFive = declaredWithQueue.slice(0, 5);
+    const topFiveQueues = topFive.map((entry) => entry.queue);
+
+    const tryNext = (queue: ScoredItem[], why: string[]): boolean => {
+      while (queue.length > 0) {
+        const item = queue.shift()!;
+        if (addEntry(item, why)) return true;
+        if (roomLeft() < 256) return false;
+      }
+      return false;
+    };
+
+    // Two passes over the top five declared packages guarantee at least two
+    // files each whenever the package has that many candidates.
+    for (let round = 0; round < 2; round++) {
+      for (const queue of topFiveQueues) {
+        tryNext(queue, round === 0 ? ["package"] : ["package"]);
+      }
+    }
+
+    // Top packages keep receiving files until they reach 3% of the requested
+    // budget. This runs before the general round-robin so a large repository
+    // cannot spend the whole budget on one file per package first.
+    const minimumTopChars = Math.floor((options.budgetTokens ?? 32000) * 0.03 * 4);
+    for (let index = 0; index < topFive.length; index++) {
+      const pkg = topFive[index]!.pkg;
+      while (
+        (selectedTokensByDir.get(pkg.dir) ?? 0) * 4 < minimumTopChars &&
+        roomLeft() >= 256
+      ) {
+        if (!tryNext(topFiveQueues[index]!, ["package"])) break;
+      }
+    }
+
+    let progress = true;
+    while (progress && roomLeft() >= 256) {
+      progress = false;
+      for (const queue of [...declaredQueues, looseQueue]) {
+        if (tryNext(queue, ["package"])) progress = true;
+        if (roomLeft() < 256) break;
+      }
+    }
+
+    // Non-declared packages share at most 10% of the file budget.
+    progress = true;
+    while (progress && roomLeft() >= 256 && nonDeclaredChars < nonDeclaredCapChars) {
+      progress = false;
+      for (const queue of nonDeclaredQueues) {
+        if (tryNext(queue, ["nested package"])) progress = true;
+        if (roomLeft() < 256 || nonDeclaredChars >= nonDeclaredCapChars) break;
+      }
     }
 
     // Design/architecture documents are added while budget remains.
     for (const item of scored) {
       if (designDocsSelected() >= MAX_DESIGN_DOCS) break;
       if (selectedSet.has(item.entry.path) || !isDesignDocPath(item.entry.path)) continue;
-      const remaining =
-        fileCharBudget - usedChars() - SECTION_OVERHEAD_CHARS;
-      if (remaining < 400) break;
-      const cap = Math.min(MAX_DESIGN_DOC_CHARS, item.entry.size, remaining);
-      if (cap < item.entry.size || cap < 400) continue;
-      files.push({
-        path: item.entry.path,
-        size: cap,
-        why: ["design doc"],
-        maxChars: cap,
-        required: false,
-      });
-      selectedSet.add(item.entry.path);
+      addEntry(item, [], { designDoc: true });
     }
 
-    // Fill any leftover budget with the next-best source files, never outlines
-    // for files that are small enough to read in full.
-    for (const item of scored) {
+    // Fill any leftover budget with the next-best source files, then any
+    // remaining design docs. Barrels never enter this pass.
+    for (const item of [...primary, ...demoted]) {
       if (selectedSet.has(item.entry.path)) continue;
       if (isDesignDocPath(item.entry.path) || isManifestPath(item.entry.path) || isReadmePath(item.entry.path)) {
         continue;
       }
-      const remaining = fileCharBudget - usedChars() - SECTION_OVERHEAD_CHARS;
-      if (remaining < 256) break;
-      const isSmall = item.tokens < SMALL_FILE_TOKENS;
-      const symbols = input.symbolMap?.get(item.entry.path);
-      if (isSmall) {
-        if (item.entry.size <= remaining) {
-          files.push({
-            path: item.entry.path,
-            size: item.entry.size,
-            why: ["fill"],
-            maxChars: item.entry.size,
-            required: false,
-          });
-          selectedSet.add(item.entry.path);
-        }
-        continue;
-      }
-      if (symbols && symbols.length > 0) {
-        const outline = formatSymbolOutline(symbols!);
-        if (!isEmptyOutline(outline)) {
-          if (outline.length <= remaining) {
-            files.push({
-              path: item.entry.path,
-              size: outline.length,
-              why: ["outline", "fill"],
-              maxChars: outline.length,
-              required: false,
-              outlineOnly: true,
-              outlineText: outline,
-            });
-            selectedSet.add(item.entry.path);
-          }
-          continue;
-        }
-      }
-      const cap = Math.min(item.entry.size, remaining, Math.max(3200, fileCap));
-      if (cap >= 256 && cap >= item.entry.size) {
-        files.push({
-          path: item.entry.path,
-          size: cap,
-          why: ["fill"],
-          maxChars: cap,
-          required: false,
-        });
-        selectedSet.add(item.entry.path);
-      }
+      if (roomLeft() < 256) break;
+      addEntry(item, ["fill"]);
     }
+    for (const item of scored) {
+      if (designDocsSelected() >= MAX_DESIGN_DOCS) break;
+      if (selectedSet.has(item.entry.path) || !isDesignDocPath(item.entry.path)) continue;
+      addEntry(item, ["fill"], { designDoc: true });
+    }
+
+    for (const item of scored) {
+      if (selectedSet.has(item.entry.path)) continue;
+      omitted.push({ path: item.entry.path, reason: "token budget" });
+    }
+
+    const packageStats: DigestPackageStat[] = packages.map((pkg) => {
+      const selected = files.filter((file) => {
+        if (!pkg.dir) return false;
+        return file.path === pkg.dir || file.path.startsWith(`${pkg.dir}/`);
+      });
+      return {
+        name: pkg.name,
+        dir: pkg.dir,
+        declared: pkg.declared,
+        candidateFiles: pkg.files.length,
+        includedFiles: selected.length,
+        tokens: selected.reduce((sum, file) => sum + fileTokens(file), 0),
+        crossInWeight: pkg.crossInWeight,
+        score: pkg.score,
+      };
+    });
 
     leftoverRanked = scored
       .filter((item) => !selectedSet.has(item.entry.path))
@@ -1302,6 +1579,9 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         path: item.entry.path,
         reason: `ranked out (score ${item.score.toFixed(2)}, ${item.tokens.toLocaleString()} tokens)`,
       }));
+
+    planPackages = packageStats;
+    planHighScorePaths = highScorePaths;
   }
 
   // Final tree: real sizes and every selected file, even inside summarized dirs.
@@ -1361,6 +1641,9 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     treeDepth,
     treeNotice,
     warnings,
+    barrels: barrelPaths,
+    packages: planPackages,
+    highScorePaths: planHighScorePaths,
   };
 }
 

@@ -290,13 +290,46 @@ function pathFromPoints(points: Array<{ x: number; y: number }>): string {
     .join("")}`;
 }
 
+/** Short cubic arc for a back edge, with sampled points for collision tests. */
+function cubicBackEdge(
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  index: number,
+  bulgeOverride?: number
+): { path: string; points: Array<{ x: number; y: number }> } {
+  const reach = Math.min(26, Math.max(8, Math.abs(end.x - start.x) / 3 + 10));
+  const bulge =
+    bulgeOverride ?? (index % 2 === 0 ? 1 : -1) * (18 + (index % 3) * 6);
+  // Exit to the right of the source and enter from the left of the target so
+  // the arc stays in the inter-column gaps instead of cutting through nodes.
+  const c1 = { x: start.x + reach, y: start.y + bulge };
+  const c2 = { x: end.x - reach, y: end.y + bulge };
+  const path =
+    `M ${formatPoint(start.x)} ${formatPoint(start.y)} ` +
+    `C ${formatPoint(c1.x)} ${formatPoint(c1.y)} ` +
+    `${formatPoint(c2.x)} ${formatPoint(c2.y)} ` +
+    `${formatPoint(end.x)} ${formatPoint(end.y)}`;
+
+  const points: Array<{ x: number; y: number }> = [];
+  const samples = 14;
+  for (let step = 0; step <= samples; step++) {
+    const t = step / samples;
+    const u = 1 - t;
+    points.push({
+      x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
+      y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y,
+    });
+  }
+  return { path, points };
+}
+
 /**
  * Deterministic layered layout for the module dependency graph.
  *
  * Cycles are broken by removing DFS back edges from ranking; those edges are
- * still drawn with a route that leaves and re-enters the columns above the
- * graph. Forward edges that span more than one layer get virtual nodes in the
- * gaps of every intermediate column so no segment passes behind a box.
+ * still drawn as a short cubic arc directly between the two nodes. Forward
+ * edges that span more than one layer get virtual nodes in the gaps of every
+ * intermediate column so no segment passes behind a box.
  */
 export function computeModuleLayeredLayout(
   nodes: DependencyLayoutInputNode[],
@@ -534,6 +567,34 @@ export function computeModuleLayeredLayout(
   const backEdgeOrder = new Map<string, number>();
   [...backEdges].sort().forEach((key, index) => backEdgeOrder.set(key, index));
 
+  const nodeBoxes = sorted.flatMap((node) => {
+    const position = positions.get(node.id);
+    if (!position) return [];
+    const radius = radii.get(node.id) ?? 10;
+    return [
+      {
+        id: node.id,
+        x: position.x - radius,
+        y: position.y - radius,
+        width: radius * 2,
+        height: radius * 2,
+      },
+    ];
+  });
+  const arcCrossesNode = (
+    points: Array<{ x: number; y: number }>,
+    source: string,
+    target: string
+  ): boolean =>
+    nodeBoxes.some(
+      (box) =>
+        box.id !== source &&
+        box.id !== target &&
+        points.slice(0, -1).some((from, index) =>
+          segmentIntersectsBox(from, points[index + 1]!, box)
+        )
+    );
+
   const routedEdges: RoutedModuleEdge[] = [];
   for (const edge of graphEdges) {
     const from = positions.get(edge.source);
@@ -549,29 +610,23 @@ export function computeModuleLayeredLayout(
     const isBack = backEdges.has(key) || targetRank <= sourceRank;
 
     if (isBack) {
-      const sourceExitX =
-        sourceRank < maxRank
-          ? (columnRight[sourceRank]! + columnLeft[sourceRank + 1]!) / 2
-          : columnRight[sourceRank]! + padding / 2;
-      const targetEntryX =
-        targetRank > 0
-          ? (columnRight[targetRank - 1]! + columnLeft[targetRank]!) / 2
-          : columnLeft[targetRank]! - padding / 2;
       const backIndex = backEdgeOrder.get(key) ?? 0;
-      const topY = padding / 2 - (backIndex % 5) * 6;
-      const points = [
-        start,
-        { x: sourceExitX, y: start.y },
-        { x: sourceExitX, y: topY },
-        { x: targetEntryX, y: topY },
-        { x: targetEntryX, y: end.y },
-        end,
-      ];
+      let arc = cubicBackEdge(start, end, backIndex);
+      for (const magnitude of [18, 30, 48, 72, 110, 160, 240]) {
+        for (const sign of [1, -1]) {
+          const candidate = cubicBackEdge(start, end, backIndex, sign * magnitude);
+          if (!arcCrossesNode(candidate.points, edge.source, edge.target)) {
+            arc = candidate;
+            break;
+          }
+        }
+        if (!arcCrossesNode(arc.points, edge.source, edge.target)) break;
+      }
       routedEdges.push({
         source: edge.source,
         target: edge.target,
-        path: pathFromPoints(points),
-        points,
+        path: arc.path,
+        points: arc.points,
         back: true,
       });
       continue;
@@ -661,8 +716,12 @@ export interface ModuleLabelInput {
   label: string;
 }
 
+export const MODULE_LABEL_GAP = 6;
+
 export interface ModuleLabelBox {
   id: string;
+  /** Text actually drawn; may be shortened when the full label cannot fit. */
+  text: string;
   x: number;
   y: number;
   width: number;
@@ -696,9 +755,11 @@ function boxesOverlap(
 }
 
 /**
- * Places labels to the right of each node, moving them above or below when
- * they would collide with an already placed label or another node circle.
- * The result is deterministic for a given input order.
+ * Places each label immediately to the left or right of its node at the
+ * node's vertical centre. A label is never moved vertically: if the full text
+ * collides with another label, node or edge it is shortened, then omitted so
+ * the full name can be shown in the node tooltip. Deterministic for a given
+ * input order.
  */
 export function layoutModuleLabels(
   nodes: ModuleLabelInput[],
@@ -713,7 +774,7 @@ export function layoutModuleLabels(
     }>;
   } = {}
 ): ModuleLabelBox[] {
-  const gap = options.gap ?? 3;
+  const gap = Math.min(MODULE_LABEL_GAP, options.gap ?? MODULE_LABEL_GAP);
   const nodeMargin = options.nodeMargin ?? 2;
   const sorted = [...nodes].sort(
     (a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id)
@@ -728,32 +789,34 @@ export function layoutModuleLabels(
   }));
 
   for (const node of sorted) {
-    const width = estimateModuleLabelWidth(node.label);
     const baseY = node.y - MODULE_LABEL_HEIGHT / 2;
-    const step = MODULE_LABEL_HEIGHT + gap;
-    const offsets = [0];
-    for (let index = 1; index <= 10; index++) {
-      offsets.push(index * step, -index * step);
-    }
-    const sides = [node.x + node.radius + 4, node.x - node.radius - width - 4];
-
     let chosen: ModuleLabelBox | null = null;
-    for (const sideX of sides) {
-      for (const offset of offsets) {
+
+    for (const side of ["right", "left"] as const) {
+      for (let length = node.label.length; length >= 2; length--) {
+        const text =
+          length === node.label.length
+            ? node.label
+            : `${node.label.slice(0, length).trimEnd()}…`;
+        const width = estimateModuleLabelWidth(text);
+        if (width < 24) continue;
+        const x =
+          side === "right"
+            ? node.x + node.radius + gap
+            : node.x - node.radius - gap - width;
         const candidate: ModuleLabelBox = {
           id: node.id,
-          x: sideX,
-          y: baseY + offset,
+          text,
+          x,
+          y: baseY,
           width,
           height: MODULE_LABEL_HEIGHT,
-          textX: sideX + 6,
-          textY: baseY + offset + MODULE_LABEL_HEIGHT / 2 + 4,
+          textX: x + 6,
+          textY: baseY + MODULE_LABEL_HEIGHT / 2 + 4,
         };
-        const collidesWithLabel = placed.some((box) => boxesOverlap(candidate, box, gap));
+        const collidesWithLabel = placed.some((box) => boxesOverlap(candidate, box, 2));
         const collidesWithNode = nodeBoxes.some(
-          (box) =>
-            box.id !== node.id &&
-            boxesOverlap(candidate, box, nodeMargin)
+          (box) => box.id !== node.id && boxesOverlap(candidate, box, nodeMargin)
         );
         const collidesWithEdge = (options.avoidSegments ?? []).some(
           (segment) =>
@@ -769,7 +832,8 @@ export function layoutModuleLabels(
       if (chosen) break;
     }
 
-    // A label with no free position is omitted rather than drawn over an edge.
+    // A label with no adjacent free position is omitted rather than drawn
+    // away from its node or over an edge. The node tooltip carries its name.
     if (chosen) placed.push(chosen);
   }
 

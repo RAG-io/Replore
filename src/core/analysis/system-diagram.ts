@@ -776,8 +776,32 @@ const KIND_HINT_RULES: KindHintRule[] = [
   },
 ];
 
+/** Integration adapters are libraries, not deployment infrastructure. */
+const INTEGRATION_LIBRARY_TOKENS = new Set([
+  "vite",
+  "webpack",
+  "turbopack",
+  "browser",
+  "postcss",
+  "rollup",
+  "esbuild",
+  "parcel",
+]);
+
+function isIntegrationLibraryName(id: string, name?: string): boolean {
+  const tokens = new Set(
+    `${id} ${name ?? ""}`
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+  );
+  if (tokens.has("playground") || tokens.has("fixture")) return false;
+  return [...tokens].some((token) => INTEGRATION_LIBRARY_TOKENS.has(token));
+}
+
 /** Deterministic kind suggestion used as a hint in the prompt. */
 export function inferKindHint(id: string, paths: string[]): string {
+  if (isIntegrationLibraryName(id)) return "library";
   if (isToolingNode(id, paths)) return "tooling";
   const tokens = new Set(
     [id, ...paths]
@@ -1273,9 +1297,11 @@ export function buildHybridSystemDiagram(
         id: component.id,
         name: enriched?.name?.slice(0, 80) || humanizeComponentName(component.id),
         role: enriched?.role?.slice(0, 120) ?? "",
-        kind: isToolingNode(component.id, component.paths)
-          ? "tooling"
-          : enriched?.kind ?? "library",
+        kind: isIntegrationLibraryName(component.id, enriched?.name)
+          ? "library"
+          : isToolingNode(component.id, component.paths)
+            ? "tooling"
+            : enriched?.kind ?? "library",
         group: enriched?.group?.slice(0, 60) || undefined,
         paths,
         tech: enriched?.tech?.slice(0, 8),
@@ -1284,6 +1310,29 @@ export function buildHybridSystemDiagram(
     });
 
   const componentIds = new Set(components.map((component) => component.id));
+  const pathToComponent = new Map<string, string>();
+  for (const component of components) {
+    for (const pathname of component.paths) pathToComponent.set(pathname, component.id);
+  }
+  /** Fills up to three concrete import pairs for an import-backed edge. */
+  const samplesFor = (
+    from: string,
+    to: string,
+    seed: Array<{ from: string; to: string }>
+  ): Array<{ from: string; to: string }> => {
+    const samples = [...seed.slice(0, 3)];
+    const seen = new Set(samples.map((sample) => `${sample.from}|${sample.to}`));
+    for (const edge of options.resolvedEdges) {
+      if (samples.length >= 3) break;
+      if (pathToComponent.get(edge.fromPath) !== from) continue;
+      if (pathToComponent.get(edge.toPath) !== to) continue;
+      const key = `${edge.fromPath}|${edge.toPath}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      samples.push({ from: edge.fromPath, to: edge.toPath });
+    }
+    return samples.slice(0, 3);
+  };
   const modelLabels = new Map(
     (model?.edges ?? []).map((edge) => [`${edge.from}->${edge.to}`, edge])
   );
@@ -1304,7 +1353,7 @@ export function buildHybridSystemDiagram(
       kind: label?.kind ?? "imports",
       support: lightMode ? "inferred" : "verified",
       evidenceCount: lightMode ? 0 : Math.max(1, edge.weight),
-      samples: lightMode ? [] : edge.samples.slice(0, 3),
+      samples: lightMode ? [] : samplesFor(edge.from, edge.to, edge.samples),
     });
   }
 

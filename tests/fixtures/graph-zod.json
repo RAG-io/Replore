@@ -1,0 +1,491 @@
+{
+  "nodes": [
+    {
+      "id": "@zod/benchmarks",
+      "fileCount": 75
+    },
+    {
+      "id": "packages/zod/src/v4/locales",
+      "fileCount": 64
+    },
+    {
+      "id": "(other)",
+      "fileCount": 26
+    },
+    {
+      "id": "@zod/treeshaking",
+      "fileCount": 24
+    },
+    {
+      "id": "packages/zod/src/v4/core",
+      "fileCount": 20
+    },
+    {
+      "id": "packages/zod/src/v4/classic",
+      "fileCount": 12
+    },
+    {
+      "id": "@zod/tsc-perftest",
+      "fileCount": 9
+    },
+    {
+      "id": "packages/zod/src/v3/benchmarks",
+      "fileCount": 9
+    },
+    {
+      "id": "packages/zod/src/v4/mini",
+      "fileCount": 9
+    },
+    {
+      "id": "packages/zod/src/v3/helpers",
+      "fileCount": 6
+    },
+    {
+      "id": "@zod/resolution",
+      "fileCount": 5
+    },
+    {
+      "id": "packages/zod/src/v3",
+      "fileCount": 5
+    },
+    {
+      "id": "@zod/mini",
+      "fileCount": 2
+    }
+  ],
+  "edges": [
+    {
+      "source": "packages/zod/src/v4/locales",
+      "target": "packages/zod/src/v4/core",
+      "weight": 185,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/checks.ts",
+          "from": "packages/zod/src/v4/locales/ar.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/errors.ts",
+          "from": "packages/zod/src/v4/locales/ar.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/util.ts",
+          "from": "packages/zod/src/v4/locales/ar.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/benchmarks",
+      "target": "(other)",
+      "weight": 35,
+      "samples": [
+        {
+          "to": "packages/zod/src/index.ts",
+          "from": "packages/bench/benchUtil.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/index.ts",
+          "from": "packages/bench/compile-base64-inline-vs-hoist.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/index.ts",
+          "from": "packages/bench/compile-codec-direction.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v4/classic",
+      "target": "packages/zod/src/v4/core",
+      "weight": 24,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/classic/checks.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/classic/coerce.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/classic/compat.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/treeshaking",
+      "target": "(other)",
+      "weight": 16,
+      "samples": [
+        {
+          "to": "packages/zod/src/mini/index.ts",
+          "from": "packages/treeshake/example-mini.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/index.ts",
+          "from": "packages/treeshake/example.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/index.ts",
+          "from": "packages/treeshake/zod-boolean.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v4/mini",
+      "target": "packages/zod/src/v4/core",
+      "weight": 15,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/mini/checks.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/mini/coerce.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/v4/mini/deep-partial.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/benchmarks",
+      "target": "packages/zod/src/v4/core",
+      "weight": 13,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/bench/compile-base64-inline-vs-hoist.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/bench/compile-codec-direction.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/bench/compile-helper-scope.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/resolution",
+      "target": "(other)",
+      "weight": 13,
+      "samples": [
+        {
+          "to": "packages/zod/src/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        },
+        {
+          "to": "packages/zod/src/mini/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        },
+        {
+          "to": "packages/zod/src/v4/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v3/benchmarks",
+      "target": "packages/zod/src/v3",
+      "weight": 6,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/zod/src/v3/benchmarks/discriminatedUnion.ts"
+        },
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/zod/src/v3/benchmarks/object.ts"
+        },
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/zod/src/v3/benchmarks/primitives.ts"
+        }
+      ]
+    },
+    {
+      "source": "(other)",
+      "target": "packages/zod/src/v4/core",
+      "weight": 5,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/core/compile.ts",
+          "from": "packages/zod/src/compile.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/index.ts",
+          "from": "packages/zod/src/compile.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/core/versions.ts",
+          "from": "scripts/check-versions.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v3",
+      "target": "packages/zod/src/v3/helpers",
+      "weight": 5,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/helpers/typeAliases.ts",
+          "from": "packages/zod/src/v3/ZodError.ts"
+        },
+        {
+          "to": "packages/zod/src/v3/helpers/util.ts",
+          "from": "packages/zod/src/v3/ZodError.ts"
+        },
+        {
+          "to": "packages/zod/src/v3/helpers/parseUtil.ts",
+          "from": "packages/zod/src/v3/external.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/resolution",
+      "target": "@zod/mini",
+      "weight": 3,
+      "samples": [
+        {
+          "to": "packages/mini/src/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        },
+        {
+          "to": "packages/mini/src/index.ts",
+          "from": "packages/resolution/src/index.mts"
+        },
+        {
+          "to": "packages/mini/src/index.ts",
+          "from": "packages/resolution/src/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/resolution",
+      "target": "packages/zod/src/v3",
+      "weight": 3,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        },
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/resolution/src/index.mts"
+        },
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/resolution/src/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/resolution",
+      "target": "packages/zod/src/v4/mini",
+      "weight": 3,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/mini/index.ts",
+          "from": "packages/resolution/src/index.cts"
+        },
+        {
+          "to": "packages/zod/src/v4/mini/index.ts",
+          "from": "packages/resolution/src/index.mts"
+        },
+        {
+          "to": "packages/zod/src/v4/mini/index.ts",
+          "from": "packages/resolution/src/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "(other)",
+      "target": "packages/zod/src/v4/classic",
+      "weight": 3,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/classic/external.ts",
+          "from": "packages/zod/src/index.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/classic/external.ts",
+          "from": "packages/zod/src/v4/index.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/classic/index.ts",
+          "from": "packages/zod/src/v4/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/benchmarks",
+      "target": "packages/zod/src/v3",
+      "weight": 2,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/bench/discriminated-union.ts"
+        },
+        {
+          "to": "packages/zod/src/v3/index.ts",
+          "from": "packages/bench/error-handling.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/mini",
+      "target": "(other)",
+      "weight": 2,
+      "samples": [
+        {
+          "to": "packages/zod/src/mini/index.ts",
+          "from": "packages/mini/src/index.ts"
+        },
+        {
+          "to": "vitest.config.ts",
+          "from": "packages/mini/vitest.config.ts"
+        }
+      ]
+    },
+    {
+      "source": "@zod/resolution",
+      "target": "packages/zod/src/v4/locales",
+      "weight": 2,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/fr.ts",
+          "from": "packages/resolution/src/index.mts"
+        },
+        {
+          "to": "packages/zod/src/v4/locales/fr.ts",
+          "from": "packages/resolution/src/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "(other)",
+      "target": "packages/zod/src/v4/mini",
+      "weight": 2,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/mini/external.ts",
+          "from": "packages/zod/src/mini/index.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/mini/external.ts",
+          "from": "packages/zod/src/v4-mini/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v3/helpers",
+      "target": "packages/zod/src/v3",
+      "weight": 2,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/ZodError.ts",
+          "from": "packages/zod/src/v3/helpers/parseUtil.ts"
+        },
+        {
+          "to": "packages/zod/src/v3/errors.ts",
+          "from": "packages/zod/src/v3/helpers/parseUtil.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v4/classic",
+      "target": "packages/zod/src/v4/locales",
+      "weight": 2,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/index.ts",
+          "from": "packages/zod/src/v4/classic/external.ts"
+        },
+        {
+          "to": "packages/zod/src/v4/locales/en.ts",
+          "from": "packages/zod/src/v4/classic/schemas.ts"
+        }
+      ]
+    },
+    {
+      "source": "(other)",
+      "target": "packages/zod/src/v4/locales",
+      "weight": 1,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/index.ts",
+          "from": "packages/zod/src/locales/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v3",
+      "target": "(other)",
+      "weight": 1,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/locales/en.ts",
+          "from": "packages/zod/src/v3/errors.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v3/helpers",
+      "target": "(other)",
+      "weight": 1,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/locales/en.ts",
+          "from": "packages/zod/src/v3/helpers/parseUtil.ts"
+        }
+      ]
+    },
+    {
+      "source": "(other)",
+      "target": "packages/zod/src/v3",
+      "weight": 1,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/ZodError.ts",
+          "from": "packages/zod/src/v3/locales/en.ts"
+        }
+      ]
+    },
+    {
+      "source": "(other)",
+      "target": "packages/zod/src/v3/helpers",
+      "weight": 1,
+      "samples": [
+        {
+          "to": "packages/zod/src/v3/helpers/util.ts",
+          "from": "packages/zod/src/v3/locales/en.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v4/core",
+      "target": "packages/zod/src/v4/locales",
+      "weight": 1,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/index.ts",
+          "from": "packages/zod/src/v4/core/index.ts"
+        }
+      ]
+    },
+    {
+      "source": "packages/zod/src/v4/mini",
+      "target": "packages/zod/src/v4/locales",
+      "weight": 1,
+      "samples": [
+        {
+          "to": "packages/zod/src/v4/locales/index.ts",
+          "from": "packages/zod/src/v4/mini/external.ts"
+        }
+      ]
+    }
+  ]
+}

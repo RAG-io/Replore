@@ -31,6 +31,7 @@ import {
   layoutModuleLabels,
   MODULE_LABEL_FONT_SIZE,
   MODULE_LABEL_HEIGHT,
+  type ModuleLabelBox,
 } from "@/core/analysis/dependency-layout";
 import { isToolingPath } from "@/core/analysis/tooling-paths";
 import {
@@ -225,6 +226,32 @@ function shortModuleLabel(id: string, prefix: string): string {
   if (prefix && id.startsWith(`${prefix}/`)) return id.slice(prefix.length + 1);
   const segments = id.split("/").filter(Boolean);
   return segments[segments.length - 1] ?? id;
+}
+
+/** Adds the nearest parent directory to labels that would otherwise repeat. */
+function disambiguateModuleLabels(ids: string[], prefix: string): Map<string, string> {
+  const base = new Map(ids.map((id) => [id, shortModuleLabel(id, prefix)]));
+  const counts = new Map<string, number>();
+  for (const label of base.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const result = new Map(base);
+
+  for (const [id, label] of base) {
+    if ((counts.get(label) ?? 0) < 2) continue;
+    const scoped = prefix && id.startsWith(`${prefix}/`) ? id.slice(prefix.length + 1) : id;
+    const parent = scoped.split("/").filter(Boolean).slice(0, -1);
+    for (let depth = 1; depth <= parent.length; depth++) {
+      const suffix = parent.slice(-depth).join("/");
+      const candidate = `${label} (${suffix})`;
+      const clash = [...result.entries()].some(
+        ([otherId, otherLabel]) => otherId !== id && otherLabel === candidate
+      );
+      if (!clash) {
+        result.set(id, candidate);
+        break;
+      }
+    }
+  }
+  return result;
 }
 
 /** Peripheral modules follow the shared support-path rules used by the system view. */
@@ -587,7 +614,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
     [visibleNodes]
   );
   const labelByNode = useMemo(
-    () => new Map(visibleNodes.map((node) => [node.id, shortModuleLabel(node.id, labelPrefix)])),
+    () => disambiguateModuleLabels(visibleNodes.map((node) => node.id), labelPrefix),
     [visibleNodes, labelPrefix]
   );
 
@@ -603,7 +630,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
         width: result.width,
         height: result.height,
         routedEdges: null as Map<string, string> | null,
-        labels: [] as Array<{ id: string; x: number; y: number; width: number; height: number; textX: number; textY: number }>,
+        labels: [] as ModuleLabelBox[],
       };
     }
     const labelInput = [...labelByNode.entries()].reduce<Record<string, string>>((acc, [id, label]) => {
@@ -934,7 +961,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                   if (!from || !to) return null;
                   const focused =
                     !activeId || edge.source === activeId || edge.target === activeId;
-                  const baseWidth = 1 + Math.log2(edge.weight + 1) * 0.85;
+                  const baseWidth = Math.min(4, 1 + Math.log2(edge.weight + 1) * 0.85);
                   const routed =
                     layout.routedEdges?.get(`${edge.source}->${edge.target}`) ??
                     curvePath(from, to, index);
@@ -968,8 +995,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                       className="cursor-pointer"
                     >
                       <title>
-                        {node.id} — {formatCount(node.fileCount)} files, {formatCount(node.inWeight)} imports in,{" "}
-                        {formatCount(node.outWeight)} imports out
+                        {`${labelByNode.get(node.id) ?? node.id} — ${node.id} — ${formatCount(node.fileCount)} files, ${formatCount(node.inWeight)} imports in, ${formatCount(node.outWeight)} imports out`}
                       </title>
                       <circle
                         r={radius + (selectedId === node.id ? 4 : 0)}
@@ -1011,7 +1037,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                         fill="var(--text-muted)"
                         className="select-none"
                       >
-                        {shortModuleLabel(label.id, labelPrefix)}
+                        {label.text}
                       </text>
                     </g>
                   ))}
@@ -2124,7 +2150,7 @@ function ComponentPanel({
                     <SupportChip support={edge.support} count={edge.evidenceCount} />
                   </div>
                   <p className="mt-0.5 text-[9px] text-[var(--text-subtle)]">{edge.label ?? edge.kind}</p>
-                  {edge.samples.slice(0, 2).map((sample) => (
+                  {edge.samples.slice(0, 3).map((sample) => (
                     <p
                       key={`${sample.from}->${sample.to}`}
                       className="mt-0.5 truncate font-mono text-[9px] text-[var(--text-subtle)]"

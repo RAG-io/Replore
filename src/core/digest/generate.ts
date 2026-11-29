@@ -1,5 +1,6 @@
 import type { RepoIndex } from "../indexer/index-repo";
 import type { PersistedGraph } from "../analysis/graph-builder";
+import { isTestPath } from "../indexer/filters";
 import {
   buildResolverContext,
   resolveAllImports,
@@ -19,6 +20,25 @@ export interface DigestContext {
   graphNodeDirs: Set<string>;
   entryPoints: string[];
   resolvedEdges: FileEdge[];
+  barrelPaths: Set<string>;
+}
+
+/**
+ * Barrel files only re-export other modules. The parser records their imports
+ * but no declarations, so `index.*` / `mod.rs` files with imports and zero
+ * symbols are treated as barrels and listed as one line instead of blocks.
+ */
+export function detectBarrelPaths(index: RepoIndex): Set<string> {
+  const barrels = new Set<string>();
+  for (const file of index.parsedFiles ?? []) {
+    const base = (file.path.split("/").pop() ?? "").toLowerCase();
+    if (!/^(index\.(ts|tsx|js|jsx|mjs|cjs)|mod\.rs)$/.test(base)) continue;
+    if ((file.symbols?.length ?? 0) > 0) continue;
+    if ((file.imports?.length ?? 0) === 0) continue;
+    if (isTestPath(file.path)) continue;
+    barrels.add(file.path);
+  }
+  return barrels;
 }
 
 /**
@@ -90,6 +110,7 @@ export function buildDigestContext(index: RepoIndex): DigestContext {
     graphNodeDirs,
     entryPoints,
     resolvedEdges: resolved.edges,
+    barrelPaths: detectBarrelPaths(index),
   };
 }
 
@@ -103,6 +124,9 @@ export function planDigestFromIndex(index: RepoIndex, options: DigestOptions): D
     symbolMap: context.symbolMap,
     graphNodeDirs: context.graphNodeDirs,
     importInDegree: context.importInDegree,
+    workspacePackages: index.workspacePackages ?? {},
+    resolvedEdges: context.resolvedEdges,
+    barrelPaths: context.barrelPaths,
     options,
   });
 }

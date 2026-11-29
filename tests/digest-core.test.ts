@@ -368,8 +368,8 @@ describe("outline substitution and mid-file truncation", () => {
     expect(largeFile?.maxChars).toBeLessThanOrEqual(largeFile!.size!);
   });
 
-  it("caps symbol outlines at ~800 tokens and truncates with '… N more symbols'", () => {
-    const manySymbols = Array.from({ length: 200 }, (_, i) => ({
+  it("caps symbol outlines at ~1,200 tokens and truncates with '… N more symbols'", () => {
+    const manySymbols = Array.from({ length: 400 }, (_, i) => ({
       name: `extremelyLongDescriptiveFunctionNameNumber${i}`,
       kind: "function",
       startLine: i * 20 + 1,
@@ -377,7 +377,7 @@ describe("outline substitution and mid-file truncation", () => {
       exported: true,
     }));
     const outline = formatSymbolOutline(manySymbols);
-    expect(estimateTokens(outline.length)).toBeLessThanOrEqual(800);
+    expect(estimateTokens(outline.length)).toBeLessThanOrEqual(1200);
     expect(outline).toMatch(/\/\/ … \d+ more symbols/);
   });
 
@@ -430,9 +430,9 @@ describe("outline substitution and mid-file truncation", () => {
       totalFiles: 3,
     });
     for (const f of rendered.files) {
-      if (f.path !== "README.md") {
-        expect(rendered.text).toContain("a".repeat(1000));
-      }
+      if (f.path === "README.md") continue;
+      const expected = f.path === "src/a.ts" ? "a".repeat(1000) : "b".repeat(1000);
+      expect(rendered.text).toContain(expected);
     }
     expect(rendered.omitted.some((o) => o.reason === "token budget")).toBe(true);
   });
@@ -511,7 +511,7 @@ describe("budget mode file exclusion and demotion", () => {
       { path: "README.md", size: 100 },
       { path: "CODE_OF_CONDUCT.md", size: 100 },
       { path: "CONTRIBUTING.md", size: 100 },
-      { path: "AGENTS.md", size: 100 },
+      { path: "AGENTS.md", size: 400 },
       { path: "CLAUDE.md", size: 100 },
       { path: "SECURITY.md", size: 100 },
       { path: "CHANGELOG.md", size: 100 },
@@ -631,8 +631,8 @@ describe("renderAsciiTree ranking", () => {
 });
 
 
-describe("formatSymbolOutline signatures", () => {
-  it("includes the first declaration line, kind, name and line range", () => {
+describe("formatSymbolOutline compact lines", () => {
+  it("uses kind, name and line range without pasting signatures", () => {
     const outline = formatSymbolOutline([
       {
         name: "parse",
@@ -651,18 +651,29 @@ describe("formatSymbolOutline signatures", () => {
         signature: "export const schemas = { string, number, object } as const;",
       },
     ]);
-    expect(outline).toContain("export function parse (lines 10–42) export function parse(schema: ZodType, value: unknown) {");
-    expect(outline).toContain("export variable schemas (lines 50–80)");
-    expect(outline).toContain("export const schemas = { string, number, object } as const;");
+    expect(outline).toContain("export function parse L10-L42");
+    expect(outline).toContain("export variable schemas L50-L80");
+    expect(outline).not.toContain("ZodType");
   });
 
-  it("trims signatures to 100 characters", () => {
-    const long = "export function " + "x".repeat(200);
+  it("puts exported functions/classes/consts before exported types and non-exported symbols", () => {
     const outline = formatSymbolOutline([
-      { name: "f", kind: "function", startLine: 1, endLine: 2, signature: long },
+      { name: "InternalType", kind: "type", startLine: 90, endLine: 92, exported: true },
+      { name: "helper", kind: "function", startLine: 80, endLine: 85, exported: false },
+      { name: "ZodType", kind: "interface", startLine: 60, endLine: 70, exported: true },
+      { name: "clone", kind: "function", startLine: 1, endLine: 4, exported: true },
+      { name: "extend", kind: "function", startLine: 5, endLine: 8, exported: true },
+      { name: "defineLazy", kind: "const", startLine: 9, endLine: 9, exported: true },
     ]);
-    const match = outline.match(/x{10,}/);
-    expect(match?.[0].length).toBe(84);
+    const lines = outline.split("\n").filter((line) => line && !line.startsWith("//"));
+    expect(lines.slice(0, 3)).toEqual([
+      "export function clone L1-L4",
+      "export function extend L5-L8",
+      "export const defineLazy L9-L9",
+    ]);
+    expect(lines.indexOf("export interface ZodType L60-L70")).toBeLessThan(
+      lines.indexOf("function helper L80-L85")
+    );
   });
 });
 
@@ -863,7 +874,7 @@ describe("budget-aware digest rules", () => {
     expect(plan.treePaths).not.toContain("integration/i.ts");
   });
 
-  it("adds up to three design docs while budget remains", () => {
+  it("adds up to six design docs while budget remains", () => {
     const tree = [
       { path: "src/main.ts", size: 200 },
       { path: "docs/a.md", size: 200 },
@@ -876,7 +887,7 @@ describe("budget-aware digest rules", () => {
       options: { mode: "budget", budgetTokens: 8000, includeTree: false },
     });
     const docs = plan.files.filter((file) => /docs\/|ARCHITECTURE\.md|wiki\//i.test(file.path));
-    expect(docs.length).toBeLessThanOrEqual(3);
+    expect(docs.length).toBeLessThanOrEqual(6);
     expect(docs.length).toBeGreaterThan(0);
   });
 
@@ -938,25 +949,19 @@ describe("budget-aware digest rules", () => {
 });
 
 describe("empty symbol outlines", () => {
-  it("detects an outline with no declaration lines", () => {
-    const empty = formatSymbolOutline([
-      { name: "thing", kind: "const", startLine: 1, endLine: 1, exported: true, signature: "{" },
-    ]);
-    expect(empty).toBe("// outline");
+  it("returns a header-only outline when no symbols exist", () => {
+    const empty = formatSymbolOutline([]);
+    expect(empty).toBe("// outline\n// (no symbols parsed)");
     expect(isEmptyOutline(empty)).toBe(true);
     expect(isEmptyOutline("// outline\nexport function real()")).toBe(false);
   });
 
-  it("omits an oversized file when no outline can be built", () => {
+  it("outlines a large file from source when no symbol metadata exists", () => {
     const tree = [
       { path: "src/reexports.ts", size: 20_000 },
       { path: "src/main.ts", size: 400 },
     ];
     const symbolMap = new Map([
-      [
-        "src/reexports.ts",
-        [{ name: "thing", kind: "const", startLine: 1, endLine: 1, exported: true, signature: "{" }],
-      ],
       [
         "src/main.ts",
         [{ name: "main", kind: "function", startLine: 1, endLine: 2, exported: true }],
@@ -972,8 +977,9 @@ describe("empty symbol outlines", () => {
       options: { mode: "budget", budgetTokens: 32_000, includeTree: false },
     });
     const file = plan.files.find((entry) => entry.path === "src/reexports.ts");
-    expect(file).toBeUndefined();
-    expect(plan.omitted.some((entry) => entry.path === "src/reexports.ts")).toBe(true);
+    expect(file).toBeDefined();
+    expect(file?.outlineFromSource || file?.outlineOnly).toBe(true);
+    expect(file?.maxChars).toBeLessThanOrEqual(20_000);
     expect(plan.files.some((entry) => entry.path === "src/main.ts")).toBe(true);
   });
 });

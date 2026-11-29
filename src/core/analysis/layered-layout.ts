@@ -539,7 +539,28 @@ export function computeLayeredLayout(
   );
   placeEdgeLabels(edges, positioned);
 
-  const bounds = fitBounds(positioned, padding);
+  const contentBoxes: Array<{ x: number; y: number; width: number; height: number }> = [
+    ...positioned,
+  ];
+  for (const edge of edges) {
+    for (let index = 0; index < edge.controls.length; index += 2) {
+      contentBoxes.push({
+        x: edge.controls[index]! - 2,
+        y: edge.controls[index + 1]! - 2,
+        width: 4,
+        height: 4,
+      });
+    }
+    if (!edge.labelVisible || !edge.label) continue;
+    const width = Math.ceil(edge.label.length * 6 + 10);
+    contentBoxes.push({
+      x: edge.labelX - width / 2,
+      y: edge.labelY - 11,
+      width,
+      height: 15,
+    });
+  }
+  const bounds = fitBounds(contentBoxes, padding);
 
   return {
     width: bounds.width,
@@ -562,44 +583,31 @@ function escapeXml(value: string): string {
 }
 
 /**
- * Splits a role into at most `maxLines` lines of `maxChars` characters.
- * The last line ends with an ellipsis when the role does not fit.
+ * Wraps a role into at most `maxLines` lines of `maxChars` characters. Text
+ * that does not fit is clipped at a word boundary without an ellipsis; the
+ * full role is always carried in the node tooltip.
  */
 export function wrapRoleLines(role: string, maxChars = 28, maxLines = 2): string[] {
   const clean = role.replace(/\s+/g, " ").trim();
   if (!clean) return [];
-  const limit = maxChars * maxLines;
-  const clipped = clean.length > limit ? `${clean.slice(0, limit - 1).trimEnd()}…` : clean;
   const lines: string[] = [];
   let current = "";
-  for (const word of clipped.split(" ")) {
-    if (!current) current = word;
-    else if (`${current} ${word}`.length <= maxChars) current += ` ${word}`;
-    else {
-      lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-
-  const result: string[] = [];
-  for (const line of lines) {
-    if (line.length <= maxChars) {
-      result.push(line);
+  for (const word of clean.split(" ")) {
+    const piece = word.length > maxChars ? word.slice(0, maxChars) : word;
+    const next = current ? `${current} ${piece}` : piece;
+    if (next.length <= maxChars) {
+      current = next;
       continue;
     }
-    for (let index = 0; index < line.length; index += maxChars) {
-      result.push(line.slice(index, index + maxChars));
+    if (current) {
+      lines.push(current);
+      current = "";
+      if (lines.length >= maxLines) return lines;
     }
+    current = piece;
   }
-  if (result.length > maxLines) {
-    const kept = result.slice(0, maxLines);
-    const last = kept[maxLines - 1]!;
-    kept[maxLines - 1] =
-      last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
-    return kept;
-  }
-  return result;
+  if (current && lines.length < maxLines) lines.push(current);
+  return lines;
 }
 
 function truncate(value: string, limit: number): string {

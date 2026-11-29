@@ -8,6 +8,10 @@ import {
 } from "../src/core/analysis/dependency-layout";
 import tailwindGraph from "./fixtures/graph-tailwindcss.json";
 import reactGraph from "./fixtures/graph-react.json";
+import zodGraph from "./fixtures/graph-zod.json";
+import { isToolingPath } from "../src/core/analysis/tooling-paths";
+import { wrapRoleLines } from "../src/core/analysis/layered-layout";
+import { inferKindHint } from "../src/core/analysis/system-diagram";
 
 const nodes = [
   { id: "src/a.ts", fileCount: 10 },
@@ -80,6 +84,50 @@ function graphLabels(graph: typeof reactGraph): Record<string, string> {
   return Object.fromEntries(graph.nodes.map((node) => [node.id, node.id.split("/").pop() ?? node.id]));
 }
 
+interface FixtureGraph {
+  nodes: Array<{ id: string; fileCount: number }>;
+  edges: Array<{ source: string; target: string; weight: number }>;
+}
+
+/** Peripheral off removes the tooling/support modules from the fixture. */
+function fixtureWithoutPeripheral(graph: FixtureGraph): FixtureGraph {
+  const ids = new Set(graph.nodes.filter((node) => !isToolingPath(node.id)).map((node) => node.id));
+  return {
+    nodes: graph.nodes.filter((node) => ids.has(node.id)),
+    edges: graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
+  };
+}
+
+function expectLabelsAdjacent(
+  nodes: FixtureGraph["nodes"],
+  positions: Map<string, { x: number; y: number }>,
+  radii: Map<string, number>,
+  labels: Array<{ id: string; x: number; y: number; width: number; height: number }>
+): void {
+  for (const label of labels) {
+    const position = positions.get(label.id);
+    const radius = radii.get(label.id);
+    expect(position).toBeDefined();
+    expect(radius).toBeGreaterThan(0);
+    const gap =
+      label.x >= position!.x
+        ? label.x - (position!.x + radius!)
+        : position!.x - radius! - (label.x + label.width);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(12);
+    expect(Math.abs(label.y + label.height / 2 - position!.y)).toBeLessThan(1);
+  }
+  for (let i = 0; i < labels.length; i++) {
+    for (let j = i + 1; j < labels.length; j++) {
+      const a = labels[i]!;
+      const b = labels[j]!;
+      const overlaps =
+        a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+      expect(overlaps).toBe(false);
+    }
+  }
+}
+
 describe("computeModuleLayeredLayout", () => {
   it("is deterministic across runs", () => {
     const first = computeModuleLayeredLayout(nodes, edges);
@@ -98,12 +146,24 @@ describe("computeModuleLayeredLayout", () => {
     expect(result.edges).toHaveLength(edges.length);
   });
 
-  it("routes every edge as a straight-segment polyline between ordered columns", () => {
+  it("routes forward edges as polylines and back edges as short cubic arcs", () => {
     const result = computeModuleLayeredLayout(nodes, edges);
     for (const edge of result.edges) {
-      expect(edge.path).toMatch(/^M .+ L /);
-      expect(edge.path).not.toMatch(/ C /);
       expect(edge.points.length).toBeGreaterThanOrEqual(2);
+      if (edge.back) {
+        expect(edge.path).toMatch(/^M .+ C /);
+        const from = result.positions.get(edge.source)!;
+        const to = result.positions.get(edge.target)!;
+        const minX = Math.min(from.x, to.x) - 40;
+        const maxX = Math.max(from.x, to.x) + 40;
+        for (const point of edge.points) {
+          expect(point.x).toBeGreaterThanOrEqual(minX);
+          expect(point.x).toBeLessThanOrEqual(maxX);
+        }
+      } else {
+        expect(edge.path).toMatch(/^M .+ L /);
+        expect(edge.path).not.toMatch(/ C /);
+      }
     }
     const xs = result.ranks.map((rank) =>
       Math.min(...rank.map((id) => result.positions.get(id)!.x))
@@ -226,6 +286,52 @@ describe("label placement and viewport", () => {
       expect(label.y).toBeGreaterThanOrEqual(bounds.minY);
       expect(label.x + label.width).toBeLessThanOrEqual(bounds.minX + bounds.width);
       expect(label.y + label.height).toBeLessThanOrEqual(bounds.minY + bounds.height);
+    }
+  });
+});
+
+describe("adjacent label placement on real graphs", () => {
+  const fixtures: Array<{ name: string; graph: FixtureGraph }> = [
+    { name: "zod", graph: zodGraph as FixtureGraph },
+    { name: "tailwindcss", graph: tailwindGraph as FixtureGraph },
+  ];
+
+  for (const { name, graph } of fixtures) {
+    for (const peripheral of [false, true]) {
+      it(`${name} keeps labels adjacent, non-overlapping and clear of edges (peripheral ${peripheral ? "on" : "off"})`, () => {
+        const scoped = peripheral ? graph : fixtureWithoutPeripheral(graph);
+        const labels = Object.fromEntries(
+          scoped.nodes.map((node) => [node.id, node.id.split("/").pop() ?? node.id])
+        );
+        const result = computeModuleLayeredLayout(scoped.nodes, scoped.edges, { labels });
+        expect(result.labels.length).toBeGreaterThan(0);
+        expectLabelsAdjacent(scoped.nodes, result.positions, result.radii, result.labels);
+        expectNoEdgeCrossesLabel(result.edges, result.labels);
+        expectNoEdgeCrossesNode(result.edges, result.positions, result.radii);
+      });
+    }
+  }
+});
+
+describe("system role wrapping and integration kinds", () => {
+  it("wraps long roles into two lines without an ellipsis", () => {
+    const lines = wrapRoleLines(
+      "Parses candidate class lists and compiles them into optimised stylesheet rules",
+      24,
+      2
+    );
+    expect(lines.length).toBeLessThanOrEqual(2);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line.length).toBeLessThanOrEqual(24);
+      expect(line).not.toContain("…");
+    }
+    expect(lines.join(" ")).not.toContain("…");
+  });
+
+  it("classifies integration adapters as libraries", () => {
+    for (const id of ["vite", "webpack", "turbopack", "browser", "@tailwindcss/postcss"]) {
+      expect(inferKindHint(id, [`packages/${id}/src/index.ts`])).toBe("library");
     }
   });
 });
