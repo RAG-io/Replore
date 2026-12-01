@@ -131,14 +131,14 @@ describe("quota backend failures", () => {
 describe("network limits are configurable", () => {
   it("exposes the environment defaults", () => {
     const parsed = envSchema.parse({});
-    expect(parsed.IP_QUESTIONS_PER_DAY).toBe(60);
-    expect(parsed.IP_AI_EXTRAS_PER_DAY).toBe(20);
+    expect(parsed.IP_QUESTIONS_PER_DAY).toBe(30);
+    expect(parsed.IP_AI_EXTRAS_PER_DAY).toBe(10);
     expect(parsed.IP_DIGESTS_PER_DAY).toBe(30);
   });
 
   it("reads the IP limits through the anti-abuse config", () => {
-    expect(ANTI_ABUSE.ipQuestionsPerDay).toBe(60);
-    expect(ANTI_ABUSE.ipAiExtrasPerDay).toBe(20);
+    expect(ANTI_ABUSE.ipQuestionsPerDay).toBe(30);
+    expect(ANTI_ABUSE.ipAiExtrasPerDay).toBe(10);
     expect(ANTI_ABUSE.ipDigestsPerDay).toBe(30);
   });
 });

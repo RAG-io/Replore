@@ -3,7 +3,9 @@ import { getRepo, resolveCommitSha } from "@/core/github/repo";
 import { getBlobContent } from "@/core/github/tree";
 import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
 import { resolveActor } from "@/core/quota/actor";
+import { checkBurstLimit } from "@/core/quota/burst";
 import { reserveCacheBytes } from "@/core/quota/quota";
+import { ANTI_ABUSE } from "@/core/config/limits";
 import { db } from "@/core/db/client";
 import { fileBlobCache } from "@/core/db/schema";
 import { eq } from "drizzle-orm";
@@ -36,6 +38,22 @@ export async function GET(
 
   const actor = await resolveActor(req.cookies, req.headers);
   const token = getGitHubByokToken(req.headers);
+
+  const burst = await checkBurstLimit(actor.id, "file", ANTI_ABUSE.fileTreeBurstPerMinute);
+  if (!burst.allowed) {
+    const response = NextResponse.json(
+      {
+        error: {
+          code: "BURST_LIMIT_EXCEEDED",
+          message: "Too many file requests. Wait a few seconds and try again.",
+          retryAfterSec: burst.resetSec,
+        },
+      },
+      { status: 429, headers: { "Retry-After": String(burst.resetSec) } }
+    );
+    if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
+    return response;
+  }
 
   try {
     const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.fileView, token);

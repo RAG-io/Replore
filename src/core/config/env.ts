@@ -62,14 +62,14 @@ export const envSchema = z.object({
 
   // LLM — Gemini Primary
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
-  GEMINI_SELECTOR_MODEL: z.string().default("gemini-2.5-flash"),
-  GEMINI_CHAT_MODEL: z.string().default("gemini-2.5-flash"),
+  GEMINI_MODEL: z.string().default("gemini-flash-lite-latest"),
+  GEMINI_SELECTOR_MODEL: z.string().default("gemini-flash-lite-latest"),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-flash-lite-latest"),
 
   // LLM — Fallback (OpenAI-compatible)
   FALLBACK_BASE_URL: z.string().default("https://api.groq.com/openai/v1"),
   FALLBACK_API_KEY: z.string().optional(),
-  FALLBACK_MODEL: z.string().default("llama-3.3-70b-versatile"),
+  FALLBACK_MODEL: z.string().default("openai/gpt-oss-120b"),
   LLM_TIMEOUT_MS: envNumber(30000),
 
   // Visitor quotas
@@ -78,9 +78,9 @@ export const envSchema = z.object({
   AI_EXTRAS_PER_DAY: envNumber(6),
   DIGESTS_PER_DAY: envNumber(10),
   CACHE_WRITE_MB_PER_DAY: envNumber(10),
-  IP_REPOS_PER_DAY: envNumber(20),
-  IP_QUESTIONS_PER_DAY: envNumber(60),
-  IP_AI_EXTRAS_PER_DAY: envNumber(20),
+  IP_REPOS_PER_DAY: envNumber(6),
+  IP_QUESTIONS_PER_DAY: envNumber(30),
+  IP_AI_EXTRAS_PER_DAY: envNumber(10),
   IP_DIGESTS_PER_DAY: envNumber(30),
 
   // Global breakers
@@ -105,6 +105,8 @@ export const envSchema = z.object({
   DIGEST_MAX_FILES: envNumber(1500),
   CONTEXT_CHAR_BUDGET: envNumber(120000),
   CACHE_GLOBAL_MAX_MB: envNumber(300),
+  MAX_INDEX_SNAPSHOTS: envNumber(300),
+  LLM_CALLS_RETENTION_DAYS: envNumber(90),
 
   CRON_SECRET: z.string().optional(),
   NEXT_PUBLIC_DEMO_VIDEO_URL: z.string().optional(),

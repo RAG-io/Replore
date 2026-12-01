@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   reserveGitHubOperation: vi.fn(),
   refundUnused: vi.fn(),
   readOverviewAiCache: vi.fn(),
+  resolveActor: vi.fn(),
+  checkBurstLimit: vi.fn(),
 }));
 
 vi.mock("../src/core/indexer/index-repo", () => ({
@@ -34,6 +36,8 @@ vi.mock("../src/core/github/budget", () => ({
 vi.mock("../src/core/analysis/overview-ai", () => ({
   readOverviewAiCache: mocks.readOverviewAiCache,
 }));
+vi.mock("../src/core/quota/actor", () => ({ resolveActor: mocks.resolveActor }));
+vi.mock("../src/core/quota/burst", () => ({ checkBurstLimit: mocks.checkBurstLimit }));
 
 import { GET as searchIndex } from "../src/app/api/repos/[owner]/[repo]/search-index/route";
 import { GET as tree } from "../src/app/api/repos/[owner]/[repo]/tree/route";
@@ -82,6 +86,8 @@ beforeEach(() => {
   mocks.resolveCommitSha.mockResolvedValue("abcdef123456");
   mocks.reserveGitHubOperation.mockResolvedValue({ refundUnused: mocks.refundUnused });
   mocks.readOverviewAiCache.mockResolvedValue(null);
+  mocks.resolveActor.mockResolvedValue({ id: "actor-1", ipHash: "ip-hash" });
+  mocks.checkBurstLimit.mockResolvedValue({ allowed: true, remaining: 59, resetSec: 60 });
 });
 
 describe("REPO_TOO_LARGE is a typed 422 on every index-backed route", () => {

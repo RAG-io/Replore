@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getRepo, resolveCommitSha } from "@/core/github/repo";
 import { getOrBuildRepoIndex } from "@/core/indexer/index-repo";
 import { getGitHubByokToken } from "@/core/github/byok";
+import { resolveActor } from "@/core/quota/actor";
+import { checkBurstLimit } from "@/core/quota/burst";
+import { ANTI_ABUSE } from "@/core/config/limits";
 import { GitHubBusyError, GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "@/core/github/budget";
 
 export const runtime = "nodejs";
@@ -76,6 +79,23 @@ export async function GET(
 ) {
   const { owner, repo } = await params;
   const token = getGitHubByokToken(req.headers);
+  const actor = await resolveActor(req.cookies, req.headers);
+
+  const burst = await checkBurstLimit(actor.id, "tree", ANTI_ABUSE.fileTreeBurstPerMinute);
+  if (!burst.allowed) {
+    const response = NextResponse.json(
+      {
+        error: {
+          code: "BURST_LIMIT_EXCEEDED",
+          message: "Too many file tree requests. Wait a few seconds and try again.",
+          retryAfterSec: burst.resetSec,
+        },
+      },
+      { status: 429, headers: { "Retry-After": String(burst.resetSec) } }
+    );
+    if (actor.cookieToSet) response.headers.set("Set-Cookie", actor.cookieToSet);
+    return response;
+  }
 
   try {
     const budget = await reserveGitHubOperation(GITHUB_OPERATION_ESTIMATES.open, token);

@@ -93,7 +93,7 @@ describe("Quota Configuration & Time Utilities", () => {
   });
 
   it("reflects Section 3.2 and Section 7 anti-abuse limits", () => {
-    expect(ANTI_ABUSE.ipReposPerDay).toBe(20);
+    expect(ANTI_ABUSE.ipReposPerDay).toBe(6);
     expect(ANTI_ABUSE.postBurstPerMinute).toBe(30);
     expect(ANTI_ABUSE.fileTreeBurstPerMinute).toBe(60);
   });
@@ -197,22 +197,26 @@ describe("Repository Quota Reservation & Meter Refresh", () => {
 
   it("enforces the shared network repository cap across visitor cookies", async () => {
     const ip = `ip_shared_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const actors = Array.from({ length: 7 }, (_, index) => `actor_shared_${index}_${ip}`);
+    const perActor = QUOTA_LIMITS.reposPerDay;
+    const networkCap = ANTI_ABUSE.ipReposPerDay;
+    const actorsNeeded = Math.ceil(networkCap / perActor);
 
-    for (const [index, actor] of actors.slice(0, 6).entries()) {
-      for (const repo of ["one", "two", "three"]) {
-        const res = await reserveRepoQuota(actor, ip, `repo/${index}-${repo}`);
+    let charged = 0;
+    for (let actorIndex = 0; actorIndex < actorsNeeded; actorIndex++) {
+      const actor = `actor_shared_${actorIndex}_${ip}`;
+      for (let slot = 0; slot < perActor && charged < networkCap; slot++) {
+        const res = await reserveRepoQuota(actor, ip, `repo/${actorIndex}-${slot}`);
         expect(res.allowed).toBe(true);
+        charged++;
       }
     }
+    expect(charged).toBe(networkCap);
 
-    expect((await reserveRepoQuota(actors[6]!, ip, "repo/6-one")).allowed).toBe(true);
-    expect((await reserveRepoQuota(actors[6]!, ip, "repo/6-two")).allowed).toBe(true);
-
-    const rejected = await reserveRepoQuota(actors[6]!, ip, "repo/6-three");
+    const fresh = `actor_shared_fresh_${ip}`;
+    const rejected = await reserveRepoQuota(fresh, ip, "repo/fresh");
     expect(rejected.allowed).toBe(false);
-    expect(rejected.used).toBe(2);
-    expect(rejected.limit).toBe(3);
+    expect(rejected.used).toBe(0);
+    expect(rejected.limit).toBe(perActor);
   });
 
   it("dispatches QUOTA_UPDATED_EVENT for immediate UI meter refresh", () => {
