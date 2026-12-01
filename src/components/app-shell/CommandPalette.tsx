@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { repoPath } from "@/lib/repo-params";
+import { githubByokHeaders } from "@/lib/byok";
 import { clearAllSessions } from "@/lib/chat-store";
 import { buildMarkdownReport } from "@/core/report/markdown-report";
 import type { OverviewData } from "@/core/analysis/overview";
@@ -155,8 +156,8 @@ export function CommandPalette({
       const shaQuery = commitSha ? `?sha=${encodeURIComponent(commitSha)}` : "";
       const base = `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
       const [overviewResponse, diagramResponse] = await Promise.all([
-        fetch(`${base}/overview${shaQuery}`),
-        fetch(`${base}/diagram/system${shaQuery}`).catch(() => null),
+        fetch(`${base}/overview${shaQuery}`, { headers: githubByokHeaders() }),
+        fetch(`${base}/diagram/system${shaQuery}`, { headers: githubByokHeaders() }).catch(() => null),
       ]);
       if (!overviewResponse.ok) throw new Error("Report unavailable");
       const data = (await overviewResponse.json()) as OverviewData;

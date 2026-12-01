@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRepoSession } from "@/components/repo/RepoSessionProvider";
 import { useShellPageAction } from "@/components/app-shell/page-action";
 import { repoPath } from "@/lib/repo-params";
+import { geminiByokHeaders, githubByokHeaders } from "@/lib/byok";
 import { friendlyErrorMessage, formatResetTimeLocal } from "@/lib/error-messages";
 import { languageColor } from "@/lib/language-colors";
 import { OVERVIEW_SURFACES } from "@/lib/provenance";
@@ -149,7 +150,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
         const sha = session.commitSha ? `?sha=${encodeURIComponent(session.commitSha)}` : "";
         const res = await fetch(
           `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/overview${sha}`,
-          { signal: controller.signal }
+          { signal: controller.signal, headers: githubByokHeaders() }
         );
         const data = await res.json().catch(() => null);
         if (ignore) return;
@@ -182,11 +183,11 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
       setAiState("loading");
       setAiReason(null);
       try {
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (typeof window !== "undefined") {
-          const geminiKey = localStorage.getItem("replore_gemini_api_key");
-          if (geminiKey) headers["x-replore-gemini-key"] = geminiKey;
-        }
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          ...githubByokHeaders(),
+          ...geminiByokHeaders(),
+        };
         const res = await fetch(
           `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/overview/ai`,
           {
@@ -260,7 +261,8 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
     let ignore = false;
     const sha = session.commitSha ? `?sha=${encodeURIComponent(session.commitSha)}` : "";
     fetch(
-      `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/diagram/system${sha}`
+      `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/diagram/system${sha}`,
+      { headers: githubByokHeaders() }
     )
       .then(async (response) => {
         if (!response.ok) return null;

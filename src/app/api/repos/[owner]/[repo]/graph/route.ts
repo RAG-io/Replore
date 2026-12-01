@@ -7,6 +7,7 @@ import {
 } from "@/core/indexer/index-repo";
 import type { PersistedGraph } from "@/core/analysis/graph-builder";
 import { env } from "@/core/config/env";
+import { getGitHubByokToken } from "@/core/github/byok";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -80,6 +81,7 @@ export async function GET(
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
   const { owner, repo } = await params;
+  const token = getGitHubByokToken(request.headers);
   const requestedSha = request.nextUrl.searchParams.get("sha");
 
   let commitSha = requestedSha;
@@ -113,7 +115,7 @@ export async function GET(
   }
 
   try {
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
     if (index.commitSha !== commitSha) {
       return NextResponse.json(
         { error: { code: "INDEX_REQUIRED", message: "The requested index version is not available." } },

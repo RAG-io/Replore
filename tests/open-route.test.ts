@@ -166,6 +166,29 @@ describe("POST /open", () => {
     );
   });
 
+  it("forwards a visitor GitHub token to every GitHub call", async () => {
+    mocks.getGitHubByokToken.mockReturnValue("ghp_visitor");
+    const response = await POST(request(), {
+      params: Promise.resolve({ owner: "acme", repo: "project" }),
+    });
+    await response.text();
+
+    expect(mocks.getOrBuildRepoIndex).toHaveBeenCalledWith(
+      "acme",
+      "project",
+      "abcdef123456",
+      "ghp_visitor",
+      expect.any(Function)
+    );
+    expect(mocks.getRepo).toHaveBeenCalledWith("acme", "project", "ghp_visitor");
+    expect(mocks.resolveCommitSha).toHaveBeenCalledWith(
+      "acme",
+      "project",
+      "main",
+      "ghp_visitor"
+    );
+  });
+
   it("refunds the reserved repository slot when indexing fails", async () => {
     mocks.getOrBuildRepoIndex.mockRejectedValue(new Error("INDEX_FAILED: parser crashed"));
     const response = await POST(request(), {

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize from "rehype-sanitize";
+import { githubByokHeaders } from "@/lib/byok";
 import {
   AlertTriangle,
   Check,
@@ -135,7 +136,9 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
       setTreeError(null);
     });
 
-    fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`)
+    fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`, {
+      headers: githubByokHeaders(),
+    })
       .then(async (response) => {
         const payload = (await response.json()) as {
           tree?: TreeNode[];
@@ -168,7 +171,8 @@ export function FilesView({ owner, repo }: { owner: string; repo: string }) {
 
       try {
         const response = await fetch(
-          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file?path=${encodeURIComponent(path)}`
+          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file?path=${encodeURIComponent(path)}`,
+          { headers: githubByokHeaders() }
         );
         const payload = (await response.json()) as LoadedFile & {
           error?: { message?: string };

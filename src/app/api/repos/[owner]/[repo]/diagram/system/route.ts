@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveActor } from "@/core/quota/actor";
 import { getActorQuotaUsage } from "@/core/quota/quota";
-import { getGeminiByokKey } from "@/core/github/byok";
+import { getGeminiByokKey, getGitHubByokToken } from "@/core/github/byok";
 import {
   getLatestReadyIndexRef,
   getOrBuildRepoIndex,
@@ -81,6 +81,7 @@ export async function GET(
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
   const { owner, repo } = await params;
+  const token = getGitHubByokToken(request.headers);
   const requestedSha = request.nextUrl.searchParams.get("sha");
   if (requestedSha && !SHA_PATTERN.test(requestedSha)) {
     return jsonError("INVALID_INPUT", "Invalid commit SHA.", 400);
@@ -91,7 +92,7 @@ export async function GET(
   const commitSha = resolved.commitSha!;
 
   try {
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
     const raw = await readSystemDiagramRaw(owner, repo, commitSha, index);
     if (!raw) {
       const diagram = buildDeterministicSystemDiagram(index);
@@ -134,6 +135,7 @@ export async function POST(
   const { owner, repo } = await params;
   const actor = await resolveActor(request.cookies, request.headers);
   const apiKey = getGeminiByokKey(request.headers) ?? undefined;
+  const token = getGitHubByokToken(request.headers);
 
   const body = await request.json().catch(() => ({}));
   const parsedBody = bodySchema.safeParse(body);
@@ -151,7 +153,7 @@ export async function POST(
   const commitSha = resolved.commitSha!;
 
   try {
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
     if (index.commitSha !== commitSha) {
       const response = jsonError(
         "INDEX_REQUIRED",

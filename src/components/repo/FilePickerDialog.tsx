@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { FileCode2, Search, X } from "lucide-react";
+import { githubByokHeaders } from "@/lib/byok";
 
 interface TreeNode {
   name: string;
@@ -52,6 +53,7 @@ export function FilePickerDialog({
 
     fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`, {
       signal: controller.signal,
+      headers: githubByokHeaders(),
     })
       .then(async (response) => {
         const payload = (await response.json()) as {

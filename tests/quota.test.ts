@@ -195,6 +195,26 @@ describe("Repository Quota Reservation & Meter Refresh", () => {
     expect(r4.limit).toBe(3);
   });
 
+  it("enforces the shared network repository cap across visitor cookies", async () => {
+    const ip = `ip_shared_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const actors = Array.from({ length: 7 }, (_, index) => `actor_shared_${index}_${ip}`);
+
+    for (const [index, actor] of actors.slice(0, 6).entries()) {
+      for (const repo of ["one", "two", "three"]) {
+        const res = await reserveRepoQuota(actor, ip, `repo/${index}-${repo}`);
+        expect(res.allowed).toBe(true);
+      }
+    }
+
+    expect((await reserveRepoQuota(actors[6]!, ip, "repo/6-one")).allowed).toBe(true);
+    expect((await reserveRepoQuota(actors[6]!, ip, "repo/6-two")).allowed).toBe(true);
+
+    const rejected = await reserveRepoQuota(actors[6]!, ip, "repo/6-three");
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.used).toBe(2);
+    expect(rejected.limit).toBe(3);
+  });
+
   it("dispatches QUOTA_UPDATED_EVENT for immediate UI meter refresh", () => {
     let eventFired = false;
     let detailReceived: unknown = null;

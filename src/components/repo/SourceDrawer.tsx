@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Check, Copy, ExternalLink, FileSearch, X } from "lucide-react";
 import type { ResolvedCitation } from "@/lib/citation-tokens";
 import { repoPath } from "@/lib/repo-params";
+import { githubByokHeaders } from "@/lib/byok";
 import type { LoadedFile } from "@/lib/file-types";
 import { CodeViewer } from "./CodeViewer";
 import { formatLineRange } from "@/lib/file-links";
@@ -42,7 +43,7 @@ export function SourceDrawer({
       `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/file?path=${encodeURIComponent(
         citation.path
       )}`,
-      { signal: controller.signal }
+      { signal: controller.signal, headers: githubByokHeaders() }
     )
       .then(async (response) => {
         const payload = (await response.json()) as LoadedFile & {

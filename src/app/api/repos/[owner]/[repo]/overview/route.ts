@@ -10,6 +10,7 @@ import type { OverviewData } from "@/core/analysis/overview";
 import { buildOverviewData } from "@/core/analysis/overview";
 import { readOverviewAiCache } from "@/core/analysis/overview-ai";
 import { GITHUB_OPERATION_ESTIMATES, reserveGitHubOperation } from "@/core/github/budget";
+import { getGitHubByokToken } from "@/core/github/byok";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +59,7 @@ export async function GET(
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
   const { owner, repo } = await params;
+  const token = getGitHubByokToken(request.headers);
   const requestedSha = request.nextUrl.searchParams.get("sha");
 
   let commitSha = requestedSha;
@@ -92,7 +94,7 @@ export async function GET(
   }
 
   try {
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
     if (index.commitSha !== commitSha) {
       return NextResponse.json(
         { error: { code: "INDEX_REQUIRED", message: "The requested index version is not available." } },
@@ -101,7 +103,7 @@ export async function GET(
     }
 
     const [{ meta, languages }, ai] = await Promise.all([
-      loadMetadata(owner, repo),
+      loadMetadata(owner, repo, token),
       readOverviewAiCache(owner, repo, commitSha),
     ]);
 

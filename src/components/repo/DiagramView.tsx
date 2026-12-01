@@ -43,6 +43,7 @@ import {
   KIND_FILL,
 } from "@/core/analysis/layered-layout";
 import { repoPath } from "@/lib/repo-params";
+import { geminiByokHeaders, githubByokHeaders } from "@/lib/byok";
 import { friendlyErrorMessage } from "@/lib/error-messages";
 import { DIAGRAM_SURFACES } from "@/lib/provenance";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
@@ -464,7 +465,8 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
       setError(null);
       try {
         const response = await fetch(
-          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/graph`
+          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/graph`,
+          { headers: githubByokHeaders() }
         );
         const payload = (await response.json()) as GraphResponse;
         if (ignore) return;
@@ -1396,7 +1398,7 @@ function SystemDesignPanel({
       setStatus("loading");
       setMessage(null);
       try {
-        const response = await fetch(endpoint);
+        const response = await fetch(endpoint, { headers: githubByokHeaders() });
         const data = (await response.json()) as SystemResponse;
         if (ignore) return;
         if (response.status === 404) {
@@ -1439,7 +1441,7 @@ function SystemDesignPanel({
     try {
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...githubByokHeaders(), ...geminiByokHeaders() },
         body: JSON.stringify({}),
       });
       const data = (await response.json()) as SystemResponse;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveActor } from "@/core/quota/actor";
 import { getActorQuotaUsage, refundCounter, reserveAiExtraQuota } from "@/core/quota/quota";
-import { getGeminiByokKey } from "@/core/github/byok";
+import { getGeminiByokKey, getGitHubByokToken } from "@/core/github/byok";
 import {
   getLatestReadyIndexRef,
   getOrBuildRepoIndex,
@@ -27,6 +27,7 @@ export async function POST(
   const { owner, repo } = await params;
   const actor = await resolveActor(request.cookies, request.headers);
   const apiKey = getGeminiByokKey(request.headers);
+  const token = getGitHubByokToken(request.headers);
 
   const body = await request.json().catch(() => ({}));
   const parsedBody = bodySchema.safeParse(body);
@@ -93,7 +94,7 @@ export async function POST(
   }
 
   try {
-    const index = await getOrBuildRepoIndex(owner, repo, commitSha);
+    const index = await getOrBuildRepoIndex(owner, repo, commitSha, token);
     const generated = await generateOverviewAiUncached({
       owner,
       repo,

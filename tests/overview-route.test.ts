@@ -160,7 +160,28 @@ describe("GET /overview", () => {
       { params: Promise.resolve({ owner: "acme", repo: "project" }) }
     );
     expect(response.status).toBe(200);
-    expect(mocks.getOrBuildRepoIndex).toHaveBeenCalledWith("acme", "project", "abcdef123456");
+    expect(mocks.getOrBuildRepoIndex).toHaveBeenCalledWith(
+      "acme",
+      "project",
+      "abcdef123456",
+      undefined
+    );
+  });
+
+  it("forwards a visitor GitHub token when the index is rebuilt", async () => {
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/repos/acme/project/overview", {
+        headers: { "x-replore-github-token": "ghp_visitor" },
+      }),
+      { params: Promise.resolve({ owner: "acme", repo: "project" }) }
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.getOrBuildRepoIndex).toHaveBeenCalledWith(
+      "acme",
+      "project",
+      "abcdef123456",
+      "ghp_visitor"
+    );
   });
 
   it("returns INDEX_REQUIRED when the repository has never been opened", async () => {

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   resolveActor: vi.fn(),
   getActorQuotaUsage: vi.fn(),
   getGeminiByokKey: vi.fn(),
+  getGitHubByokToken: vi.fn(),
   getLatestReadyIndexRef: vi.fn(),
   getReadyIndexVersion: vi.fn(),
   getOrBuildRepoIndex: vi.fn(),
@@ -17,7 +18,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/core/quota/actor", () => ({ resolveActor: mocks.resolveActor }));
 vi.mock("../src/core/quota/quota", () => ({ getActorQuotaUsage: mocks.getActorQuotaUsage }));
-vi.mock("../src/core/github/byok", () => ({ getGeminiByokKey: mocks.getGeminiByokKey }));
+vi.mock("../src/core/github/byok", () => ({
+  getGeminiByokKey: mocks.getGeminiByokKey,
+  getGitHubByokToken: mocks.getGitHubByokToken,
+}));
 vi.mock("../src/core/indexer/index-repo", () => ({
   INDEX_VERSION: 5,
   getLatestReadyIndexRef: mocks.getLatestReadyIndexRef,
@@ -124,6 +128,18 @@ describe("GET /diagram/system", () => {
     expect(body.cached).toBe(false);
     expect(body.deterministic).toBe(true);
     expect(body.message).toBe("AI summary unavailable, showing file structure only");
+  });
+
+  it("passes a visitor GitHub token to an index rebuild", async () => {
+    mocks.getGitHubByokToken.mockReturnValue("ghp_visitor");
+    const response = await GET(getRequest(), params);
+    expect(response.status).toBe(200);
+    expect(mocks.getOrBuildRepoIndex).toHaveBeenCalledWith(
+      "acme",
+      "project",
+      "abcdef123456",
+      "ghp_visitor"
+    );
   });
 
   it("returns the cached design with Mermaid text", async () => {

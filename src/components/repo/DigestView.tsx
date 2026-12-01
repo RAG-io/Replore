@@ -17,6 +17,7 @@ import {
 import { renderAsciiTree } from "@/core/digest/ascii-tree";
 import { friendlyErrorMessage } from "@/lib/error-messages";
 import { repoPath } from "@/lib/repo-params";
+import { githubByokHeaders } from "@/lib/byok";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { DIGEST_SURFACE } from "@/lib/provenance";
 import { useShellPageAction } from "@/components/app-shell/page-action";
@@ -147,7 +148,8 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
       setTreeError(null);
       try {
         const response = await fetch(
-          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`
+          `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`,
+          { headers: githubByokHeaders() }
         );
         const data = (await response.json()) as TreePayload;
         if (ignore) return;
@@ -219,7 +221,7 @@ export function DigestView({ owner, repo }: { owner: string; repo: string }) {
         `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/digest`,
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...githubByokHeaders() },
           body: JSON.stringify({
             mode,
             ...(mode === "budget" ? { budgetTokens } : {}),

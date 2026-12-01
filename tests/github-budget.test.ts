@@ -45,4 +45,10 @@ describe("GitHub visitor-token safety", () => {
     expect(getGitHubByokToken({ get: (name) => name === "authorization" ? "Bearer ghp_CANARY123" : null })).toBeUndefined();
     expect(redactGitHubToken("token github_pat_abcdef123 failed")).toBe("token [REDACTED_GITHUB_TOKEN] failed");
   });
+
+  it("rejects malformed header values instead of forwarding them", () => {
+    expect(getGitHubByokToken({ get: () => "ghp_has space" })).toBeUndefined();
+    expect(getGitHubByokToken({ get: () => "x".repeat(201) })).toBeUndefined();
+    expect(getGitHubByokToken({ get: () => "   " })).toBeUndefined();
+  });
 });

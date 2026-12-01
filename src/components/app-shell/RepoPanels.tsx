@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { githubByokHeaders } from "@/lib/byok";
 import {
   Check,
   ExternalLink,
@@ -484,7 +485,9 @@ export function RepoSwitchDialog({
     setResolving(true);
     setError("");
     try {
-      const response = await fetch(`/api/repos/resolve?input=${encodeURIComponent(trimmed)}`);
+      const response = await fetch(`/api/repos/resolve?input=${encodeURIComponent(trimmed)}`, {
+        headers: githubByokHeaders(),
+      });
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data.error?.message || "This repository could not be resolved.");

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   reserveAiExtraQuota: vi.fn(),
   refundCounter: vi.fn(),
   getGeminiByokKey: vi.fn(),
+  getGitHubByokToken: vi.fn(),
   getLatestReadyIndexRef: vi.fn(),
   getReadyIndexVersion: vi.fn(),
   getOrBuildRepoIndex: vi.fn(),
@@ -21,7 +22,10 @@ vi.mock("../src/core/quota/quota", () => ({
   reserveAiExtraQuota: mocks.reserveAiExtraQuota,
   refundCounter: mocks.refundCounter,
 }));
-vi.mock("../src/core/github/byok", () => ({ getGeminiByokKey: mocks.getGeminiByokKey }));
+vi.mock("../src/core/github/byok", () => ({
+  getGeminiByokKey: mocks.getGeminiByokKey,
+  getGitHubByokToken: mocks.getGitHubByokToken,
+}));
 vi.mock("../src/core/indexer/index-repo", () => ({
   INDEX_VERSION: 5,
   getLatestReadyIndexRef: mocks.getLatestReadyIndexRef,

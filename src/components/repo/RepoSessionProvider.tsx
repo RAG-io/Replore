@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useMemo, useCall
 import { addRecent, getRecents, QUOTA_UPDATED_EVENT } from "@/lib/recents";
 import { friendlyErrorMessage, formatResetTimeLocal } from "@/lib/error-messages";
 import { repoPath } from "@/lib/repo-params";
+import { githubByokHeaders } from "@/lib/byok";
 import { Clock, X } from "lucide-react";
 import Link from "next/link";
 
@@ -130,6 +131,7 @@ export function RepoSessionProvider({
     try {
       const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/open`, {
         method: "POST",
+        headers: githubByokHeaders(),
       });
 
       if (!res.ok && !res.headers.get("content-type")?.includes("ndjson")) {

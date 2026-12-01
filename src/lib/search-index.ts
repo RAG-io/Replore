@@ -1,4 +1,5 @@
 import MiniSearch from "minisearch";
+import { githubByokHeaders } from "./byok";
 
 export interface SearchIndexFile {
   path: string;
@@ -162,7 +163,7 @@ export async function fetchSearchIndex(
   const query = sha ? `?sha=${encodeURIComponent(sha)}` : "";
   const response = await fetch(
     `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/search-index${query}`,
-    { signal }
+    { signal, headers: githubByokHeaders() }
   );
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as
