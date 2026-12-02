@@ -27,7 +27,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      # pnpm/action-setup@v4 only understands pnpm up to v11; pnpm 12 support
+      # landed in v6.1.0, so keep this on the v6 line.
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.11.2
 
