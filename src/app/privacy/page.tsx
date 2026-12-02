@@ -1,5 +1,13 @@
+import type { Metadata } from "next";
 import { LandingHeader } from "@/components/landing/LandingHeader";
 import { LandingFooter } from "@/components/landing/LandingFooter";
+
+export const metadata: Metadata = {
+  title: "Privacy — Replore",
+  description:
+    "What Replore stores: no accounts, no private repositories, local-only keys and chat history, and hashed IP addresses for daily quota limits.",
+  alternates: { canonical: "/privacy" },
+};
 
 const POINTS = [
   {

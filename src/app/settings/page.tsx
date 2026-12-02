@@ -36,6 +36,9 @@ export default function SettingsPage() {
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [clearedSuccess, setClearedSuccess] = useState(false);
   const [showClearDialog, setShowClearDialog] = useState(false);
+  type KeyTest = { status: "idle" | "testing" | "ok" | "error"; message?: string };
+  const [geminiTest, setGeminiTest] = useState<KeyTest>({ status: "idle" });
+  const [githubTest, setGithubTest] = useState<KeyTest>({ status: "idle" });
 
   const [quota, setQuota] = useState<QuotaData | null>(null);
   const [loadingQuota, setLoadingQuota] = useState(false);
@@ -73,6 +76,39 @@ export default function SettingsPage() {
       ignore = true;
     };
   }, [fetchQuota]);
+
+  const testKey = async (provider: "gemini" | "github") => {
+    const key = (provider === "gemini" ? geminiKey : githubToken).trim();
+    const setResult = provider === "gemini" ? setGeminiTest : setGithubTest;
+    if (!key) {
+      setResult({ status: "error", message: "Enter a key first." });
+      return;
+    }
+    setResult({ status: "testing" });
+    try {
+      const response = await fetch("/api/settings/test-key", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(provider === "gemini"
+            ? { "x-replore-gemini-key": key }
+            : { "x-replore-github-token": key }),
+        },
+        body: JSON.stringify({ provider }),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        error?: { message?: string };
+      };
+      setResult(
+        response.ok && data.ok
+          ? { status: "ok", message: "Key works." }
+          : { status: "error", message: data.error?.message ?? "That key was rejected." }
+      );
+    } catch {
+      setResult({ status: "error", message: "Could not test the key right now." });
+    }
+  };
 
   const handleSaveKeys = (e: React.FormEvent) => {
     e.preventDefault();
@@ -234,12 +270,20 @@ export default function SettingsPage() {
                   </p>
                 </div>
               </div>
-              {savedSuccess && (
-                <span className="flex items-center gap-1.5 rounded-[4px] border border-[var(--success)]/25 bg-[var(--success)]/10 px-2 py-1 font-mono text-[10px] text-[var(--success)]">
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                  <span>Saved locally</span>
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {(geminiKey.trim() || githubToken.trim()) && (
+                  <span className="flex items-center gap-1.5 rounded-[4px] border border-[var(--primary)]/25 bg-[var(--primary-soft)] px-2 py-1 font-mono text-[10px] text-[var(--primary-hover)]">
+                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                    <span>Using your key</span>
+                  </span>
+                )}
+                {savedSuccess && (
+                  <span className="flex items-center gap-1.5 rounded-[4px] border border-[var(--success)]/25 bg-[var(--success)]/10 px-2 py-1 font-mono text-[10px] text-[var(--success)]">
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                    <span>Saved locally</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             <form onSubmit={handleSaveKeys} className="space-y-5 p-4">
@@ -285,6 +329,26 @@ export default function SettingsPage() {
                     {showGemini ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
                   </button>
                 </div>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void testKey("gemini")}
+                    disabled={geminiTest.status === "testing"}
+                    className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-[10px] text-[var(--text-muted)] transition-colors hover:text-[var(--text)] disabled:opacity-60"
+                  >
+                    {geminiTest.status === "testing" ? "Testing…" : "Test key"}
+                  </button>
+                  {geminiTest.status === "ok" && (
+                    <span className="flex items-center gap-1 font-mono text-[10px] text-[var(--success)]">
+                      <Check className="h-3 w-3" aria-hidden="true" /> {geminiTest.message}
+                    </span>
+                  )}
+                  {geminiTest.status === "error" && (
+                    <span className="flex items-center gap-1 font-mono text-[10px] text-[var(--danger)]">
+                      <AlertTriangle className="h-3 w-3" aria-hidden="true" /> {geminiTest.message}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* GitHub Personal Access Token */}
@@ -294,11 +358,11 @@ export default function SettingsPage() {
                     <span>GitHub Personal Access Token (Optional)</span>
                     {githubToken ? (
                       <span className="flex items-center gap-1 font-mono text-[10px] font-normal text-[var(--success)]">
-                        <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Configured (5,000 req/hr)
+                        <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Configured · higher rate limit
                       </span>
                     ) : (
                       <span className="font-mono text-[10px] font-normal text-[var(--text-subtle)]">
-                        Shared pool rate limit (60 req/hr)
+                        Shared pool · 60 req/hr
                       </span>
                     )}
                   </label>
@@ -328,6 +392,29 @@ export default function SettingsPage() {
                   >
                     {showGithub ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
                   </button>
+                </div>
+                <p className="text-[10px] leading-relaxed text-[var(--text-subtle)]">
+                  Raises GitHub rate limits. Public repositories only.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void testKey("github")}
+                    disabled={githubTest.status === "testing"}
+                    className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-[10px] text-[var(--text-muted)] transition-colors hover:text-[var(--text)] disabled:opacity-60"
+                  >
+                    {githubTest.status === "testing" ? "Testing…" : "Test token"}
+                  </button>
+                  {githubTest.status === "ok" && (
+                    <span className="flex items-center gap-1 font-mono text-[10px] text-[var(--success)]">
+                      <Check className="h-3 w-3" aria-hidden="true" /> {githubTest.message}
+                    </span>
+                  )}
+                  {githubTest.status === "error" && (
+                    <span className="flex items-center gap-1 font-mono text-[10px] text-[var(--danger)]">
+                      <AlertTriangle className="h-3 w-3" aria-hidden="true" /> {githubTest.message}
+                    </span>
+                  )}
                 </div>
               </div>
 

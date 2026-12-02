@@ -5,12 +5,21 @@
 
 export const ERROR_CODES = [
   "INVALID_INPUT",
+  "INVALID_REQUEST",
+  "VALIDATION_ERROR",
+  "BAD_REQUEST",
   "REPO_NOT_FOUND",
   "REPO_PRIVATE_UNSUPPORTED",
   "REPO_TOO_LARGE",
+  "ARCHIVE_TOO_LARGE",
+  "ARCHIVE_FAILED",
   "DIGEST_TOO_LARGE",
   "INDEX_REQUIRED",
   "INDEX_FAILED",
+  "FILE_NOT_FOUND",
+  "FILE_LOAD_FAILED",
+  "TREE_FAILED",
+  "DIAGRAM_FAILED",
   "QUOTA_REPOS_EXHAUSTED",
   "QUOTA_QUESTIONS_EXHAUSTED",
   "QUOTA_AI_EXTRAS_EXHAUSTED",
@@ -22,7 +31,15 @@ export const ERROR_CODES = [
   "GITHUB_RATE_LIMITED",
   "LLM_UNAVAILABLE",
   "LLM_INVALID_OUTPUT",
+  "BURST_LIMIT_EXCEEDED",
+  "LLM_TIMEOUT",
+  "LLM_ERROR",
+  "LLM_STREAM_ERROR",
+  "CLIENT_ABORTED",
+  "UNAUTHORIZED",
+  "FORBIDDEN",
   "INTERNAL",
+  "INTERNAL_ERROR",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -77,6 +94,25 @@ export function friendlyErrorMessage(
   switch (code) {
     case "INVALID_INPUT":
       return "That repository name or URL is not valid. Use owner/repo, for example colinhacks/zod.";
+    case "INVALID_REQUEST":
+    case "VALIDATION_ERROR":
+    case "BAD_REQUEST":
+      return "That request was not valid. Check the repository name and try again.";
+    case "FILE_NOT_FOUND":
+      return "That file is not part of this repository's prepared index. Pick another path.";
+    case "FILE_LOAD_FAILED":
+    case "TREE_FAILED":
+      return "We could not read that part of the repository. Try again in a moment.";
+    case "DIAGRAM_FAILED":
+      return "The diagram could not be prepared this time. Your AI allowance was not used.";
+    case "ARCHIVE_TOO_LARGE":
+      return "This repository archive is larger than the free tier allows. Try a smaller repository.";
+    case "ARCHIVE_FAILED":
+      return "The repository download did not complete. Please try again.";
+    case "UNAUTHORIZED":
+      return "This action needs a valid session. Reload the page and try again.";
+    case "FORBIDDEN":
+      return "This action is not available for this request.";
     case "REPO_NOT_FOUND":
       return "We could not find that public repository on GitHub. Check the spelling and try again.";
     case "REPO_PRIVATE_UNSUPPORTED":

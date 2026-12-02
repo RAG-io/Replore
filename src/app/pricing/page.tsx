@@ -1,14 +1,47 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { LandingHeader } from "@/components/landing/LandingHeader";
 import { LandingFooter } from "@/components/landing/LandingFooter";
+import { QUOTA_LIMITS } from "@/core/config/limits";
 import { Check } from "lucide-react";
 
+export const metadata: Metadata = {
+  title: "Pricing — free daily limits, no sign-up — Replore",
+  description:
+    "Replore is free with no account. See the daily limits for repositories, chat questions, AI extras, digests and cache writes, and how bring-your-own-key raises them.",
+  alternates: { canonical: "/pricing" },
+};
+
+function perDay(value: number): string {
+  return `${value.toLocaleString("en-US")} per UTC day`;
+}
+
 const LIMITS = [
-  { name: "Public Repositories", limit: "3 per UTC day", note: "Opening a curated repo with a ready index, or re-opening a cached repo, is free" },
-  { name: "Chat Questions", limit: "15 per UTC day", note: "Codebase Q&A with citations checked against source lines read" },
-  { name: "AI Extras", limit: "6 per UTC day", note: "Overview summaries and system-design generation on a cache miss" },
-  { name: "Digests", limit: "10 per UTC day", note: "One text file of the repository's key files, ready to paste into an AI assistant; built without AI" },
-  { name: "Cache Writes", limit: "10 MB per UTC day", note: "Fast on-demand file and syntax highlight cache" },
+  {
+    name: "Public Repositories",
+    limit: perDay(QUOTA_LIMITS.reposPerDay),
+    note: "Opening a curated repo with a ready index, or re-opening a cached repo, is free",
+  },
+  {
+    name: "Chat Questions",
+    limit: perDay(QUOTA_LIMITS.questionsPerDay),
+    note: "Codebase Q&A with citations checked against source lines read",
+  },
+  {
+    name: "AI Extras",
+    limit: perDay(QUOTA_LIMITS.aiExtrasPerDay),
+    note: "Overview summaries and system-design generation on a cache miss",
+  },
+  {
+    name: "Digests",
+    limit: perDay(QUOTA_LIMITS.digestsPerDay),
+    note: "One text file of the repository's key files, ready to paste into an AI assistant; built without AI",
+  },
+  {
+    name: "Cache Writes",
+    limit: `${Math.round(QUOTA_LIMITS.fileCacheBytesPerDay / (1024 * 1024))} MB per UTC day`,
+    note: "Fast on-demand file and syntax highlight cache",
+  },
 ];
 
 const FAQS = [

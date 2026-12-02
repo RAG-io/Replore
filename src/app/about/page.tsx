@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
 import { LandingHeader } from "@/components/landing/LandingHeader";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { GithubIcon } from "@/components/brand/GithubIcon";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { PROVENANCE_META, type Provenance } from "@/lib/provenance";
+
+export const metadata: Metadata = {
+  title: "How Replore works — source-checked citations and deterministic diagrams",
+  description:
+    "How Replore indexes a public repository, verifies citations against source lines, and builds dependency and system diagrams without hallucinated structure.",
+  alternates: { canonical: "/about" },
+};
 
 const SECTIONS: Array<{ id: string; title: string; body: string; note?: string }> = [
   {
