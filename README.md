@@ -1,63 +1,99 @@
-# Replore — Code Intelligence for Builders
+# Replore
 
-> Understand any repository. Explore its structure, languages and architecture — and ask questions you can verify.
+Replore turns any public GitHub repository into something you can read: a
+source-checked overview, a file explorer, answers with line citations,
+dependency and system diagrams, and a copy-ready digest. It is free, needs no
+account, and runs on free-tier infrastructure.
 
-Replore is a free-tier-first web application designed to help developers—especially beginners who have never contributed to open source—chat with any public GitHub repository, browse and understand its existing issues with AI guidance, and follow step-by-step contribution plans.
+## What it does
 
----
+- **Overview** — languages, tech stack, workspace packages, entry points,
+  largest files, most-imported modules and an optional AI summary whose paths
+  must exist in the repository tree.
+- **Chat** — ask questions about the code. Every citation is checked against
+  the source lines that were actually loaded; unchecked references are
+  downgraded to plain text instead of linking to code that does not exist.
+- **Files** — browse the prepared index with syntax highlighting, symbol
+  outlines and line-number links.
+- **Diagram** — a deterministic dependency graph and a high-level system view.
+  Internal imports come from Tree-sitter parsing, not an LLM. Shared "sink"
+  modules are collapsed by default so the graph stays readable.
+- **Digest** — one text file of the repository's key files, sized to a token
+  budget and ready to paste into an AI assistant. Digests are built without AI.
 
-## Features
+Replore indexes **public repositories only**. It has no accounts, no OAuth and
+no private-repository access.
 
-- **Chat with Repository:** Ask questions, analyze issues, explore architecture, and get guidance with verifiable code citations.
-- **Issues Understanding:** Filter and browse real GitHub issues with AI-powered beginner explanations, difficulty ratings, and claim status signals.
-- **Contribution Playbooks & Plans:** Step-by-step reproduction, fix snippets, test commands, and PR drafts for any issue.
-- **Codebase Explorer:** File tree browser, syntax-highlighted code viewer, symbol outlines, and "Explain this file".
-- **Repository Analysis:** Deterministic language distribution, monorepo code structure, hotspots, native SVG architecture import graph, and OSV.dev security advisories.
-- **Pull Requests Viewer:** Open and merged PR viewer with "Learn from Merged PRs" guidance for beginners.
+## Stack
 
----
+- Next.js 16 (App Router) and React 19
+- TypeScript, Zod at every boundary
+- Tailwind CSS v4 plus a token-based design system
+- Neon Postgres (Drizzle ORM) and Upstash Redis
+- Tree-sitter WASM for parsing; Shiki for highlighting
+- Google Gemini as the primary model, with an optional OpenAI-compatible
+  fallback
 
-## Curated repositories
+## Local setup
 
-The directory highlights small, well-known projects that index quickly:
-
-- `colinhacks/zod`
-- `psf/requests`
-- `tailwindlabs/tailwindcss`
-- `sindresorhus/ky`
-- `expressjs/express`
-- `pallets/flask`
-- `pmndrs/zustand`
-- `honojs/hono`
-
-A curated repository with a ready index at its current head commit opens without consuming a daily repository slot. Any other public repository can still be pasted into the input.
-
----
-
-## Tech Stack
-
-- **Framework:** Next.js (App Router), React 19
-- **Styling:** Vanilla CSS design system tokens + Tailwind CSS v4
-- **Typography:** Inter (UI) + JetBrains Mono (code, paths, badges)
-- **Icons & Graphics:** Hand-crafted SVG icons + Canvas git-network visualizer
-- **Package Manager:** pnpm
-
----
-
-## Getting Started
+Requirements: Node.js 22+, pnpm 12+, a Neon database, an Upstash Redis
+database, and a Gemini API key. A GitHub token is strongly recommended.
 
 ```bash
-# Install dependencies
 pnpm install
-
-# Start development server
+cp .env.example .env.local   # then fill in the values
+pnpm exec drizzle-kit migrate
 pnpm dev
-
-# Build for production
-pnpm build
-
-# Run linter
-pnpm lint
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to experience the application.
+Open `http://localhost:3000`. Full environment descriptions, migration and
+deployment steps live in [`DEPLOY.md`](DEPLOY.md).
+
+## Quotas
+
+Every visitor gets an anonymous, signed cookie and a daily allowance that
+resets at 00:00 UTC. Limits are configuration, not constants: see
+`src/core/config/limits.ts` and `src/core/config/env.ts`. The pricing page reads
+the same values, so it cannot drift from enforcement.
+
+Network-wide caps key on a hash of the client IP and are enforced behind the
+platform edge. A visitor can supply their own Gemini or GitHub key in Settings
+(BYOK); keys stay in browser localStorage and are sent only on the request that
+uses them.
+
+## Scripts
+
+```bash
+pnpm dev          # development server
+pnpm build        # production build
+pnpm start        # serve the production build
+pnpm typecheck    # tsc --noEmit
+pnpm lint         # eslint
+pnpm test         # vitest unit and route tests
+pnpm test:e2e     # Playwright browser smoke test
+```
+
+Useful one-off scripts live in `scripts/`, including `prewarm-curated.ts` for
+warming the curated directory and `eval/eval-digest.ts` for digest quality
+checks.
+
+## Project layout
+
+```text
+src/app/          routes, API handlers, metadata
+src/components/   app shell, landing pages, repository views
+src/core/         analysis, chat, digest, GitHub, indexer, LLM, quota
+src/lib/          browser-facing helpers and shared copy
+tests/            Vitest suites and fixtures
+e2e/              Playwright smoke test
+```
+
+## Documentation
+
+- [`DEPLOY.md`](DEPLOY.md) — environment, migrations, Vercel, prewarming and
+  production checks
+- [`OPERATIONS.md`](OPERATIONS.md) — day-to-day runbook and failure handling
+- [`FRICTION_LOG.md`](FRICTION_LOG.md) — known limitations and operator
+  workarounds
+- [`DESIGN.md`](DESIGN.md) — product and interaction design
+- [`PROTOCOL.md`](PROTOCOL.md) — NDJSON chat stream protocol

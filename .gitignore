@@ -62,6 +62,12 @@ colinhacks-zod-digest.txt
 # TypeScript incremental build info
 tsconfig.tsbuildinfo
 
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
 # Neon & Drizzle
 .neon
 .neon/
