@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sameOriginError } from "@/core/http/origin";
 import { getRepo, resolveCanonicalRepo, resolveCommitSha, type RepoMetadata } from "@/core/github/repo";
 import { getOrBuildRepoIndex, getReadyIndexVersion } from "@/core/indexer/index-repo";
 import { INDEX_VERSION } from "@/core/indexer/version";
@@ -33,6 +34,9 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
+  const crossOrigin = sameOriginError(req);
+  if (crossOrigin) return crossOrigin;
+
   let { owner, repo } = await params;
   const actor = await resolveActor(req.cookies, req.headers);
   const token = getGitHubByokToken(req.headers);

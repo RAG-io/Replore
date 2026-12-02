@@ -4,6 +4,7 @@ import type { RepoIndex } from "../src/core/indexer/index-repo";
 
 const mocks = vi.hoisted(() => ({
   getRepo: vi.fn(),
+  resolveCanonicalRepo: vi.fn(),
   resolveCommitSha: vi.fn(),
   getOrBuildRepoIndex: vi.fn(),
   getReadyIndexVersion: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/core/github/repo", () => ({
   getRepo: mocks.getRepo,
+  resolveCanonicalRepo: mocks.resolveCanonicalRepo,
   resolveCommitSha: mocks.resolveCommitSha,
 }));
 vi.mock("../src/core/indexer/index-repo", () => ({
@@ -131,6 +133,10 @@ beforeEach(() => {
   mocks.getActorQuotaUsage.mockResolvedValue(quotaSnapshot);
   mocks.getGitHubByokToken.mockReturnValue(undefined);
   mocks.reserveGitHubOperation.mockResolvedValue({ refundUnused: mocks.refundUnused });
+  mocks.resolveCanonicalRepo.mockImplementation(async (owner: string, repo: string) => ({
+    owner,
+    repo,
+  }));
 });
 
 describe("POST /open", () => {
@@ -187,6 +193,23 @@ describe("POST /open", () => {
       "main",
       "ghp_visitor"
     );
+  });
+
+  it("opens the canonical repository when the slug is a GitHub alias", async () => {
+    mocks.resolveCanonicalRepo.mockResolvedValue({ owner: "facebook", repo: "react" });
+    const response = await POST(request("react", "react"), {
+      params: Promise.resolve({ owner: "react", repo: "react" }),
+    });
+    const events = parseEvents(await response.text());
+
+    expect(mocks.resolveCanonicalRepo).toHaveBeenCalledWith("react", "react", undefined);
+    expect(mocks.getRepo).toHaveBeenCalledWith("facebook", "react", undefined);
+    expect(mocks.reserveRepoQuota).toHaveBeenCalledWith(
+      "actor-1",
+      "ip-hash",
+      "facebook/react"
+    );
+    expect(events.find((event) => event.type === "ready")).toBeDefined();
   });
 
   it("refunds the reserved repository slot when indexing fails", async () => {

@@ -56,6 +56,52 @@ describe("Actor & Identity", () => {
     expect(actor.cookieToSet).toContain("HttpOnly");
   });
 
+  it("prefers platform-managed x-real-ip over the first x-forwarded-for hop", async () => {
+    const cookies = { get: () => undefined };
+    const withReal = await resolveActor(cookies, {
+      get: (name: string) =>
+        name === "x-real-ip"
+          ? "198.51.100.7"
+          : name === "x-vercel-id"
+            ? "iad1::abc"
+            : name === "x-forwarded-for"
+              ? "203.0.113.9, 10.0.0.1"
+              : null,
+    });
+    const forwardedOnly = await resolveActor(cookies, {
+      get: (name: string) => (name === "x-forwarded-for" ? "198.51.100.7" : null),
+    });
+    const otherHop = await resolveActor(cookies, {
+      get: (name: string) =>
+        name === "x-forwarded-for" ? "203.0.113.9, 10.0.0.1" : null,
+    });
+
+    expect(withReal.ipHash).toBe(forwardedOnly.ipHash);
+    expect(withReal.ipHash).not.toBe(otherHop.ipHash);
+  });
+
+  it("ignores a client-supplied x-real-ip without a platform marker", async () => {
+    const cookies = { get: () => undefined };
+    const spoofed = await resolveActor(cookies, {
+      get: (name: string) =>
+        name === "x-real-ip"
+          ? "198.51.100.7"
+          : name === "x-forwarded-for"
+            ? "203.0.113.9"
+            : null,
+    });
+    const forwardedOnly = await resolveActor(cookies, {
+      get: (name: string) => (name === "x-forwarded-for" ? "203.0.113.9" : null),
+    });
+    const claimed = await resolveActor(cookies, {
+      get: (name: string) =>
+        name === "x-forwarded-for" ? "198.51.100.7" : null,
+    });
+
+    expect(spoofed.ipHash).toBe(forwardedOnly.ipHash);
+    expect(spoofed.ipHash).not.toBe(claimed.ipHash);
+  });
+
   it("resolves existing valid actor cookie without issuing new cookie", async () => {
     const actorId = "1234567890abcdef1234567890abcdef";
     const secretKey = process.env.COOKIE_SECRET || "replore-dev-secret-key-at-least-32-chars-long";

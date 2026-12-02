@@ -108,6 +108,12 @@ export async function streamRepoTarball(
     const maxFileBytes = options?.maxFileBytes ?? env.MAX_FILE_KB * 1024;
 
     extract.on("entry", async (header, stream, next) => {
+      // A fatal cap error destroys the extractor while entries are mid-stream,
+      // which can also emit an error on the entry stream. The extractor's own
+      // error handler rejects the promise, so keep the per-entry error from
+      // becoming an unhandled exception.
+      stream.on("error", () => {});
+
       totalEntries++;
       if (totalEntries > maxEntries) {
         stream.resume();

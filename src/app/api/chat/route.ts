@@ -6,24 +6,14 @@ import { checkBurstLimit } from "@/core/quota/burst";
 import { reserveQuestionQuota, refundCounter, getActorQuotaUsage } from "@/core/quota/quota";
 import { getGeminiByokKey } from "@/core/github/byok";
 import { sanitizeErrorMessage } from "@/core/llm/redact";
-import { env } from "@/core/config/env";
+import { sameOriginError } from "@/core/http/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 function checkOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get("origin");
-  if (!origin) return true; // Non-browser clients (CLI, curl, tests)
-  try {
-    const originHost = new URL(origin).host;
-    const appUrl = env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const appHost = new URL(appUrl).host;
-    const hostHeader = req.headers.get("host");
-    return originHost === appHost || (hostHeader ? originHost === hostHeader : false);
-  } catch {
-    return false;
-  }
+  return sameOriginError(req) === null;
 }
 
 export async function POST(req: NextRequest) {

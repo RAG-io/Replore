@@ -41,9 +41,18 @@ export async function resolveActor(
 ): Promise<Actor> {
   const secret = env.COOKIE_SECRET || DEFAULT_SECRET;
 
-  // Compute IP hash for fallback and anti-abuse
+  // Compute IP hash for fallback and anti-abuse. Platform-controlled headers
+  // win only when the edge marks the request: Vercel sets x-vercel-id and
+  // x-vercel-forwarded-for. Otherwise a client could send its own x-real-ip or
+  // x-forwarded-for and pick a fresh network bucket. The first forwarded hop is
+  // the fallback, and 127.0.0.1 is the last resort for local or direct calls.
+  const platformManaged =
+    headers.get("x-vercel-id") !== null || headers.get("x-vercel-forwarded-for") !== null;
+  const vercelForwarded = headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  const realIp = platformManaged ? headers.get("x-real-ip")?.trim() : undefined;
   const forwarded = headers.get("x-forwarded-for");
-  const rawIp = forwarded ? forwarded.split(",")[0]?.trim() || "127.0.0.1" : "127.0.0.1";
+  const firstForwarded = forwarded?.split(",")[0]?.trim();
+  const rawIp = vercelForwarded || realIp || firstForwarded || "127.0.0.1";
   const ipHash = createHash("sha256").update(rawIp + secret).digest("hex");
 
   // Anonymous actor resolution via rp_anon cookie

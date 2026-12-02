@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sameOriginError } from "@/core/http/origin";
 import { z } from "zod";
 import { resolveActor } from "@/core/quota/actor";
 import { getActorQuotaUsage, refundCounter, reserveAiExtraQuota } from "@/core/quota/quota";
@@ -24,6 +25,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ owner: string; repo: string }> }
 ) {
+  const crossOrigin = sameOriginError(request);
+  if (crossOrigin) return crossOrigin;
+
   const { owner, repo } = await params;
   const actor = await resolveActor(request.cookies, request.headers);
   const apiKey = getGeminiByokKey(request.headers);

@@ -1,4 +1,6 @@
 import { createOctokit, wrapGitHubError } from "./client";
+import { redis } from "../redis/client";
+import { reserveGitHubOperation } from "./budget";
 
 export interface RepoMetadata {
   owner: string;
@@ -123,14 +125,45 @@ export async function getRepoLanguages(
   }
 }
 
-/** GitHub redirects aliases (react/react) to the canonical full_name. */
+const CANONICAL_TTL_SECONDS = 24 * 60 * 60;
+
+/**
+ * GitHub redirects aliases (react/react) to the canonical full_name.
+ *
+ * A slug resolves to the same canonical pair for every visitor, so the answer
+ * is cached in Redis for a day. Only a cache miss spends one unit of the shared
+ * GitHub hourly budget; a hit is free. The cache is best-effort: if Redis is
+ * unavailable the lookup still works, it just costs a GitHub request.
+ */
 export async function resolveCanonicalRepo(
   owner: string,
   repo: string,
   token?: string
 ): Promise<{ owner: string; repo: string }> {
-  const meta = await getRepo(owner, repo, token);
-  return { owner: meta.owner, repo: meta.repo };
+  const cacheKey = `gh:canonical:${owner}/${repo}`.toLowerCase();
+
+  try {
+    const cached = await redis.get<{ owner: string; repo: string }>(cacheKey);
+    if (cached?.owner && cached?.repo) {
+      return { owner: cached.owner, repo: cached.repo };
+    }
+  } catch {
+    // Treat a cache outage as a miss rather than failing the open request.
+  }
+
+  // BYOK visitors bypass the shared budget; anonymous visitors pay one unit.
+  const budget = await reserveGitHubOperation(1, token);
+  try {
+    const meta = await getRepo(owner, repo, token);
+    const canonical = { owner: meta.owner, repo: meta.repo };
+    await redis
+      .set(cacheKey, canonical, { ex: CANONICAL_TTL_SECONDS })
+      .catch(() => {});
+    return canonical;
+  } catch (error) {
+    await budget.refundUnused(0).catch(() => {});
+    throw error;
+  }
 }
 
 export async function getDefaultBranchSha(

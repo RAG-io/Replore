@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   getOrBuildRepoIndex: vi.fn(),
   getGitHubByokToken: vi.fn(),
   detectLanguageName: vi.fn(),
+  resolveActor: vi.fn(),
+  checkBurstLimit: vi.fn(),
 }));
 
 vi.mock("../src/core/indexer/index-repo", () => ({
@@ -21,6 +23,8 @@ vi.mock("../src/core/indexer/languages", () => ({
 vi.mock("../src/core/github/byok", () => ({
   getGitHubByokToken: mocks.getGitHubByokToken,
 }));
+vi.mock("../src/core/quota/actor", () => ({ resolveActor: mocks.resolveActor }));
+vi.mock("../src/core/quota/burst", () => ({ checkBurstLimit: mocks.checkBurstLimit }));
 
 import { GET } from "../src/app/api/repos/[owner]/[repo]/search-index/route";
 
@@ -79,6 +83,8 @@ beforeEach(() => {
   mocks.getOrBuildRepoIndex.mockResolvedValue(makeIndex());
   mocks.getGitHubByokToken.mockReturnValue(null);
   mocks.detectLanguageName.mockReturnValue("Markdown");
+  mocks.resolveActor.mockResolvedValue({ id: "actor-1", ipHash: "ip-hash" });
+  mocks.checkBurstLimit.mockResolvedValue({ allowed: true, remaining: 59, resetSec: 42 });
 });
 
 describe("search-index route", () => {
@@ -137,5 +143,22 @@ describe("search-index route", () => {
 
     expect(response.status).toBe(409);
     expect(payload.error.code).toBe("INDEX_REQUIRED");
+  });
+});
+
+describe("search-index burst limiter", () => {
+  it("returns 429 before reading the index when the visitor exceeds 60/min", async () => {
+    mocks.checkBurstLimit.mockResolvedValue({ allowed: false, remaining: 0, resetSec: 17 });
+
+    const response = await GET(request(), {
+      params: Promise.resolve({ owner: "acme", repo: "project" }),
+    });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("17");
+    const payload = (await response.json()) as { error: { code: string } };
+    expect(payload.error.code).toBe("BURST_LIMIT_EXCEEDED");
+    expect(mocks.checkBurstLimit).toHaveBeenCalledWith("actor-1", "search-index", 60);
+    expect(mocks.getOrBuildRepoIndex).not.toHaveBeenCalled();
   });
 });
