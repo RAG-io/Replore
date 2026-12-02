@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
- * scripts/verify-phase4.ts — Repository indexer verification script.
- * Usage: pnpm tsx scripts/verify-phase4.ts <owner/repo> [--json]
+ * scripts/verify-indexer.ts — Repository indexer verification script.
+ * Usage: pnpm tsx scripts/verify-indexer.ts <owner/repo> [--json]
  *
  * Runs indexer on <owner/repo> (or reads fresh index) and verifies generic
  * and repo-specific invariants. Exits with code 0 on all PASS, 1 on FAIL.
@@ -41,7 +41,7 @@ async function main() {
   const repoArg = args.find((a) => !a.startsWith("--"));
 
   if (!repoArg) {
-    console.error("Usage: pnpm tsx scripts/verify-phase4.ts <owner/repo> [--json]");
+    console.error("Usage: pnpm tsx scripts/verify-indexer.ts <owner/repo> [--json]");
     process.exit(1);
   }
 
@@ -75,7 +75,7 @@ async function main() {
       console.log("STATUS: NOT RUN");
       console.log("Reason: GITHUB_SERVER_PAT is not set in environment or .env.local.");
       console.log("\nTo run against live GitHub, export your GitHub token and run:");
-      console.log(`  GITHUB_SERVER_PAT=<pat> pnpm tsx scripts/verify-phase4.ts ${owner}/${repo}`);
+      console.log(`  GITHUB_SERVER_PAT=<pat> pnpm tsx scripts/verify-indexer.ts ${owner}/${repo}`);
       console.log("==================================================================");
     }
     process.exit(0);
@@ -565,6 +565,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("verify-phase4 crashed:", err);
+  console.error("verify-indexer crashed:", err);
   process.exit(1);
 });

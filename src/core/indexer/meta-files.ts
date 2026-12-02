@@ -1,6 +1,6 @@
 /**
  * Replore — Meta-files detector.
- * Section 8.1: bounded source inputs for deterministic indexing. This list is
+ * Bounded source inputs for deterministic indexing. This list is
  * intentionally not a general documentation collector: obsolete contribution
  * and issue-template capture belongs to the removed workflow surface.
  */

@@ -32,7 +32,7 @@ export function verifyAnonCookie(cookieVal: string, secret: string): string | nu
 }
 
 /**
- * Resolves the anonymous Actor from cookies and headers according to Section 8.0.
+ * Resolves the anonymous Actor from cookies and headers.
  * Guest-only identity: HMAC-signed rp_anon cookie with IP-hash fallback.
  */
 export async function resolveActor(

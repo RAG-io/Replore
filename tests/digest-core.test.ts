@@ -511,7 +511,7 @@ describe("budget mode file exclusion and demotion", () => {
       { path: "README.md", size: 100 },
       { path: "CODE_OF_CONDUCT.md", size: 100 },
       { path: "CONTRIBUTING.md", size: 100 },
-      { path: "AGENTS.md", size: 400 },
+      { path: "ARCHITECTURE.md", size: 400 },
       { path: "CLAUDE.md", size: 100 },
       { path: "SECURITY.md", size: 100 },
       { path: "CHANGELOG.md", size: 100 },
@@ -533,7 +533,7 @@ describe("budget mode file exclusion and demotion", () => {
     expect(paths).toContain("src/main.ts");
     expect(paths).not.toContain("CODE_OF_CONDUCT.md");
     expect(paths).not.toContain("CONTRIBUTING.md");
-    expect(paths).toContain("AGENTS.md");
+    expect(paths).toContain("ARCHITECTURE.md");
     expect(paths).not.toContain("CLAUDE.md");
     expect(paths).not.toContain("SECURITY.md");
     expect(paths).not.toContain("CHANGELOG.md");
@@ -993,7 +993,7 @@ describe("full mode defaults and tree fidelity", () => {
       { path: ".claude/settings.json", size: 100 },
       { path: ".gitignore", size: 100 },
       { path: "docs/ARCHITECTURE.md", size: 500 },
-      { path: "AGENTS.md", size: 500 },
+      { path: "ARCHITECTURE.md", size: 500 },
       { path: "src/index.ts", size: 2048 },
     ];
     const plan = buildDigestPlan({
@@ -1005,7 +1005,7 @@ describe("full mode defaults and tree fidelity", () => {
     expect(paths).toContain("README.md");
     expect(paths).toContain("LICENSE");
     expect(paths).toContain("docs/ARCHITECTURE.md");
-    expect(paths).toContain("AGENTS.md");
+    expect(paths).toContain("ARCHITECTURE.md");
     expect(paths).toContain("src/index.ts");
     expect(paths).not.toContain("packages/a/LICENSE");
     expect(paths).not.toContain(".claude/settings.json");

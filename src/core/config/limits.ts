@@ -3,7 +3,7 @@ import { env } from "./env";
 /**
  * Replore — Product quota and limit defaults.
  *
- * Section 3 & 7: Free-tier limits and model names are configuration, not constants.
+ * Free-tier limits and model names are configuration, not constants.
  * Everything numeric comes from config/limits.ts + env.
  * Guest-only single visitor model.
  */

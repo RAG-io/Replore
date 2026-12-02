@@ -21,7 +21,7 @@ vi.mock("../src/core/quota/quota", () => quotaMock);
 
 import { reserveQuestionQuota } from "../src/core/quota/quota";
 
-describe("Phase 6: Burst Limiter, Route Guards & Refund Logic", () => {
+describe("Burst limiter, route guards and refund logic", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

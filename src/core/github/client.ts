@@ -4,7 +4,7 @@ import { env } from "../config/env";
 /**
  * Replore — GitHub Octokit Client Factory.
  * Framework-independent.
- * Section 8.0: visitor-supplied tokens are optional; otherwise use the shared server PAT.
+ * Visitor-supplied tokens are optional; otherwise use the shared server PAT.
  */
 
 export function createOctokit(token?: string): Octokit {

@@ -14,7 +14,7 @@ import {
 /**
  * 1. repo_index
  * Public shared repository index cache keyed by (owner, repo, commit_sha).
- * Follows Section 6.1: Shared by all visitors (public repos only).
+ * Shared by all visitors (public repos only).
  */
 export const repoIndex = pgTable(
   "repo_index",
@@ -94,7 +94,7 @@ export const repoInsights = pgTable(
 /**
  * 4. feedback
  * Anonymous feedback: rating (-1 / 1) with optional comment on repo.
- * Follows Section 6.1: No question text, no user id.
+ * No question text and no user id.
  */
 export const feedback = pgTable("feedback", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -112,9 +112,9 @@ Do not use `drizzle-kit push` against the production database.
 ## 4. Vercel project setup
 
 1. Import the repository into Vercel and keep the framework preset as Next.js.
-2. Add the environment variables from section 2 to Production and Preview.
+2. Add the environment variables from the environment section to Production and Preview.
 3. Keep the default build command (`pnpm build`) and output settings.
-4. Deploy a preview first and confirm the checks in section 6.
+4. Deploy a preview first and confirm the checks in the verification section.
 5. Promote the preview to production only after the preview is healthy.
 
 `vercel.json` contains the daily job:

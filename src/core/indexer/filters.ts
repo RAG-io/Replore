@@ -1,8 +1,8 @@
 /**
  * Replore — Indexer path filters.
- * Section 8.1: Ignore node_modules, vendor, dist, build, .next, target, __pycache__,
+ * Ignore node_modules, vendor, dist, build, .next, target, __pycache__,
  * venv, .git, third_party, minified files, lockfiles, snapshots, fixtures, testdata.
- * Section 8.1/8.2: Test patterns and fixture/generated exclusions.
+ * Test patterns and fixture/generated exclusions.
  */
 
 const IGNORED_DIRS = new Set([

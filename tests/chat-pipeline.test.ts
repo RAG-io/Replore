@@ -8,7 +8,7 @@ import { isHistoryIntent } from "../src/core/chat/history-meta";
 import { detectIntent } from "../src/core/chat/select-files";
 import { ANSWER_PROMPT_VERSION } from "../src/core/llm/prompts/answer";
 
-describe("Phase 6: Chat Pipeline & Protocol Guards", () => {
+describe("Chat pipeline and protocol guards", () => {
   describe("Request Schema Validation", () => {
     it("accepts valid chat requests", () => {
       const valid = {

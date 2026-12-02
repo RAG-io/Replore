@@ -130,7 +130,7 @@ describe("Quota Configuration & Time Utilities", () => {
     expect(seconds).toBe(120);
   });
 
-  it("reflects Section 3.2 visitor quota defaults", () => {
+  it("reflects the visitor quota defaults", () => {
     expect(QUOTA_LIMITS.reposPerDay).toBe(3);
     expect(QUOTA_LIMITS.questionsPerDay).toBe(15);
     expect(QUOTA_LIMITS.aiExtrasPerDay).toBe(6);
@@ -138,7 +138,7 @@ describe("Quota Configuration & Time Utilities", () => {
     expect(QUOTA_LIMITS.fileCacheBytesPerDay).toBe(10 * 1024 * 1024);
   });
 
-  it("reflects Section 3.2 and Section 7 anti-abuse limits", () => {
+  it("reflects the visitor and anti-abuse limits", () => {
     expect(ANTI_ABUSE.ipReposPerDay).toBe(6);
     expect(ANTI_ABUSE.postBurstPerMinute).toBe(30);
     expect(ANTI_ABUSE.fileTreeBurstPerMinute).toBe(60);

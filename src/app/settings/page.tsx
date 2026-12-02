@@ -193,7 +193,7 @@ export default function SettingsPage() {
         </nav>
 
         <div className="min-w-0 space-y-6">
-          {/* Section 1: Usage Meters */}
+          {/* Usage meters */}
           <section className="panel overflow-hidden" aria-labelledby="quota-heading">
             <div className="panel-head">
               <div className="flex items-center gap-2">
@@ -258,7 +258,7 @@ export default function SettingsPage() {
             </p>
           </section>
 
-          {/* Section 2: BYOK (Bring Your Own Key) */}
+          {/* Bring your own key */}
           <section className="panel overflow-hidden" aria-labelledby="byok-heading">
             <div className="panel-head">
               <div className="flex items-center gap-2">
@@ -427,7 +427,7 @@ export default function SettingsPage() {
             </form>
           </section>
 
-          {/* Section 3: Clear Local Data */}
+          {/* Clear local data */}
           <section className="panel" aria-labelledby="local-heading">
             <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>

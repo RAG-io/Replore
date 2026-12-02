@@ -1,5 +1,5 @@
 /**
- * Section 6.3: Lua scripts for atomic quota reserve and refund.
+ * Lua scripts for atomic quota reserve and refund.
  * Every command executes atomically inside Redis to eliminate race conditions.
  */
 

@@ -21,7 +21,7 @@ const FeedbackBody = z.object({
 /**
  * POST /api/feedback
  * Records thumbs-up (1) or thumbs-down (-1) feedback anonymously.
- * Follows Section 6.1 & 12: Anonymous, no question text, no user id.
+ * Anonymous feedback: no question text and no user id.
  */
 export async function POST(req: NextRequest) {
   const crossOrigin = sameOriginError(req);

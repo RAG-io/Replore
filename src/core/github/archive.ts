@@ -72,7 +72,7 @@ export async function streamRepoTarball(
     }
 
     downloadUrl = loc;
-    // When redirected to codeload, strip Authorization header as per GitHub specification
+    // When redirected to codeload, strip Authorization header as documented by GitHub
     if (parsedLoc.hostname === "codeload.github.com") {
       currentHeaders = undefined;
     }

@@ -57,7 +57,7 @@ This document records all significant technical choices, validations, and deviat
 
 ## Decision 9: Search authentication and BYOK transport
 - **Root cause:** `scripts/refresh-trending.ts` originally ran under `tsx` without loading `.env.local`; additionally, the verified local `.env.local` currently has no `GITHUB_SERVER_PAT` or `GITHUB_TOKEN` entry. Either condition causes GitHub Search to use its unauthenticated 10 requests/minute limit.
-- **Fix:** the script now loads `.env.local` before dynamically importing the refresh core. Search captures its rate-limit headers and aborts clearly if its first response reports a limit of 10 or less. A 403/429 may be retried once only when GitHub's reset/retry wait is at most 60 seconds and the job time budget permits it. A deployment/local operator must configure `GITHUB_SERVER_PAT` for authenticated Search; this phase does not edit `.env*` files.
+- **Fix:** the script now loads `.env.local` before dynamically importing the refresh core. Search captures its rate-limit headers and aborts clearly if its first response reports a limit of 10 or less. A 403/429 may be retried once only when GitHub's reset/retry wait is at most 60 seconds and the job time budget permits it. A deployment/local operator must configure `GITHUB_SERVER_PAT` for authenticated Search; this fix does not edit `.env*` files.
 - **BYOK boundary:** `Authorization` is reserved exclusively for the cron bearer secret. Visitor keys use `x-replore-github-token` and `x-replore-gemini-key`; the browser storage names remain `replore_github_token` and `replore_gemini_api_key`. Keys are validated, request-scoped, and redacted in errors.
 
 ## Decision 10: Deterministic Insights, Import Resolution, Workspace Architecture Graph, and WASM Tracing
