@@ -34,6 +34,7 @@ import {
   type ModuleLabelBox,
 } from "@/core/analysis/dependency-layout";
 import { isToolingPath } from "@/core/analysis/tooling-paths";
+import { findSharedSinks, primarySharedSink } from "@/core/analysis/shared-sinks";
 import {
   computeLayeredLayout,
   buildLayeredSvg,
@@ -454,6 +455,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
   const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [showSharedEdges, setShowSharedEdges] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const { view, onPointerDown, onPointerMove, onPointerUp, zoomIn, zoomOut, reset } = usePanZoom();
 
@@ -613,6 +615,22 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
     [scoped.edges, visibleNodeIds]
   );
 
+  // A module imported by most other visible modules would otherwise paint the
+  // diagram into a starburst. Hide its incoming edges by default and expose a
+  // single toggle; the node itself stays visible with a badge.
+  const sharedSinks = useMemo(
+    () => findSharedSinks(visibleNodes.map((node) => node.id), visibleEdges),
+    [visibleNodes, visibleEdges]
+  );
+  const primarySink = useMemo(() => primarySharedSink(sharedSinks), [sharedSinks]);
+  const displayEdges = useMemo(
+    () =>
+      showSharedEdges
+        ? visibleEdges
+        : visibleEdges.filter((edge) => !sharedSinks.has(edge.target)),
+    [visibleEdges, sharedSinks, showSharedEdges]
+  );
+
   const labelPrefix = useMemo(
     () => commonDirectoryPrefix(visibleNodes.map((node) => node.id)),
     [visibleNodes]
@@ -624,7 +642,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
 
   const layout = useMemo(() => {
     if (layoutMode === "force") {
-      const result = computeDependencyLayout(visibleNodes, visibleEdges, {
+      const result = computeDependencyLayout(visibleNodes, displayEdges, {
         width: 960,
         height: 560,
       });
@@ -641,7 +659,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
       acc[id] = label;
       return acc;
     }, {});
-    const result = computeModuleLayeredLayout(visibleNodes, visibleEdges, { labels: labelInput });
+    const result = computeModuleLayeredLayout(visibleNodes, displayEdges, { labels: labelInput });
     return {
       positions: result.positions,
       radii: result.radii,
@@ -652,7 +670,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
       ),
       labels: result.labels,
     };
-  }, [visibleNodes, visibleEdges, layoutMode, labelByNode]);
+  }, [visibleNodes, displayEdges, layoutMode, labelByNode]);
 
   const nodeLabels = useMemo(
     () =>
@@ -696,14 +714,14 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
   const adjacency = useMemo(() => {
     const map = new Map<string, { nodes: Set<string>; edges: DependencyEdge[] }>();
     for (const node of nodes) map.set(node.id, { nodes: new Set(), edges: [] });
-    for (const edge of visibleEdges) {
+    for (const edge of displayEdges) {
       map.get(edge.source)?.nodes.add(edge.target);
       map.get(edge.target)?.nodes.add(edge.source);
       map.get(edge.source)?.edges.push(edge);
       if (edge.source !== edge.target) map.get(edge.target)?.edges.push(edge);
     }
     return map;
-  }, [nodes, visibleEdges]);
+  }, [nodes, displayEdges]);
 
   const activeId = hoveredId ?? selectedId;
   const activeNeighbors = activeId ? adjacency.get(activeId)?.nodes ?? new Set<string>() : null;
@@ -773,13 +791,13 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
             </span>
             <span className="text-[var(--border)]">|</span>
             <span>{data.graph.depth > 0 ? `depth ${data.graph.depth}` : "workspace"}</span>
-            {(declutterActive || hideOther || hideIsolated || minWeight > 1 || (!showSecondary && peripheralCount > 0)) ? (
+            {(declutterActive || hideOther || hideIsolated || minWeight > 1 || sharedSinks.size > 0 || (!showSecondary && peripheralCount > 0)) ? (
               <>
                 <span className="text-[var(--border)]">|</span>
                 <span>
                   Showing <span className="text-[var(--text)]">{formatCount(visibleNodes.length)}</span> of{" "}
                   {formatCount(nodes.length)} modules,{" "}
-                  <span className="text-[var(--text)]">{formatCount(visibleEdges.length)}</span> of{" "}
+                  <span className="text-[var(--text)]">{formatCount(displayEdges.length)}</span> of{" "}
                   {formatCount(edges.length)} edges
                 </span>
               </>
@@ -873,6 +891,31 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
             />
             <span>Show peripheral packages ({formatCount(peripheralCount)})</span>
           </label>
+          {primarySink ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-subtle)]"
+                title={[...sharedSinks.values()]
+                  .map((sink) => `${sink.id}: ${sink.importedBy} importers`)
+                  .join(", ")}
+              >
+                {primarySink.id} · imported by {formatCount(primarySink.importedBy)} modules
+                {sharedSinks.size > 1 ? ` +${sharedSinks.size - 1}` : ""}
+              </span>
+              <button
+                type="button"
+                aria-pressed={showSharedEdges}
+                onClick={() => setShowSharedEdges((value) => !value)}
+                className={`rounded-[4px] border px-2 py-0.5 text-[10px] transition-colors ${
+                  showSharedEdges
+                    ? "border-[var(--primary)]/35 bg-[var(--primary-soft)] text-[var(--primary-hover)]"
+                    : "border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                }`}
+              >
+                {showSharedEdges ? "Hide edges to shared" : "Show edges to shared"}
+              </button>
+            </div>
+          ) : null}
           {baseNodes.length > DECLUTTER_NODE_LIMIT ? (
             <button
               type="button"
@@ -959,7 +1002,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
               />
 
               <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
-                {visibleEdges.map((edge, index) => {
+                {displayEdges.map((edge, index) => {
                   const from = layout.positions.get(edge.source);
                   const to = layout.positions.get(edge.target);
                   if (!from || !to) return null;
@@ -1016,6 +1059,17 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                         stroke="var(--bg-card)"
                         strokeWidth={1}
                       />
+                      {sharedSinks.has(node.id) && !showSharedEdges ? (
+                        <text
+                          y={radius + 13}
+                          textAnchor="middle"
+                          fontSize={8}
+                          fill="var(--text-subtle)"
+                          className="select-none"
+                        >
+                          imported by {sharedSinks.get(node.id)!.importedBy} modules
+                        </text>
+                      ) : null}
                     </g>
                   );
                 })}
@@ -1061,7 +1115,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
                 </tr>
               </thead>
               <tbody>
-                {[...visibleEdges]
+                {[...displayEdges]
                   .sort((a, b) => b.weight - a.weight || a.source.localeCompare(b.source) || a.target.localeCompare(b.target))
                   .map((edge) => (
                     <tr
@@ -1104,7 +1158,7 @@ function DependenciesPanel({ owner, repo }: { owner: string; repo: string }) {
         repo={repo}
         node={selected}
         nodes={visibleNodes}
-        edges={visibleEdges}
+        edges={displayEdges}
         onClose={() => setSelectedId(null)}
       />
     </div>
@@ -1380,6 +1434,7 @@ function SystemDesignPanel({
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
   const [showTooling, setShowTooling] = useState(false);
   const [showIsolated, setShowIsolated] = useState(false);
+  const [showSharedEdges, setShowSharedEdges] = useState(false);
   const [showEdgeLabels, setShowEdgeLabels] = useState(false);
   const [viewMode, setViewMode] = useState<"diagram" | "list">("diagram");
   const [copied, setCopied] = useState<string | null>(null);
@@ -1531,17 +1586,40 @@ function SystemDesignPanel({
       },
     };
   }, [diagram, showTooling, showIsolated]);
-  const layout = useMemo(
+
+  // Collapse incoming edges to a component that most other components depend on.
+  const sharedSinks = useMemo(
     () =>
       visibleDiagram
-        ? computeLayeredLayout(visibleDiagram, {
+        ? findSharedSinks(
+            visibleDiagram.components.map((component) => component.id),
+            visibleDiagram.edges.map((edge) => ({ source: edge.from, target: edge.to }))
+          )
+        : new Map(),
+    [visibleDiagram]
+  );
+  const primarySink = useMemo(() => primarySharedSink(sharedSinks), [sharedSinks]);
+  const displayEdges = useMemo(() => {
+    if (!visibleDiagram) return [];
+    return showSharedEdges
+      ? visibleDiagram.edges
+      : visibleDiagram.edges.filter((edge) => !sharedSinks.has(edge.to));
+  }, [visibleDiagram, sharedSinks, showSharedEdges]);
+  const layoutDiagram = useMemo(
+    () => (visibleDiagram ? { ...visibleDiagram, edges: displayEdges } : null),
+    [visibleDiagram, displayEdges]
+  );
+  const layout = useMemo(
+    () =>
+      layoutDiagram
+        ? computeLayeredLayout(layoutDiagram, {
             maxColumns: Math.max(
               1,
               Math.floor((containerWidth - 24) / SYSTEM_MIN_SCALE / (SYSTEM_NODE_WIDTH + 96))
             ),
           })
         : null,
-    [visibleDiagram, containerWidth]
+    [layoutDiagram, containerWidth]
   );
 
   useEffect(() => {
@@ -1798,11 +1876,37 @@ function SystemDesignPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-4 py-2 text-[10px] text-[var(--text-subtle)]">
-          <LegendLine solid label={`${visibleDiagram.meta.verifiedEdges} verified`} />
-          <LegendLine solid={false} label={`${visibleDiagram.meta.inferredEdges} inferred`} />
+          <LegendLine solid label={`${displayEdges.filter((edge) => edge.support === "verified").length} verified`} />
+          <LegendLine solid={false} label={`${displayEdges.filter((edge) => edge.support === "inferred").length} inferred`} />
           <span className="font-mono">
-            {visibleDiagram.meta.verifiedEdges} of {visibleDiagram.edges.length} connections backed by imports
+            {displayEdges.filter((edge) => edge.support === "verified").length} of {displayEdges.length} shown
+            connections backed by imports
           </span>
+          {primarySink ? (
+            <>
+              <span
+                className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] px-2 py-0.5 font-mono text-[9px] text-[var(--text-subtle)]"
+                title={[...sharedSinks.values()]
+                  .map((sink) => `${sink.id}: ${sink.importedBy} importers`)
+                  .join(", ")}
+              >
+                {primarySink.id} · imported by {formatCount(primarySink.importedBy)} modules
+                {sharedSinks.size > 1 ? ` +${sharedSinks.size - 1}` : ""}
+              </span>
+              <button
+                type="button"
+                aria-pressed={showSharedEdges}
+                onClick={() => setShowSharedEdges((value) => !value)}
+                className={`rounded-[4px] border px-2 py-0.5 text-[9px] transition-colors ${
+                  showSharedEdges
+                    ? "border-[var(--primary)]/35 bg-[var(--primary-soft)] text-[var(--primary-hover)]"
+                    : "border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                }`}
+              >
+                {showSharedEdges ? "Hide edges to shared" : "Show edges to shared"}
+              </button>
+            </>
+          ) : null}
           {visibleDiagram.meta.lightMode && (
             <span className="rounded-[4px] border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-2 py-0.5 font-mono text-[9px] text-[var(--warning)]">
               Light mode · all connections inferred
@@ -1960,6 +2064,16 @@ function SystemDesignPanel({
                           {line}
                         </text>
                       ))}
+                      {sharedSinks.has(node.id) && !showSharedEdges ? (
+                        <text
+                          x={node.x + 12}
+                          y={node.y + node.height - 9}
+                          fontSize={9}
+                          fill="#87837a"
+                        >
+                          imported by {sharedSinks.get(node.id)!.importedBy} modules
+                        </text>
+                      ) : null}
                     </g>
                   );
                 })}
@@ -1978,7 +2092,7 @@ function SystemDesignPanel({
                 </tr>
               </thead>
               <tbody>
-                {visibleDiagram.edges.map((edge) => {
+                {displayEdges.map((edge) => {
                   const from = visibleDiagram.components.find((item) => item.id === edge.from);
                   const to = visibleDiagram.components.find((item) => item.id === edge.to);
                   return (
@@ -2013,7 +2127,7 @@ function SystemDesignPanel({
         owner={owner}
         repo={repo}
         component={selected}
-        edges={visibleDiagram.edges}
+        edges={displayEdges}
         components={visibleDiagram.components}
         onClose={() => setSelectedId(null)}
       />

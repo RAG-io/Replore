@@ -1136,3 +1136,65 @@ export const other = 1;
     expect(rendered.text).not.toContain("SPDX-License-Identifier");
   });
 });
+
+describe("full-mode monorepo tree expansion", () => {
+  it("expands packages/ by rank instead of collapsing it to one line", () => {
+    const tree: Array<{ path: string; size: number }> = [];
+    const workspacePackages: Record<string, string> = {};
+    for (let pkg = 0; pkg < 60; pkg++) {
+      const name = `pkg-${String(pkg).padStart(2, "0")}`;
+      workspacePackages[name] = `packages/${name}`;
+      for (let file = 0; file < 8; file++) {
+        tree.push({ path: `packages/${name}/src/file-${file}.ts`, size: 400 });
+      }
+    }
+    const plan = buildDigestPlan({
+      tree,
+      workspacePackages,
+      options: { mode: "full" },
+    });
+    const lines = plan.treeText.split("\n");
+    expect(lines.length).toBeLessThanOrEqual(400);
+    expect(plan.treeText).toContain("packages/");
+    const packagesLine = lines.findIndex(
+      (line) => line.includes("packages/") && !line.includes("pkg-")
+    );
+    expect(packagesLine).toBeGreaterThanOrEqual(0);
+    const children = lines
+      .slice(packagesLine + 1)
+      .filter((line) => /^\s+[├└]── (pkg-\d+\/|… )/.test(line));
+    expect(children.length).toBeGreaterThan(1);
+    expect(children.some((line) => line.includes("pkg-00/"))).toBe(true);
+    // The folder is no longer a single opaque "N more files" line.
+    expect(plan.treeText).not.toMatch(/… \d+ more files in packages\//);
+  });
+});
+
+describe("full-mode per-package share cap", () => {
+  it("stops one package from claiming more than 30% of the file budget", () => {
+    const tree: Array<{ path: string; size: number }> = [
+      { path: "package.json", size: 60 },
+      { path: "packages/small/src/index.ts", size: 800 },
+    ];
+    for (let file = 0; file < 800; file++) {
+      tree.push({ path: `packages/huge/src/file-${file}.ts`, size: 1_200 });
+    }
+    const plan = buildDigestPlan({
+      tree,
+      workspacePackages: {
+        huge: "packages/huge",
+        small: "packages/small",
+      },
+      options: { mode: "full", includeTree: false },
+    });
+    const paths = plan.files.map((file) => file.path);
+    const hugeFiles = paths.filter((path) => path.startsWith("packages/huge/"));
+    const smallFiles = paths.filter((path) => path.startsWith("packages/small/"));
+    expect(smallFiles.length).toBeGreaterThan(0);
+    // 30% of the ~1.14M char budget allows roughly 285 files; allow one extra
+    // for the always-included first file of the package.
+    expect(hugeFiles.length).toBeGreaterThan(0);
+    expect(hugeFiles.length).toBeLessThanOrEqual(300);
+    expect(plan.omitted.some((entry) => entry.reason === "package share cap")).toBe(true);
+  });
+});

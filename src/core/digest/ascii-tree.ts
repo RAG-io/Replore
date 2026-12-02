@@ -32,6 +32,10 @@ export interface AsciiTreeOptions {
   keepPaths?: Set<string>;
   /** Top files by in-degree to show before a collapsed directory's summary. */
   collapsedTopFiles?: Map<string, Array<{ path: string; degree: number }>>;
+  /** Directory paths whose children are expanded within a share of the line budget. */
+  expandDirs?: Map<string, number>;
+  /** Preferred directory order (by name or path) before size-based ranking. */
+  dirOrder?: string[];
 }
 
 export type AsciiTreePath = string | { path: string; size?: number };
@@ -229,6 +233,13 @@ function rankDir(node: TreeNode, options: AsciiTreeOptions): number {
   );
 }
 
+function preferredDirRank(node: TreeNode, order: string[] | undefined): number {
+  if (!order || order.length === 0) return -1;
+  const byName = order.indexOf(node.name);
+  if (byName !== -1) return byName;
+  return order.indexOf(node.path);
+}
+
 function sortNodes(nodes: TreeNode[], options: AsciiTreeOptions): TreeNode[] {
   return [...nodes].sort((a, b) => {
     if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
@@ -239,6 +250,13 @@ function sortNodes(nodes: TreeNode[], options: AsciiTreeOptions): TreeNode[] {
       return a.hiddenCount !== undefined ? -1 : 1;
     }
     if (options.importanceSort && a.type === "dir" && b.type === "dir") {
+      const rankA = preferredDirRank(a, options.dirOrder);
+      const rankB = preferredDirRank(b, options.dirOrder);
+      if (rankA !== -1 || rankB !== -1) {
+        const left = rankA === -1 ? Number.MAX_SAFE_INTEGER : rankA;
+        const right = rankB === -1 ? Number.MAX_SAFE_INTEGER : rankB;
+        if (left !== right) return left - right;
+      }
       const delta = rankDir(b, options) - rankDir(a, options);
       if (delta !== 0) return delta;
     }
@@ -378,6 +396,34 @@ export function renderAsciiTree(
 
   const lines: string[] = [];
 
+  /**
+   * Renders the contents of a directory as its own tree. Used when a directory
+   * would otherwise collapse into a single "N more files" line, so monorepo
+   * package folders stay readable within the overall line budget.
+   */
+  const renderExpandedDir = (dir: TreeNode, budget: number): string[] => {
+    const dirPrefix = `${dir.path}/`;
+    const subPaths: AsciiTreePath[] = [];
+    for (const entry of paths) {
+      const raw = typeof entry === "string" ? entry : entry.path;
+      const normalised = normalisePath(raw);
+      if (!normalised || !normalised.startsWith(dirPrefix)) continue;
+      const relative = normalised.slice(dirPrefix.length);
+      subPaths.push(
+        typeof entry === "string" ? relative : { path: relative, size: entry.size ?? 0 }
+      );
+    }
+    if (subPaths.length === 0) return [];
+    return renderAsciiTree(subPaths, {
+      depth: 2,
+      maxLines: budget,
+      importanceSort: options.importanceSort,
+      collapseThreshold: options.collapseThreshold,
+      applyDefaultIgnores: true,
+      dirOrder: options.dirOrder,
+    }).split("\n");
+  };
+
   const renderChildren = (parent: TreeNode, prefix: string, level: number): void => {
     const allChildren = sortNodes([...parent.children.values()], options);
     const children = options.dirsOnly ? allChildren.filter((child) => child.type === "dir") : allChildren;
@@ -422,6 +468,12 @@ export function renderAsciiTree(
         const remaining = maxLines - lines.length - 1;
 
         if (level >= effectiveDepth || subtreeLines > remaining) {
+          const expandBudget = options.expandDirs?.get(child.path);
+          if (expandBudget !== undefined && remaining > 2) {
+            const nested = renderExpandedDir(child, Math.max(2, Math.min(expandBudget, remaining)));
+            for (const nestedLine of nested) lines.push(`${childPrefix}${nestedLine}`);
+            continue;
+          }
           const topFiles = options.collapsedTopFiles?.get(child.path) ?? [];
           for (const top of topFiles.slice(0, 8)) {
             const name = top.path.slice(child.path.length + 1);

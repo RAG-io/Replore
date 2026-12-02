@@ -221,6 +221,12 @@ const MAX_OUTLINE_SOURCE_BYTES = 256 * 1024;
 const MAX_DESIGN_DOC_CHARS = 40_000;
 const MAX_DESIGN_DOCS = 6;
 const TREE_BUDGET_SHARE = 0.08;
+/**
+ * No single workspace package may claim more than this share of the full-mode
+ * file budget. Without it a very large package (for example react-reconciler)
+ * crowds every other package out of the digest.
+ */
+const FULL_MODE_PACKAGE_SHARE = 0.3;
 
 function normalisePrefix(prefix: string | undefined): string {
   if (!prefix) return "";
@@ -1033,6 +1039,43 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     summaryDirs,
     collapsedTopFiles,
   };
+  const fullPackages =
+    options.mode === "full"
+      ? resolveDigestPackages({
+          paths: candidates.map((entry) => entry.path),
+          workspacePackages: input.workspacePackages,
+          resolvedEdges: input.resolvedEdges,
+          candidatePaths: candidates.map((entry) => entry.path),
+        })
+      : undefined;
+
+  // Monorepos keep their packages under one folder (packages/, crates/, apps/).
+  // When that folder would otherwise collapse into a single "N more files" line,
+  // expand its declared packages by rank so the tree stays useful.
+  let expandDirs: Map<string, number> | undefined;
+  let dirOrder: string[] | undefined;
+  if (fullPackages) {
+    const declared = fullPackages.filter((pkg) => pkg.declared && pkg.dir);
+    const parents = new Map<string, number>();
+    for (const pkg of declared) {
+      const parent = pkg.dir.includes("/") ? pkg.dir.slice(0, pkg.dir.lastIndexOf("/")) : "";
+      if (!parent) continue;
+      parents.set(parent, (parents.get(parent) ?? 0) + 1);
+    }
+    const expandable = new Map<string, number>();
+    for (const [parent, count] of parents) {
+      if (count >= 2) expandable.set(parent, 200);
+    }
+    if (expandable.size > 0) {
+      expandDirs = expandable;
+      dirOrder = [
+        ...new Set(
+          declared.map((pkg) => pkg.dir.slice(pkg.dir.lastIndexOf("/") + 1)).filter(Boolean)
+        ),
+      ];
+    }
+  }
+
   let treeDepth = 4;
   let treeText = "";
   let treeNotice: string | undefined;
@@ -1082,6 +1125,8 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
           maxLines: 400,
           importanceSort: true,
           priorityDirs: entryPointSet,
+          expandDirs,
+          dirOrder,
           ...treeRankOptions,
         });
         treeText = rendered;
@@ -1110,12 +1155,14 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
     );
     let usedChars = 0;
 
-    const packages = resolveDigestPackages({
-      paths: candidates.map((entry) => entry.path),
-      workspacePackages: input.workspacePackages,
-      resolvedEdges: input.resolvedEdges,
-      candidatePaths: candidates.map((entry) => entry.path),
-    });
+    const packages =
+      fullPackages ??
+      resolveDigestPackages({
+        paths: candidates.map((entry) => entry.path),
+        workspacePackages: input.workspacePackages,
+        resolvedEdges: input.resolvedEdges,
+        candidatePaths: candidates.map((entry) => entry.path),
+      });
     const ownerDirOf = (pathname: string): string => {
       let best = "";
       for (const pkg of packages) {
@@ -1175,8 +1222,19 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       });
 
     let omittedForCap = 0;
+    const packageCharCap = Math.floor(fileCharBudget * FULL_MODE_PACKAGE_SHARE);
+    const usedByFamily = new Map<string, number>();
+    const overPackageCap = (family: string, cost: number): boolean => {
+      if (!family) return false;
+      const used = usedByFamily.get(family);
+      // Always let a package include its first file, even when that one file is
+      // larger than the share, so small budgets never starve a whole package.
+      if (used === undefined) return false;
+      return used + cost > packageCharCap;
+    };
     for (const { entry, family } of ranked) {
       const path = entry.path;
+      const required = requiredPaths.has(path);
       if (files.length >= maxFiles) {
         omitted.push({ path, reason: "file limit" });
         omittedForCap++;
@@ -1190,6 +1248,11 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
       const summary = manifestSummaries.get(path);
       if (summary && (path === "package.json" || (metaFiles[path]?.length ?? 0) > 1200)) {
         const chars = summary.length;
+        if (!required && overPackageCap(family, chars)) {
+          omitted.push({ path, reason: "package share cap" });
+          omittedForCap++;
+          continue;
+        }
         if (usedChars + chars > fileCharBudget) {
           omitted.push({ path, reason: "full mode token cap" });
           omittedForCap++;
@@ -1200,22 +1263,28 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
           size: chars,
           why: ["manifest", "summary"],
           maxChars: chars,
-          required: requiredPaths.has(path),
+          required,
           outlineOnly: true,
           outlineText: `// package summary\n${summary}`,
           summary,
         });
         usedChars += chars;
+        if (family) usedByFamily.set(family, (usedByFamily.get(family) ?? 0) + chars);
       } else {
+        if (!required && overPackageCap(family, entry.size)) {
+          omitted.push({ path, reason: "package share cap" });
+          omittedForCap++;
+          continue;
+        }
         if (usedChars + entry.size > fileCharBudget) {
           omitted.push({ path, reason: "full mode token cap" });
           omittedForCap++;
           continue;
         }
-        files.push({ path, size: entry.size, why: ["full"], required: requiredPaths.has(path) });
+        files.push({ path, size: entry.size, why: ["full"], required });
         usedChars += entry.size;
+        if (family) usedByFamily.set(family, (usedByFamily.get(family) ?? 0) + entry.size);
       }
-      void family;
       selectedSet.add(path);
     }
     if (omittedForCap > 0) {
@@ -1754,6 +1823,8 @@ export function buildDigestPlan(input: BuildDigestPlanInput): DigestPlan {
         importanceSort: true,
         priorityDirs: entryPointSet,
         keepPaths,
+        expandDirs,
+        dirOrder,
         ...treeRankOptions,
       });
     const treeTokenCap =
