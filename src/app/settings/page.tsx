@@ -287,6 +287,9 @@ export default function SettingsPage() {
             </div>
 
             <form onSubmit={handleSaveKeys} className="space-y-5 p-4">
+              <p className="rounded-[4px] border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                Gemini key lifts daily question and AI limits; GitHub token avoids shared rate-limit waits. The daily repository limit still applies.
+              </p>
               {/* Gemini API Key */}
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
