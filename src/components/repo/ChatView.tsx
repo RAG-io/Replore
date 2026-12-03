@@ -65,12 +65,24 @@ interface StageChip {
   done: boolean;
 }
 
-const CHIPS = [
-  { label: "Summarize this repository", action: "overview" as const },
-  { label: "Explain this file", action: "explain_file" as const },
+interface QuickChip {
+  label: string;
+  action: "overview" | "explain_file" | "start_reading" | null;
+  /** Sent to the model instead of the label when the chip needs a fuller instruction. */
+  prompt?: string;
+}
+
+const CHIPS: QuickChip[] = [
+  { label: "Summarize this repository", action: "overview" },
+  { label: "Explain this file", action: "explain_file" },
   { label: "Show architecture overview", action: null },
-  { label: "Where should I start reading?", action: "start_reading" as const },
-  { label: "How do I run this project?", action: "how_to_run" as const },
+  { label: "Where should I start reading?", action: "start_reading" },
+  {
+    label: "Explain this like I am 5",
+    action: null,
+    prompt:
+      "Explain this repository as if I am five years old. Use plain everyday analogies and short sentences, avoid jargon, say what the project does, describe the main parts and how they fit together, then give one tiny example of how someone would use it.",
+  },
 ];
 
 const STAGE_FALLBACK: Record<string, string> = {
@@ -283,6 +295,7 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
         createdAt: Date.now(),
         status: "streaming",
         question: questionText,
+        requestText: text || questionText,
         requestAction: options?.action,
         pinnedFiles: pinned,
       };
@@ -512,17 +525,21 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
   const regenerate = (message: ChatMessage) => {
     setMenuFor(null);
     if (!message.question) return;
-    void send(message.question, {
+    void send(message.requestText ?? message.question, {
       action: message.requestAction,
       pinned: message.pinnedFiles,
       displayText: message.question,
     });
   };
 
-  const handleChip = (chip: (typeof CHIPS)[number]) => {
+  const handleChip = (chip: QuickChip) => {
     if (!ready || streaming) return;
     if (chip.action === "explain_file") {
       setPicker("explain");
+      return;
+    }
+    if (chip.prompt) {
+      void send(chip.prompt, { displayText: chip.label });
       return;
     }
     if (chip.action === null) {

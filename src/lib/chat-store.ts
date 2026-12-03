@@ -21,6 +21,8 @@ export interface ChatMessage {
     suggestDiagram?: boolean;
   };
   question?: string;
+  /** Full instruction sent to the model when the visible question is a short label. */
+  requestText?: string;
   requestAction?: "overview" | "explain_file" | "start_reading" | "how_to_run";
   pinnedFiles?: string[];
   createdAt: number;

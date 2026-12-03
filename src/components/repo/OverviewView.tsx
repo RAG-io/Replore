@@ -693,34 +693,6 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
             </section>
           ) : null}
 
-          {/* Tech stack */}
-          {overview.stack.length > 0 ? (
-            <section className="panel overflow-hidden">
-              <div className="panel-head">
-                <div className="flex items-center gap-2">
-                  <h2 className="section-title">Tech stack</h2>
-                  <ProvenanceBadge kind={OVERVIEW_SURFACES.stack} compact />
-                </div>
-                <span className="hidden text-[11px] text-[var(--text-subtle)] sm:inline">
-                  From manifests and config files
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 p-4">
-                {overview.stack.map((chip) => (
-                  <span
-                    key={`${chip.category}:${chip.label}`}
-                    className="inline-flex flex-col gap-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg-inset)] px-2.5 py-1.5"
-                  >
-                    <span className="text-[11px] font-medium text-[var(--text)]">{chip.label}</span>
-                    <span className="font-mono text-[9px] text-[var(--text-subtle)]">
-                      {chip.evidence}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
           {/* Code structure */}
           {standardDirs.length > 0 || configDirs.length > 0 ? (
             <section className="panel overflow-hidden">

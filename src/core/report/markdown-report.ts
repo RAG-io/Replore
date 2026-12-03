@@ -94,15 +94,6 @@ export function buildMarkdownReport(
     lines.push("");
   }
 
-  if (overview.stack.length > 0) {
-    lines.push("## Tech stack");
-    lines.push("");
-    for (const chip of overview.stack) {
-      lines.push(`- **${chip.label}** — detected from ${code(chip.evidence)}`);
-    }
-    lines.push("");
-  }
-
   if (overview.structure.length > 0) {
     lines.push("## Code structure");
     lines.push("");
