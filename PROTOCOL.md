@@ -23,7 +23,7 @@ export interface ChatRequest {
   owner: string;
   repo: string;
   message: string; // max 4,000 characters
-  action?: "overview" | "explain_file" | "start_reading" | "how_to_run";
+  action?: "overview" | "explain_file" | "start_reading" | "how_to_run" | "explain_simple";
   pinnedFiles?: string[]; // max 5 files
   history?: Array<{
     role: "user" | "assistant";
@@ -41,6 +41,7 @@ export interface ChatRequest {
    - Free-text questions reserve 1 question unit (`q:questions:{actorId}:{day}`).
    - Deterministic chips (`action="start_reading"` and `action="how_to_run"`) charge **0 units**.
    - `action="overview"` reuses cached summary (0 units) or consumes 1 `ai_extras` unit on miss.
+   - `action="explain_simple"` is a free-text question with a plain-language answer: no citations, no file paths, no code, and no "Files used" footer.
    - BYOK requests (`x-replore-gemini-key`) bypass question and AI-extras quotas.
 
 ---

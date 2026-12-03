@@ -1,84 +1,73 @@
 # Deploying Replore
 
-Replore runs on Vercel (Next.js App Router) with a Neon Postgres database and
-Upstash Redis. The repository parser uses WebAssembly grammars, so the server
-bundle needs the tracing rules already defined in `next.config.ts`.
+Replore runs on Vercel (Next.js App Router) with Neon Postgres and Upstash
+Redis. The repository parser uses WebAssembly grammars, so the server bundle
+needs the tracing rules in `next.config.ts`.
 
 ## 1. Prerequisites
 
-- A Vercel account on the Hobby plan (preview deployments and one daily cron).
-- A Neon Postgres database (pooled URL for the app, unpooled URL for migrations).
+- Node 22 and pnpm 12.
+- A Vercel account. The Hobby plan includes one daily cron and a 300-second
+  function limit.
+- A Neon Postgres database. Use the pooled connection string at runtime and the
+  direct connection string for migrations.
 - An Upstash Redis database with its REST URL and token.
-- A GitHub fine-grained or classic token with public read-only access.
-- A Gemini API key, and optionally an OpenAI-compatible fallback provider.
+- A GitHub token with public read-only access. No write or organisation scopes
+  are needed.
+- A Gemini API key, plus an optional OpenAI-compatible fallback provider.
 - The repository connected to a Vercel project.
 
 ## 2. Environment variables
 
-Set these for Production and Preview. Values are never printed by the app.
+Start from [`.env.example`](.env.example). Set the same values for Production
+and Preview in the Vercel project, except `NEXT_PUBLIC_APP_URL`, which must be
+the https origin of that deployment. Never commit a real env file.
 
-| Name | Required | Notes |
+| Name | Required | Source |
 | --- | --- | --- |
-| `COOKIE_SECRET` | Yes | At least 32 random characters. Production rejects the development placeholder. |
-| `DATABASE_URL` | Yes | Neon pooled connection string used by the app. |
-| `DATABASE_URL_UNPOOLED` | Yes | Direct Neon connection used by migrations and `drizzle-kit`. |
-| `UPSTASH_REDIS_REST_URL` | Yes | Upstash REST endpoint. |
-| `UPSTASH_REDIS_REST_TOKEN` | Yes | Upstash REST token. |
-| `GITHUB_SERVER_PAT` | Yes | Shared token for public repository reads. |
-| `GEMINI_API_KEY` | Yes | Primary generation provider. |
-| `FALLBACK_BASE_URL` | No | OpenAI-compatible endpoint. Defaults to Groq. |
-| `FALLBACK_API_KEY` | No | Enables the fallback provider when set. |
-| `FALLBACK_MODEL` | No | Fallback model name. |
-| `CRON_SECRET` | Yes | At least 16 random characters. Vercel sends it as a bearer token to the cron route. |
-| `NEXT_PUBLIC_APP_URL` | Yes | Canonical app origin, for example `https://your-project.vercel.app`. |
-| `REPOS_PER_DAY` | No | Per-visitor daily distinct repository limit. Default `3`. |
-| `QUESTIONS_PER_DAY` | No | Per-visitor daily question limit. Default `15`. |
-| `AI_EXTRAS_PER_DAY` | No | Per-visitor daily AI summary limit. Default `6`. |
-| `DIGESTS_PER_DAY` | No | Per-visitor daily digest limit. Default `10`. |
-| `IP_REPOS_PER_DAY` | No | Per-network daily distinct repository limit. Default `6`. |
-| `IP_QUESTIONS_PER_DAY` | No | Per-network daily question limit (shared across cookies). Default `30`. |
-| `IP_AI_EXTRAS_PER_DAY` | No | Per-network daily AI extra limit. Default `10`. |
-| `IP_DIGESTS_PER_DAY` | No | Per-network daily digest limit. Default `30`. |
-| `GITHUB_HOURLY_CAP` | No | Shared hourly GitHub operation budget. Default `3500`. |
+| `COOKIE_SECRET` | Yes | `openssl rand -base64 32` |
+| `CRON_SECRET` | Yes | `openssl rand -hex 24` |
+| `DATABASE_URL` | Yes | Neon pooled connection string |
+| `DATABASE_URL_UNPOOLED` | Yes | Neon direct connection string |
+| `UPSTASH_REDIS_REST_URL` | Yes | Upstash REST API |
+| `UPSTASH_REDIS_REST_TOKEN` | Yes | Upstash REST API |
+| `GITHUB_SERVER_PAT` | Yes | GitHub token settings |
+| `GEMINI_API_KEY` | Yes | Google AI Studio |
+| `GEMINI_MODEL` | Yes | Model name, for example `gemini-flash-lite-latest` |
+| `FALLBACK_MODEL` | Yes | Fallback model name |
+| `NEXT_PUBLIC_APP_URL` | Yes | Canonical https deployment URL |
+| `FALLBACK_BASE_URL` | No | OpenAI-compatible endpoint |
+| `FALLBACK_API_KEY` | No | Fallback provider console |
+| `NEXT_PUBLIC_DEMO_VIDEO_URL` | No | Product video URL |
 
-Quota limits apply per browser and per network. A visitor key supplied in
-Settings bypasses the per-network question and AI-extra caps, while repository,
-digest and cache budgets still apply.
+The numeric quota, breaker and indexing values have safe defaults in
+`.env.example`. Change them only when the infrastructure budget changes.
 
-## Launch defaults and the NAT tradeoff
+## 3. Pre-deploy checks
 
-The launch defaults are `IP_REPOS_PER_DAY=6`, `IP_QUESTIONS_PER_DAY=30`,
-`IP_AI_EXTRAS_PER_DAY=10` and `IP_DIGESTS_PER_DAY=30`. These are deliberately
-lower than the early defaults because per-network limits key on the client IP.
-Behind carrier-grade NAT, offices, schools and shared mobile networks many
-people present the same public address, so a network-wide budget can be reached
-by unrelated visitors. The cookie-scoped limits still apply per browser, and a
-visitor who supplies their own Gemini key in Settings bypasses the per-network
-question and AI-extra caps as the escape hatch. Repository, digest and cache
-budgets still apply to BYOK visitors.
+Run these from the repository root:
 
-The full list, including indexing and global breaker limits, is validated in
-`src/core/config/env.ts`. Leave optional tuning values unset to use those
-defaults.
+```bash
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```
 
-### Client IP and the edge proxy
+Validate the production environment with the production values present in the
+shell. The command prints only variable names and statuses:
 
-Per-network limits key on a hash of the client address. Vercel's edge sets
-`x-vercel-id` and `x-vercel-forwarded-for`, so `resolveActor` trusts
-`x-real-ip` only when those platform markers are present, then uses the first
-`x-vercel-forwarded-for` or `x-forwarded-for` hop, and finally `127.0.0.1` when
-no address header exists. A client-supplied `x-real-ip` without the platform
-marker is ignored, so it cannot pick a fresh network bucket.
+```bash
+pnpm check:env
+```
 
-Both address headers are client-controlled when the app is reachable directly.
-The per-network caps are only meaningful behind the platform edge: keep the
-deployment on Vercel (or another proxy that overwrites both markers and the
-address headers) and do not put a proxy in front that appends to a
-visitor-supplied `x-forwarded-for`. Local `next dev` derives `x-forwarded-for`
-from the socket, which is why `::1` and `::ffff:127.0.0.1` appear as separate
-identities during local testing.
+It exits non-zero when a required value is missing, when `COOKIE_SECRET` is
+shorter than 32 characters, when `CRON_SECRET` is shorter than 16, when
+`NEXT_PUBLIC_APP_URL` is not https, when `DATABASE_URL` is not the pooled host,
+or when `DATABASE_URL_UNPOOLED` is pooled or identical to `DATABASE_URL`.
 
-## 3. Database baseline
+## 4. Database baseline
 
 The checked-in migration is `drizzle/0000_cool_absorbing_man.sql`. It creates
 the five application tables and their indexes:
@@ -89,142 +78,153 @@ the five application tables and their indexes:
 - `feedback`
 - `llm_calls`
 
-For a fresh Neon project, run the migration from the repository root with the
-unpooled connection available:
+For a fresh Neon project, apply it with:
 
 ```bash
-pnpm exec drizzle-kit migrate
+pnpm db:migrate
 ```
 
-`drizzle.config.ts` reads `.env.local` for local work and also honors process
-environment variables, so the same command works in a CI or one-off shell when
-`DATABASE_URL_UNPOOLED` (or `DATABASE_URL`) is set.
+`db:migrate` runs `drizzle-kit migrate` with `DATABASE_URL_UNPOOLED`.
+`drizzle.config.ts` refuses to start when that variable is missing, points at a
+`-pooler` host, or equals `DATABASE_URL`.
 
-Verify the baseline before deploying:
+Verify the tables before deploying:
 
 ```bash
 psql "$DATABASE_URL_UNPOOLED" -c '\dt'
 ```
 
-Expected tables are the five listed above plus Drizzle's migration journal.
-Do not use `drizzle-kit push` against the production database.
+Expected: the five tables above plus Drizzle's migration journal. Do not use
+`drizzle-kit push` against production.
 
-## 4. Vercel project setup
+If the database already contains these tables but has no
+`drizzle.__drizzle_migrations` journal, compare the live schema with
+`drizzle/0000_cool_absorbing_man.sql` before running anything. A database
+created before migrations were tracked needs a deliberate baseline, not a blind
+migrate.
 
-1. Import the repository into Vercel and keep the framework preset as Next.js.
-2. Add the environment variables from the environment section to Production and Preview.
-3. Keep the default build command (`pnpm build`) and output settings.
-4. Deploy a preview first and confirm the checks in the verification section.
-5. Promote the preview to production only after the preview is healthy.
+## 5. Vercel project setup
 
-`vercel.json` contains the daily job:
+1. Import the repository and keep the Next.js framework preset.
+2. Set the Node.js version to 22.
+3. Add the environment variables to Production and Preview.
+4. Keep the build command `pnpm build`.
+5. Deploy a preview first and run the verification below against it.
+6. Promote the preview to production only after it is healthy.
+
+`vercel.json` contains the daily cache-maintenance cron and explicit function
+durations:
 
 ```json
-{ "crons": [{ "path": "/api/cron/daily", "schedule": "0 1 * * *" }] }
+{
+  "crons": [{ "path": "/api/cron/daily", "schedule": "0 1 * * *" }],
+  "functions": {
+    "src/app/api/repos/[owner]/[repo]/open/route.ts": { "maxDuration": 300 },
+    "src/app/api/chat/route.ts": { "maxDuration": 300 },
+    "src/app/api/repos/[owner]/[repo]/digest/route.ts": { "maxDuration": 300 },
+    "src/app/api/repos/[owner]/[repo]/diagram/system/route.ts": { "maxDuration": 120 },
+    "src/app/api/repos/[owner]/[repo]/overview/ai/route.ts": { "maxDuration": 120 },
+    "src/app/api/cron/daily/route.ts": { "maxDuration": 300 }
+  }
+}
 ```
 
-On the Hobby plan the job runs at most once per day in UTC, may start at any
+On the Hobby plan the cron runs at most once per day in UTC, may start at any
 point inside the 01:00 hour, and runs only against production deployments.
-Changes to the schedule require a new deployment.
+Schedule changes require a new deployment.
 
-## 5. Curated repository prewarm
+## 6. Deploy order
 
-The directory page shows a fixed curated list defined in
-`src/core/config/curated.ts`. Opening a curated repository whose ready index
-matches the current head commit consumes no repository quota, so warming the
-list after a deploy keeps the first visit fast and free.
+Run these in order. Do not skip the environment check or the database step.
 
-Run the prewarm script once after deploy and weekly thereafter:
+1. **Set the production environment variables** in Vercel.
+2. **Validate the environment.**
+   ```bash
+   pnpm check:env
+   ```
+   Stop if it exits non-zero.
+3. **Apply migrations.**
+   ```bash
+   pnpm db:migrate
+   ```
+4. **Deploy.**
+   ```bash
+   vercel --prod
+   ```
+   Or push the release commit to the production branch.
+5. **Confirm the cron endpoint is protected and reachable.**
+   ```bash
+   curl -i -X GET "https://YOUR_DEPLOYMENT/api/cron/daily" \
+     -H "Authorization: Bearer $CRON_SECRET"
+   ```
+   Without the header the same route must return 401. A successful authorized
+   call reports the cache-purge counts. Never paste the secret into logs or
+   issue trackers.
+6. **Warm the curated repositories against production.** Run this from a shell
+   where the production database, Redis, GitHub and model values are exported:
+   ```bash
+   pnpm tsx scripts/prewarm-curated.ts
+   ```
+   The script skips repositories already indexed at their current head commit,
+   runs sequentially with a pause, and does not touch visitor quota.
+7. **Run the post-deploy smoke test.**
+   ```bash
+   pnpm verify:deploy https://YOUR_DEPLOYMENT
+   ```
+   To include the authorized cron call:
+   ```bash
+   pnpm verify:deploy https://YOUR_DEPLOYMENT --cron-secret "$CRON_SECRET"
+   ```
+   The command prints PASS/FAIL per check and exits non-zero on a failure. It
+   never prints the cron secret.
 
-```bash
-pnpm tsx scripts/prewarm-curated.ts
-```
+## 7. Build and WASM tracing
 
-For each curated repository it opens the repository, generates the overview
-summary, and generates the system design using server credentials. Repositories
-that are already ready for the current head commit are skipped. The script runs
-sequentially with a three second pause between repositories and prints the
-status, latency, and LLM requests used for each one. It does not touch visitor
-quota.
-
-The daily cron remains the cache maintenance job. It accepts `GET` or `POST`
-with `Authorization: Bearer $CRON_SECRET` and fails closed when the secret is
-unset or wrong:
-
-```bash
-curl -i -X GET "https://YOUR_DEPLOYMENT/api/cron/daily" \
-  -H "Authorization: Bearer $CRON_SECRET"
-```
-
-Do not paste the secret into logs or issue trackers. A successful response
-reports the cache purge counts. Vercel also sends the same bearer token on
-scheduled runs.
-
-## 6. Production checks
-
-### Build and local production server
-
-```bash
-pnpm typecheck
-pnpm lint
-pnpm test
-pnpm build
-pnpm start
-```
-
-`next build` may print a security-upgrade recommendation for the pinned Next.js
-version and stop once; re-running the same command completes the build. Report
-that recommendation rather than hiding it.
-
-### WASM tracing
-
-The open route must include the tree-sitter grammars in its serverless bundle:
+`next build` must trace both the Tree-sitter runtime and the grammar binaries
+into the open and chat routes. After a production build, list the traced files:
 
 ```bash
-node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync('.next/server/app/api/repos/[owner]/[repo]/open/route.js.nft.json','utf8'));const wasm=j.files.filter(f=>/wasm/i.test(f));console.log(wasm.length);console.log(wasm.slice(0,5).join('\n'))"
+node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync('.next/server/app/api/repos/[owner]/[repo]/open/route.js.nft.json','utf8'));const wasm=j.files.filter(f=>/wasm/i.test(f));console.log(wasm.length);console.log(wasm.join('\n'))"
 ```
 
-A healthy build lists both `web-tree-sitter/tree-sitter.wasm` and the
-`tree-sitter-wasms/out/*.wasm` grammars.
+A healthy build includes `web-tree-sitter/tree-sitter.wasm` and the
+`tree-sitter-wasms/out/*.wasm` grammars. The tracing globs live in
+`next.config.ts`; do not remove them.
 
-### Index a repository
+## 8. Post-deploy smoke test
 
-With the local production server running:
+`pnpm verify:deploy` checks:
 
-```bash
-curl -sS -X POST http://localhost:3000/api/repos/vercel/ms/open
-```
+- `GET /` returns 200.
+- `GET /api/quota` returns the quota snapshot shape.
+- `GET /api/curated` returns the curated items.
+- `GET /robots.txt` and `GET /sitemap.xml` return 200 with one canonical host.
+- CSP, HSTS, `X-Content-Type-Options` and frame protection are present.
+- An unknown path returns the styled 404.
+- A cross-origin `POST /api/feedback` returns 403.
+- `GET /api/cron/daily` without a bearer returns 401.
+- `POST /open` for one curated repository streams NDJSON to `ready` within 60
+  seconds and prints the stage times.
+- The same repository's `/overview` and `/graph` return 200.
 
-The response is newline-delimited JSON. A healthy run ends with a `ready` event
-containing the resolved commit SHA and a fresh quota snapshot. A small repository
-such as `vercel/ms` proves that the WASM parser loaded and parsed source files.
+Then open one curated repository in a browser, ask a question, open a citation,
+generate a digest and open the system design. These are the flows a smoke test
+cannot judge visually.
 
-### Curated readiness and overview
+## 9. Rollback
 
-```bash
-curl -sS "http://localhost:3000/api/curated"
-curl -sS "http://localhost:3000/colinhacks/zod/overview"
-```
+1. Open the Vercel project's **Deployments** list.
+2. Select the last known-good production deployment.
+3. Choose **Promote to Production**, or run `vercel rollback`.
+4. Re-run `pnpm verify:deploy https://YOUR_DEPLOYMENT`.
 
-The overview response is deterministic for a commit SHA and never calls the
-language model. The AI summary route is separate and fails soft when its quota
-or provider is unavailable.
+The application migrations are additive and the schema is shared by every
+deployment. Do not drop tables to roll back code. If a migration itself must be
+undone, restore the Neon branch or backup, then redeploy the previous commit.
 
-## 7. Operational notes
+Redis holds quotas, rate-limit buckets and cache entries. It is safe to clear
+when diagnosing a bad cache, but every visitor becomes cold and quotas reset.
+The daily cron recreates the normal state.
 
-- Repository indexes are shared by commit SHA. Re-opening the same repository
-  on the same day does not consume another repository slot.
-- Cached indexes are rebuilt when `INDEX_VERSION` changes.
-- A curated repository with a ready index at the current head commit opens
-  without consuming a repository slot or a per-network repository unit. A cold
-  or stale curated repository charges normally.
-- If Redis is unavailable, quota-dependent routes fail closed with a retryable
-  message rather than bypassing limits.
-- If the database is cold, the first request can take several seconds; the open
-  flow shows a waking message instead of failing immediately.
-
-## 8. Rollback
-
-Vercel keeps prior deployments. Promote the last healthy deployment if a release
-causes errors. Database migrations are additive in the baseline; take a Neon
-branch or snapshot before applying future schema changes.
+If a deploy causes sustained `QUOTA_BACKEND_DOWN`, `GITHUB_BUSY` or
+`GLOBAL_LLM_BUSY` responses, roll back first and inspect logs afterwards.
