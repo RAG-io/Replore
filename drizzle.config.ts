@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { defineConfig } from "drizzle-kit";
 
-// Read .env.local manually if environment variables not already set
+// Read .env.local manually if environment variables are not already set.
 function loadEnv() {
   const envPath = path.resolve(process.cwd(), ".env.local");
   if (fs.existsSync(envPath)) {
@@ -27,10 +27,33 @@ function loadEnv() {
 
 loadEnv();
 
-const dbUrl = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+const directUrl = process.env.DATABASE_URL_UNPOOLED?.trim();
+const pooledUrl = process.env.DATABASE_URL?.trim();
 
-if (!dbUrl) {
-  throw new Error("DATABASE_URL_UNPOOLED (or DATABASE_URL) must be configured for drizzle-kit.");
+if (!directUrl) {
+  throw new Error(
+    "DATABASE_URL_UNPOOLED must be set to the direct (unpooled) connection string before running migrations."
+  );
+}
+
+if (pooledUrl && directUrl === pooledUrl) {
+  throw new Error(
+    "DATABASE_URL_UNPOOLED must differ from DATABASE_URL. Migrations need the direct connection, not the pooled one."
+  );
+}
+
+try {
+  const host = new URL(directUrl).hostname;
+  if (host.includes("-pooler")) {
+    throw new Error(
+      "DATABASE_URL_UNPOOLED points at a pooled host. Use the direct (unpooled) Neon connection string."
+    );
+  }
+} catch (error: unknown) {
+  if (error instanceof Error && error.message.startsWith("DATABASE_URL_UNPOOLED")) {
+    throw error;
+  }
+  throw new Error("DATABASE_URL_UNPOOLED must be a valid postgres URL.");
 }
 
 export default defineConfig({
@@ -38,6 +61,6 @@ export default defineConfig({
   schema: "./src/core/db/schema.ts",
   out: "./drizzle",
   dbCredentials: {
-    url: dbUrl,
+    url: directUrl,
   },
 });

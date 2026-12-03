@@ -1,1 +1,11 @@
-{"crons":[{"path":"/api/cron/daily","schedule":"0 1 * * *"}]}
+{
+  "crons": [{ "path": "/api/cron/daily", "schedule": "0 1 * * *" }],
+  "functions": {
+    "src/app/api/repos/[owner]/[repo]/open/route.ts": { "maxDuration": 300 },
+    "src/app/api/chat/route.ts": { "maxDuration": 300 },
+    "src/app/api/repos/[owner]/[repo]/digest/route.ts": { "maxDuration": 300 },
+    "src/app/api/repos/[owner]/[repo]/diagram/system/route.ts": { "maxDuration": 120 },
+    "src/app/api/repos/[owner]/[repo]/overview/ai/route.ts": { "maxDuration": 120 },
+    "src/app/api/cron/daily/route.ts": { "maxDuration": 300 }
+  }
+}
