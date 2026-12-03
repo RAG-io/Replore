@@ -67,7 +67,7 @@ interface StageChip {
 
 interface QuickChip {
   label: string;
-  action: "overview" | "explain_file" | "start_reading" | null;
+  action: "overview" | "explain_file" | "start_reading" | "explain_simple" | null;
   /** Sent to the model instead of the label when the chip needs a fuller instruction. */
   prompt?: string;
 }
@@ -79,7 +79,7 @@ const CHIPS: QuickChip[] = [
   { label: "Where should I start reading?", action: "start_reading" },
   {
     label: "Explain this like I am 5",
-    action: null,
+    action: "explain_simple",
     prompt:
       "Explain this repository as if I am five years old. Use plain everyday analogies and short sentences, avoid jargon, say what the project does, describe the main parts and how they fit together, then give one tiny example of how someone would use it.",
   },
@@ -538,15 +538,9 @@ export function ChatView({ owner, repo }: { owner: string; repo: string }) {
       setPicker("explain");
       return;
     }
-    if (chip.prompt) {
-      void send(chip.prompt, { displayText: chip.label });
-      return;
-    }
-    if (chip.action === null) {
-      void send("Show architecture overview", { displayText: chip.label });
-      return;
-    }
-    void send(chip.label, { action: chip.action, displayText: chip.label });
+    const text =
+      chip.prompt ?? (chip.action === null ? "Show architecture overview" : chip.label);
+    void send(text, { action: chip.action ?? undefined, displayText: chip.label });
   };
 
   const questions = quota?.questions;
@@ -1022,11 +1016,13 @@ function AssistantCard({
           <p className="mt-2 font-mono text-[10px] text-[var(--text-subtle)]">Stopped</p>
         )}
 
-        {message.filesUsed && message.filesUsed.length > 0 && (
-          <div className="mt-3">
-            <FilesUsed files={message.filesUsed} owner={owner} repo={repo} sha={sha} />
-          </div>
-        )}
+        {message.filesUsed &&
+          message.filesUsed.length > 0 &&
+          message.requestAction !== "explain_simple" && (
+            <div className="mt-3">
+              <FilesUsed files={message.filesUsed} owner={owner} repo={repo} sha={sha} />
+            </div>
+          )}
 
         {message.meta?.suggestDiagram && diagramAvailable && !streaming && (
           <Link

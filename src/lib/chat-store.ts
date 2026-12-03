@@ -23,7 +23,7 @@ export interface ChatMessage {
   question?: string;
   /** Full instruction sent to the model when the visible question is a short label. */
   requestText?: string;
-  requestAction?: "overview" | "explain_file" | "start_reading" | "how_to_run";
+  requestAction?: "overview" | "explain_file" | "start_reading" | "how_to_run" | "explain_simple";
   pinnedFiles?: string[];
   createdAt: number;
   status?: "streaming" | "done" | "stopped" | "error";

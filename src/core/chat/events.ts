@@ -9,7 +9,9 @@ export const ChatRequestSchema = z
     owner: z.string().min(1),
     repo: z.string().min(1),
     message: z.string().max(4000).default(""),
-    action: z.enum(["overview", "explain_file", "start_reading", "how_to_run"]).optional(),
+    action: z
+      .enum(["overview", "explain_file", "start_reading", "how_to_run", "explain_simple"])
+      .optional(),
     pinnedFiles: z.array(z.string()).max(5).optional(),
     history: z
       .array(

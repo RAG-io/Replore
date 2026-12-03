@@ -6,6 +6,7 @@ import { redis } from "../redis/client";
 import { reserveCacheBytes } from "../quota/quota";
 import { env } from "../config/env";
 import { ANSWER_SYSTEM_PROMPT, ANSWER_PROMPT_VERSION } from "../llm/prompts/answer";
+import { SIMPLE_EXPLAIN_SYSTEM_PROMPT } from "../llm/prompts/simple";
 import { getOrGenerateOverviewAi } from "../analysis/overview-ai";
 import { fetchHistoryMeta, isHistoryIntent } from "./history-meta";
 import { generateCandidates } from "./candidates";
@@ -42,7 +43,7 @@ export interface ChatPipelineRequest {
   owner: string;
   repo: string;
   message: string;
-  action?: "overview" | "explain_file" | "start_reading" | "how_to_run";
+  action?: "overview" | "explain_file" | "start_reading" | "how_to_run" | "explain_simple";
   pinnedFiles?: string[];
   history?: { role: "user" | "assistant"; content: string }[];
   mode?: "full" | "lite" | "deep";
@@ -581,12 +582,18 @@ export async function* runChatPipeline(
       "\n\n";
   }
 
+  const simpleExplanation = action === "explain_simple";
+
   const userPrompt = `${conversationHistory}Repository: ${owner}/${repo}
 User Question: "${message}"
 
 ${contextText}
 
-Answer the user question following the strict citation rules: [[path:startLine-endLine]].`;
+${
+  simpleExplanation
+    ? "Answer in plain language following the rules. Do not include citations, file paths or code."
+    : "Answer the user question following the strict citation rules: [[path:startLine-endLine]]."
+}`;
 
   let accumulatedText = "";
   let streamFailedBeforeFirstToken = true;
@@ -596,7 +603,7 @@ Answer the user question following the strict citation rules: [[path:startLine-e
 
   try {
     const stream = llmRouter.streamText({
-      system: ANSWER_SYSTEM_PROMPT,
+      system: simpleExplanation ? SIMPLE_EXPLAIN_SYSTEM_PROMPT : ANSWER_SYSTEM_PROMPT,
       user: userPrompt,
       model: env.GEMINI_MODEL,
       apiKey,
@@ -688,7 +695,7 @@ Answer the user question following the strict citation rules: [[path:startLine-e
     items: citations,
   };
 
-  const suggestDiagram = intent === "architecture";
+  const suggestDiagram = intent === "architecture" && !simpleExplanation;
   const missingEvidence = !!evidenceNote || reportsMissingEvidence(accumulatedText);
 
   // 11. Answer Cache Write (only if eligible, evidence is present and all citations verify)

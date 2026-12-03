@@ -3,6 +3,8 @@ import {
   GLOBAL_UNTRUSTED_RULE,
   ANSWER_SYSTEM_PROMPT,
   ANSWER_PROMPT_VERSION,
+  SIMPLE_EXPLAIN_SYSTEM_PROMPT,
+  SIMPLE_EXPLAIN_PROMPT_VERSION,
   OVERVIEW_AI_SYSTEM_PROMPT,
   OVERVIEW_PROMPT_VERSION,
   SYSTEM_DESIGN_PROMPT,
@@ -16,6 +18,7 @@ describe("LLM Prompt Contracts", () => {
   it("exports valid version constants for all prompt modules", () => {
     expect(PROMPTS_VERSION).toBeGreaterThanOrEqual(1);
     expect(ANSWER_PROMPT_VERSION).toBeGreaterThanOrEqual(1);
+    expect(SIMPLE_EXPLAIN_PROMPT_VERSION).toBeGreaterThanOrEqual(1);
     expect(OVERVIEW_PROMPT_VERSION).toBeGreaterThanOrEqual(1);
     expect(SYSTEM_DESIGN_PROMPT_VERSION).toBeGreaterThanOrEqual(1);
     expect(SELECTOR_PROMPT_VERSION).toBeGreaterThanOrEqual(1);
@@ -28,6 +31,7 @@ describe("LLM Prompt Contracts", () => {
     expect(GLOBAL_UNTRUSTED_RULE).toContain("Output only what the schema/format requires");
 
     expect(ANSWER_SYSTEM_PROMPT.startsWith(GLOBAL_UNTRUSTED_RULE)).toBe(true);
+    expect(SIMPLE_EXPLAIN_SYSTEM_PROMPT.startsWith(GLOBAL_UNTRUSTED_RULE)).toBe(true);
     expect(OVERVIEW_AI_SYSTEM_PROMPT.startsWith(GLOBAL_UNTRUSTED_RULE)).toBe(true);
     expect(SYSTEM_DESIGN_PROMPT.startsWith(GLOBAL_UNTRUSTED_RULE)).toBe(true);
     expect(SELECTOR_SYSTEM_PROMPT.startsWith(GLOBAL_UNTRUSTED_RULE)).toBe(true);
@@ -119,6 +123,23 @@ describe("LLM Prompt Contracts", () => {
 
     it("returns files: [] when conversation already answers the query", () => {
       expect(SELECTOR_SYSTEM_PROMPT).toContain('"files": []');
+    });
+  });
+
+  describe("Simple Explanation Prompt", () => {
+    it("grounds answers in the provided files and forbids guessing", () => {
+      expect(SIMPLE_EXPLAIN_SYSTEM_PROMPT).toMatch(/only the provided FILE and META blocks/i);
+      expect(SIMPLE_EXPLAIN_SYSTEM_PROMPT).toMatch(/instead of guessing/i);
+    });
+
+    it("forbids citations, file paths, symbol names and code blocks", () => {
+      expect(SIMPLE_EXPLAIN_SYSTEM_PROMPT).toMatch(/never mention file paths/i);
+      expect(SIMPLE_EXPLAIN_SYSTEM_PROMPT).toMatch(/no citation markers/i);
+      expect(SIMPLE_EXPLAIN_SYSTEM_PROMPT).toMatch(/no code blocks/i);
+    });
+
+    it("keeps the explanation short", () => {
+      expect(SIMPLE_EXPLAIN_SYSTEM_PROMPT).toMatch(/under 200 words/i);
     });
   });
 });
