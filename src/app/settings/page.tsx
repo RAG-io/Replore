@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AppTopBar } from "@/components/app-shell/AppTopBar";
 import { clearRecents } from "@/lib/recents";
+import { clearStarPrompt } from "@/lib/star-prompt";
 import { clearAllSessions } from "@/lib/chat-store";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
@@ -140,6 +141,7 @@ export default function SettingsPage() {
     try {
       clearRecents();
       clearAllSessions();
+      clearStarPrompt();
       localStorage.removeItem("replore_gemini_api_key");
       localStorage.removeItem("replore_github_token");
       setGeminiKey("");

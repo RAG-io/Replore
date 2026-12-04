@@ -46,6 +46,7 @@ import {
   tabHref,
 } from "@/lib/shell-nav";
 import { useRepoSession } from "@/components/repo/RepoSessionProvider";
+import { StarPrompt } from "@/components/repo/StarPrompt";
 import { useFocusTrap } from "@/components/app-shell/use-focus-trap";
 
 const TAB_ICONS = {
@@ -563,6 +564,8 @@ function RepoShellFrame({
         repo={repo}
         commitSha={session.commitSha}
       />
+
+      <StarPrompt />
     </div>
   );
 }
