@@ -36,6 +36,10 @@ export const metadata: Metadata = {
   authors: [{ name: "RAG-io", url: "https://github.com/RAG-io" }],
   creator: "RAG-io",
   publisher: "RAG-io",
+  // Google Search Console ownership verification.
+  verification: {
+    google: "RMWLrnmurQCJu9lxWQCCw2xgS02PqpVzbdHwFzo0hi8",
+  },
   // Preview deployments must never compete with production in search results.
   robots: isProductionDeployment
     ? {
