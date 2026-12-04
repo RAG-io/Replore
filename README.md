@@ -26,7 +26,7 @@
 
 <a name="live-demo"></a>
 
-### [Open the app ->](LIVE_URL_PLACEHOLDER)
+### [Open the app ->](https://replor.vercel.app)
 
 ## What is Replore?
 
