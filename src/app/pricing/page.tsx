@@ -1,16 +1,16 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { LandingHeader } from "@/components/landing/LandingHeader";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { QUOTA_LIMITS } from "@/core/config/limits";
+import { pageMetadata } from "@/lib/page-metadata";
 import { Check } from "lucide-react";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: "Pricing — free daily limits, no sign-up — Replore",
   description:
     "Replore is free with no account. See the daily limits for repositories, chat questions, AI extras, digests and cache writes, and how bring-your-own-key raises them.",
-  alternates: { canonical: "/pricing" },
-};
+  path: "/pricing",
+});
 
 function perDay(value: number): string {
   return `${value.toLocaleString("en-US")} per UTC day`;

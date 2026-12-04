@@ -98,12 +98,20 @@ function kindClasses(kind: string): string {
   return "bg-[var(--bg-elevated)] text-[var(--text-muted)] border-[var(--border-strong)]";
 }
 
-export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
+export function OverviewView({
+  owner,
+  repo,
+  initialOverview = null,
+}: {
+  owner: string;
+  repo: string;
+  initialOverview?: OverviewData | null;
+}) {
   const router = useRouter();
   const session = useRepoSession();
 
-  const [overview, setOverview] = useState<OverviewData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState<OverviewData | null>(initialOverview);
+  const [loading, setLoading] = useState(!initialOverview);
   const [error, setError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -140,6 +148,11 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
   useEffect(() => {
     if (session.status !== "ready") return;
+    // The server already rendered this exact commit, so skip the duplicate
+    // fetch unless the visitor explicitly retries.
+    if (reloadNonce === 0 && initialOverview && session.commitSha === initialOverview.commitSha) {
+      return;
+    }
     const controller = new AbortController();
     let ignore = false;
 
@@ -176,7 +189,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
       ignore = true;
       controller.abort();
     };
-  }, [owner, repo, session.status, session.commitSha, reloadNonce]);
+  }, [owner, repo, session.status, session.commitSha, reloadNonce, initialOverview]);
 
   const requestAi = useCallback(
     async (sha: string) => {
@@ -224,11 +237,12 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
   );
 
   useEffect(() => {
+    if (session.status !== "ready") return;
     if (!overview || overview.ai) return;
     if (requestedAiSha.current === overview.commitSha) return;
     requestedAiSha.current = overview.commitSha;
     void requestAi(overview.commitSha);
-  }, [overview, requestAi]);
+  }, [overview, requestAi, session.status]);
 
   const { standardDirs, configDirs, totalConfigFiles } = useMemo(() => {
     const standard: OverviewData["structure"] = [];
@@ -324,7 +338,7 @@ export function OverviewView({ owner, repo }: { owner: string; repo: string }) {
 
   const errorMessage = session.error?.friendlyMessage ?? error;
 
-  if (session.status === "opening") {
+  if (session.status === "opening" && !overview) {
     return (
       <div className="mx-auto max-w-[1280px] space-y-4 px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex items-center gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-card)] px-4 py-3 text-xs text-[var(--text)]">

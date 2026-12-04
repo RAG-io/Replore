@@ -16,6 +16,9 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const isProductionDeployment =
+  !process.env.VERCEL_ENV || process.env.VERCEL_ENV === "production";
+
 export const metadata: Metadata = {
   metadataBase: new URL(env.NEXT_PUBLIC_APP_URL),
   title: "Replore — Code Intelligence for Builders",
@@ -30,13 +33,38 @@ export const metadata: Metadata = {
     "developer tools",
   ],
   applicationName: "Replore",
+  authors: [{ name: "RAG-io", url: "https://github.com/RAG-io" }],
+  creator: "RAG-io",
+  publisher: "RAG-io",
+  // Preview deployments must never compete with production in search results.
+  robots: isProductionDeployment
+    ? {
+        index: true,
+        follow: true,
+        googleBot: {
+          index: true,
+          follow: true,
+          "max-video-preview": -1,
+          "max-image-preview": "large",
+          "max-snippet": -1,
+        },
+      }
+    : { index: false, follow: false },
   openGraph: {
     type: "website",
     siteName: "Replore",
+    locale: "en_US",
     title: "Replore — Code Intelligence for Builders",
     description:
       "Understand any repository: overview, cited answers, files, dependency diagrams and a token-budget digest.",
-    images: [{ url: "/brand/og.png", width: 1200, height: 630, alt: "Replore — understand any repository" }],
+    images: [
+      {
+        url: "/brand/og.png",
+        width: 1200,
+        height: 630,
+        alt: "Replore — understand any repository",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",

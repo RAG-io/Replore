@@ -43,6 +43,10 @@ the https origin of that deployment. Never commit a real env file.
 The numeric quota, breaker and indexing values have safe defaults in
 `.env.example`. Change them only when the infrastructure budget changes.
 
+After the first production deploy, submit `https://YOUR_DOMAIN/sitemap.xml` in
+Google Search Console and Bing Webmaster Tools. Verify site ownership using the
+method each tool offers; no application environment variable is required.
+
 ## 3. Pre-deploy checks
 
 Run these from the repository root:

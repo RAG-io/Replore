@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { env } from "@/core/config/env";
-import { CURATED_REPOS, curatedSlug } from "@/core/config/curated";
+import { CURATED_REPOS } from "@/core/config/curated";
+import { repoCanonicalPath } from "@/lib/repo-metadata";
 
 const STATIC_ROUTES: Array<{ path: string; priority: number }> = [
   { path: "/", priority: 1 },
@@ -22,7 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   }));
 
   const curated: MetadataRoute.Sitemap = CURATED_REPOS.map((entry) => ({
-    url: `${base}/${curatedSlug(entry)}`,
+    url: `${base}${repoCanonicalPath(entry.owner, entry.repo)}`,
     lastModified: now,
     changeFrequency: "weekly",
     priority: 0.6,

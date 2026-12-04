@@ -1,12 +1,12 @@
-import type { Metadata } from "next";
 import { AppTopBar } from "@/components/app-shell/AppTopBar";
+import { pageMetadata } from "@/lib/page-metadata";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: "Open a repository — Replore",
   description:
     "Paste a public GitHub URL or pick a curated repository to explore its overview, files, chat, diagrams and digest.",
-  alternates: { canonical: "/app" },
-};
+  path: "/app",
+});
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseRepoInput } from "@/core/github/validate";
 import { CURATED_REPOS, curatedSlug } from "@/core/config/curated";
 import { repoPath } from "@/lib/repo-params";
 import { ArrowRight, Play, Search } from "lucide-react";
 
-const EXAMPLE_REPOS = CURATED_REPOS.slice(0, 3).map((entry) => curatedSlug(entry));
+const EXAMPLE_REPOS = CURATED_REPOS.slice(0, 3);
+const EXAMPLE_SLUGS = EXAMPLE_REPOS.map((entry) => curatedSlug(entry));
 
 const SAMPLE_STATS = [
   { label: "Files", value: "746" },
@@ -24,7 +26,7 @@ export function HeroSection() {
   const handleExplore = (target?: string) => {
     const raw = (target ?? input).trim();
     if (!raw) {
-      setError(`Enter a public GitHub repository, for example ${EXAMPLE_REPOS[0]}.`);
+      setError(`Enter a public GitHub repository, for example ${EXAMPLE_SLUGS[0]}.`);
       return;
     }
 
@@ -33,7 +35,7 @@ export function HeroSection() {
       setError(null);
       router.push(repoPath(parsed.owner, parsed.repo));
     } catch {
-      setError(`Use owner/repo or a github.com URL, for example ${EXAMPLE_REPOS[0]}.`);
+      setError(`Use owner/repo or a github.com URL, for example ${EXAMPLE_SLUGS[0]}.`);
     }
   };
 
@@ -76,7 +78,7 @@ export function HeroSection() {
                   setInput(event.target.value);
                   if (error) setError(null);
                 }}
-                placeholder={`${EXAMPLE_REPOS[0]} or github.com/...`}
+                placeholder={`${EXAMPLE_SLUGS[0]} or github.com/...`}
                 className="min-w-0 flex-1 bg-transparent py-2 text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-subtle)]"
                 autoComplete="off"
                 spellCheck={false}
@@ -99,19 +101,18 @@ export function HeroSection() {
             <span className="mr-1 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-subtle)]">
               Try
             </span>
-            {EXAMPLE_REPOS.map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => {
-                  setInput(sample);
-                  handleExplore(sample);
-                }}
-                className="rounded-[4px] border border-[var(--border)] bg-transparent px-2 py-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
-              >
-                {sample}
-              </button>
-            ))}
+            {EXAMPLE_REPOS.map((entry) => {
+              const sample = curatedSlug(entry);
+              return (
+                <Link
+                  key={sample}
+                  href={repoPath(entry.owner, entry.repo)}
+                  className="rounded-[4px] border border-[var(--border)] bg-transparent px-2 py-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+                >
+                  {sample}
+                </Link>
+              );
+            })}
           </div>
 
           <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--border-faint)] pt-4 font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-subtle)]">

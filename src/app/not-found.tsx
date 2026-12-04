@@ -7,6 +7,7 @@ import { LandingFooter } from "@/components/landing/LandingFooter";
 export const metadata: Metadata = {
   title: "Page not found — Replore",
   description: "The requested page does not exist.",
+  robots: { index: false, follow: false },
 };
 
 const DESTINATIONS = [
