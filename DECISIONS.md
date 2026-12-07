@@ -20,7 +20,7 @@ This document records all significant technical choices, validations, and deviat
 - **Choice:** Standardize visitor identity and quotas to a single-tier guest model.
 - **Identity & Quotas:**
   - `Actor = { id, ipHash, cookieToSet? }` with HMAC-SHA256 signed `rp_anon` cookie and IP-hash fallback. Completely removed all `tier` and `users` references.
-  - Quota buckets: `repos` (3/day, distinct-set with free re-opening), `questions` (15/day, 1 unit), `aiExtras` (6/day), `digests` (10/day), `cacheBytes` (10 MB/day), and per-IP anti-abuse set (20/day).
+  - Quota buckets: `repos` (3/day, distinct-set with free re-opening), `questions` (15/day, 1 unit), `aiExtras` (6/day), `digests` (10/day), `cacheBytes` (10 MB/day), and per-IP anti-abuse caps (4 repos and 20 questions per day).
   - Enforced atomic Lua reservation (`RESERVE_SET_MEMBER`, `RESERVE_COUNTER`) with reserve-then-refund on failure.
 - **Database & Schema:**
   - Created safety backups for non-empty tables and dropped deprecated tables: `users`, `user_repos`, `conversations`, `messages`, `repo_playbooks`, `issue_explanations`.

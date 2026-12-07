@@ -158,8 +158,8 @@ rollback — is in [`DEPLOY.md`](DEPLOY.md).
 
 | Resource | Per visitor | Per network |
 | --- | ---: | ---: |
-| Repositories opened | 3 per UTC day | 6 per UTC day |
-| Chat questions | 15 per UTC day | 30 per UTC day |
+| Repositories opened | 3 per UTC day | 4 per UTC day |
+| Chat questions | 15 per UTC day | 20 per UTC day |
 | AI extras (overview summary, system design on a cache miss) | 6 per UTC day | 10 per UTC day |
 | Digests | 10 per UTC day | 30 per UTC day |
 | File cache writes | 10 MB per UTC day | — |

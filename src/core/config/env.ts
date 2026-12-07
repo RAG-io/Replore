@@ -78,8 +78,8 @@ export const envSchema = z.object({
   AI_EXTRAS_PER_DAY: envNumber(6),
   DIGESTS_PER_DAY: envNumber(10),
   CACHE_WRITE_MB_PER_DAY: envNumber(10),
-  IP_REPOS_PER_DAY: envNumber(6),
-  IP_QUESTIONS_PER_DAY: envNumber(30),
+  IP_REPOS_PER_DAY: envNumber(4),
+  IP_QUESTIONS_PER_DAY: envNumber(20),
   IP_AI_EXTRAS_PER_DAY: envNumber(10),
   IP_DIGESTS_PER_DAY: envNumber(30),
 

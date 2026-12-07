@@ -139,7 +139,7 @@ describe("Quota Configuration & Time Utilities", () => {
   });
 
   it("reflects the visitor and anti-abuse limits", () => {
-    expect(ANTI_ABUSE.ipReposPerDay).toBe(6);
+    expect(ANTI_ABUSE.ipReposPerDay).toBe(4);
     expect(ANTI_ABUSE.postBurstPerMinute).toBe(30);
     expect(ANTI_ABUSE.fileTreeBurstPerMinute).toBe(60);
   });
