@@ -62,6 +62,10 @@ colinhacks-zod-digest.txt
 # TypeScript incremental build info
 tsconfig.tsbuildinfo
 
+# demo video
+*.webm
+*.mp4
+
 # Playwright
 test-results/
 playwright-report/
